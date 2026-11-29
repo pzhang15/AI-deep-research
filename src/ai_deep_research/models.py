@@ -1,0 +1,145 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class TechArtifact(Base):
+    """Core technical entity (paper, repo, or research blog) tracked by the observatory."""
+
+    __tablename__ = "tech_artifacts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    canonical_key: Mapped[str] = mapped_column(String(255), unique=True, index=True, nullable=False)
+    artifact_type: Mapped[str] = mapped_column(String(32), default="paper", nullable=False)  # paper|repo|blog
+    title: Mapped[str] = mapped_column(String(512), nullable=False)
+    authors: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    primary_url: Mapped[str] = mapped_column(String(1024), nullable=False)
+    arxiv_id: Mapped[str | None] = mapped_column(String(64), index=True, nullable=True)
+    github_repo: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    is_seed_lineage: Mapped[bool] = mapped_column(Boolean, default=False, index=True, nullable=False)
+
+    # 5-Pillar classification & scoring
+    primary_pillar: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    secondary_pillars_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    shackles_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    resonance_score: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    rigor_score: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    paradigm_score: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    total_score: Mapped[float] = mapped_column(Float, default=0.0, index=True, nullable=False)
+    tier: Mapped[str] = mapped_column(String(32), default="radar", index=True, nullable=False)  # seed|deep_dive|radar|archive
+
+    # Anti-inference / anti-wrapper filter audit
+    is_filtered_out: Mapped[bool] = mapped_column(Boolean, default=False, index=True, nullable=False)
+    filter_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # Bilingual summaries & cross-lingual community signals
+    summary_text: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    tldr_zh: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    en_mentions_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    zh_mentions_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+
+    # Embedding stored as JSON list locally (pgvector vector column in Cloud SQL migrations)
+    embedding_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    discovered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+    reviews: Mapped[list["DeepReview"]] = relationship(
+        "DeepReview",
+        back_populates="artifact",
+        cascade="all, delete-orphan",
+        order_by="desc(DeepReview.reviewed_at)",
+    )
+
+
+class DeepReview(Base):
+    """3-Pass source-level deconstruction, critique, and cross-pillar synthesis report."""
+
+    __tablename__ = "deep_reviews"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    artifact_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("tech_artifacts.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    extraction_mode: Mapped[str] = mapped_column(String(32), default="latex_eprint", nullable=False)  # latex_eprint|abstract_only
+    review_mode: Mapped[str] = mapped_column(String(32), default="structural_dossier", nullable=False)  # llm|structural_dossier
+
+    deconstruction_md: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    critique_md: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    synthesis_md: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    hypotheses_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    extracted_equations_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    extracted_code_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    vault_path: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    reviewed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    artifact: Mapped["TechArtifact"] = relationship("TechArtifact", back_populates="reviews")
+
+
+class LineageEdge(Base):
+    """Directed technical evolution edge between two canonical_key artifacts."""
+
+    __tablename__ = "lineage_edges"
+    __table_args__ = (UniqueConstraint("from_key", "to_key", "relation_type", name="uq_lineage_edge"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    from_key: Mapped[str] = mapped_column(String(255), index=True, nullable=False)
+    to_key: Mapped[str] = mapped_column(String(255), index=True, nullable=False)
+    relation_type: Mapped[str] = mapped_column(String(32), default="extends", nullable=False)  # extends|unifies|challenges|transfers_to
+    delta_summary: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class ResearchHypothesis(Base):
+    """Falsifiable cross-pillar hypothesis & 24h single-GPU toy experiment card."""
+
+    __tablename__ = "research_hypotheses"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    source_canonical_key: Mapped[str] = mapped_column(String(255), index=True, nullable=False)
+    title: Mapped[str] = mapped_column(String(512), nullable=False)
+    bridged_pillars_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    core_claim: Mapped[str] = mapped_column(Text, nullable=False)
+    toy_experiment_design: Mapped[str] = mapped_column(Text, nullable=False)
+    falsification_criterion: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="proposed", index=True, nullable=False)  # proposed|queued|validated|falsified
+    researcher_notes: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+
+class SourceRun(Base):
+    """Health & telemetry log for bilingual radar ingestion sources (/ops monitoring)."""
+
+    __tablename__ = "source_runs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    source_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    source_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    lang: Mapped[str] = mapped_column(String(16), default="en", nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="ok", nullable=False)  # ok|error|skipped
+    items_fetched: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    items_kept: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    items_filtered: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ran_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)

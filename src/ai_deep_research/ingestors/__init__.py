@@ -1,0 +1,1 @@
+"""Bilingual research intelligence ingestors."""

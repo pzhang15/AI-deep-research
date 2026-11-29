@@ -1,0 +1,133 @@
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+from ai_deep_research.models import DeepReview, LineageEdge, ResearchHypothesis, SourceRun, TechArtifact
+
+
+def _loads(raw: str | None, default: Any) -> Any:
+    if not raw:
+        return default
+    try:
+        return json.loads(raw)
+    except Exception:
+        return default
+
+
+def serialize_artifact(a: TechArtifact, *, has_review: bool = False) -> dict[str, Any]:
+    en_mentions = _loads(a.en_mentions_json, [])
+    zh_mentions = _loads(a.zh_mentions_json, [])
+    return {
+        "id": a.id,
+        "canonical_key": a.canonical_key,
+        "artifact_type": a.artifact_type,
+        "title": a.title,
+        "authors": a.authors,
+        "primary_url": a.primary_url,
+        "arxiv_id": a.arxiv_id,
+        "github_repo": a.github_repo,
+        "is_seed_lineage": a.is_seed_lineage,
+        "primary_pillar": a.primary_pillar,
+        "secondary_pillars": _loads(a.secondary_pillars_json, []),
+        "shackles": _loads(a.shackles_json, []),
+        "resonance_score": a.resonance_score,
+        "rigor_score": a.rigor_score,
+        "paradigm_score": a.paradigm_score,
+        "total_score": a.total_score,
+        "tier": a.tier,
+        "is_filtered_out": a.is_filtered_out,
+        "filter_reason": a.filter_reason,
+        "summary_text": a.summary_text,
+        "tldr_zh": a.tldr_zh,
+        "en_mentions": en_mentions,
+        "zh_mentions": zh_mentions,
+        "is_bilingual": bool(en_mentions and zh_mentions),
+        "has_review": has_review,
+        "published_at": a.published_at.isoformat() if a.published_at else None,
+        "discovered_at": a.discovered_at.isoformat() if a.discovered_at else None,
+    }
+
+
+def serialize_review(r: DeepReview) -> dict[str, Any]:
+    return {
+        "id": r.id,
+        "artifact_id": r.artifact_id,
+        "extraction_mode": r.extraction_mode,
+        "review_mode": r.review_mode,
+        "deconstruction_md": r.deconstruction_md,
+        "critique_md": r.critique_md,
+        "synthesis_md": r.synthesis_md,
+        "hypotheses": _loads(r.hypotheses_json, []),
+        "extracted_equations": _loads(r.extracted_equations_json, []),
+        "extracted_code": _loads(r.extracted_code_json, []),
+        "vault_path": r.vault_path,
+        "reviewed_at": r.reviewed_at.isoformat() if r.reviewed_at else None,
+    }
+
+
+def serialize_edge(e: LineageEdge) -> dict[str, Any]:
+    return {
+        "id": e.id,
+        "from_key": e.from_key,
+        "to_key": e.to_key,
+        "relation_type": e.relation_type,
+        "delta_summary": e.delta_summary,
+    }
+
+
+def serialize_hypothesis(h: ResearchHypothesis) -> dict[str, Any]:
+    return {
+        "id": h.id,
+        "source_canonical_key": h.source_canonical_key,
+        "title": h.title,
+        "bridged_pillars": _loads(h.bridged_pillars_json, []),
+        "core_claim": h.core_claim,
+        "toy_experiment_design": h.toy_experiment_design,
+        "falsification_criterion": h.falsification_criterion,
+        "status": h.status,
+        "researcher_notes": h.researcher_notes,
+        "created_at": h.created_at.isoformat() if h.created_at else None,
+        "updated_at": h.updated_at.isoformat() if h.updated_at else None,
+    }
+
+
+def serialize_source_run(sr: SourceRun) -> dict[str, Any]:
+    return {
+        "id": sr.id,
+        "source_id": sr.source_id,
+        "source_name": sr.source_name,
+        "lang": sr.lang,
+        "status": sr.status,
+        "items_fetched": sr.items_fetched,
+        "items_kept": sr.items_kept,
+        "items_filtered": sr.items_filtered,
+        "error_message": sr.error_message,
+        "ran_at": sr.ran_at.isoformat() if sr.ran_at else None,
+    }
+
+
+class AskQuestionRequest(BaseModel):
+    question: str = Field(..., min_length=2, max_length=2000)
+
+
+class HypothesisCreateRequest(BaseModel):
+    source_canonical_key: str = "manual"
+    title: str = Field(..., min_length=3, max_length=500)
+    bridged_pillars: list[str] = Field(default_factory=list)
+    core_claim: str = Field(..., min_length=5)
+    toy_experiment_design: str = Field(..., min_length=5)
+    falsification_criterion: str = Field(..., min_length=5)
+    status: str = "proposed"
+    researcher_notes: str = ""
+
+
+class HypothesisUpdateRequest(BaseModel):
+    status: str | None = None
+    researcher_notes: str | None = None
+
+
+class OpsDeepDiveRequest(BaseModel):
+    target: str = Field(..., min_length=4, max_length=256)

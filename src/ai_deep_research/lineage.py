@@ -1,0 +1,75 @@
+from __future__ import annotations
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ai_deep_research.models import LineageEdge, TechArtifact
+
+
+def recall_and_link_lineage(
+    session: Session,
+    artifact: TechArtifact,
+    *,
+    tex_text: str = "",
+    citations: list[str] | None = None,
+) -> list[LineageEdge]:
+    """Recall foundational seed & prior papers referenced or conceptually bridged by this artifact."""
+    corpus = f"{artifact.title}\n{artifact.summary_text}\n{tex_text[:40000]}\n{' '.join(citations or [])}".lower()
+    candidates = session.scalars(
+        select(TechArtifact).where(TechArtifact.canonical_key != artifact.canonical_key)
+    ).all()
+
+    created: list[LineageEdge] = []
+    # Match by arXiv ID, distinctive short alias, or title keywords
+    aliases: dict[str, list[str]] = {
+        "arxiv:2407.04620": ["test-time training", "ttt-linear", "ttt-mlp", "2407.04620"],
+        "arxiv:2501.00663": ["titans", "2501.00663", "neural long-term memory"],
+        "arxiv:2412.06464": ["gated deltanet", "deltanet", "2412.06464"],
+        "arxiv:2312.00752": ["mamba", "selective state space", "2312.00752"],
+        "arxiv:2412.06769": ["coconut", "continuous latent space", "2412.06769"],
+        "arxiv:2502.05171": ["recurrent depth", "2502.05171"],
+        "arxiv:2412.09871": ["byte latent transformer", "2412.09871"],
+        "arxiv:2502.11089": ["native sparse attention", "2502.11089"],
+        "arxiv:2502.16982": ["muon", "newton-schulz", "2502.16982"],
+        "arxiv:2409.11321": ["soap", "shampoo", "2409.11321"],
+        "arxiv:2203.03466": ["maximal update", "tensor programs v", "2203.03466"],
+        "arxiv:2501.12948": ["deepseek-r1", "grpo", "2501.12948"],
+        "arxiv:2301.04104": ["dreamerv3", "2301.04104"],
+        "arxiv:2301.08243": ["i-jepa", "jepa", "2301.08243"],
+        "arxiv:2306.13812": ["loss of plasticity", "continual backprop", "2306.13812"],
+        "arxiv:2210.14215": ["algorithm distillation", "2210.14215"],
+        "arxiv:2505.22954": ["darwin gödel machine", "darwin godel machine", "2505.22954"],
+        "arxiv:2312.02096": ["funsearch", "2312.02096"],
+        "arxiv:1911.01547": ["arc-agi", "measure of intelligence", "1911.01547"],
+    }
+
+    for cand in candidates:
+        keys = aliases.get(cand.canonical_key, [])
+        if cand.arxiv_id:
+            keys = [*keys, cand.arxiv_id.lower()]
+        if not any(k in corpus for k in keys):
+            continue
+
+        rel = "extends" if cand.primary_pillar == artifact.primary_pillar else "transfers_to"
+        exists = session.scalar(
+            select(LineageEdge).where(
+                LineageEdge.from_key == cand.canonical_key,
+                LineageEdge.to_key == artifact.canonical_key,
+                LineageEdge.relation_type == rel,
+            )
+        )
+        if exists is not None:
+            continue
+        edge = LineageEdge(
+            from_key=cand.canonical_key,
+            to_key=artifact.canonical_key,
+            relation_type=rel,
+            delta_summary=f"《{artifact.title[:60]}》在 {artifact.primary_pillar.split('_')[0]} 方向引用并演化了《{cand.title[:50]}》的核心机制。",
+        )
+        session.add(edge)
+        created.append(edge)
+        if len(created) >= 6:
+            break
+
+    session.flush()
+    return created

@@ -1,0 +1,39 @@
+sources:
+  - id: arxiv_core
+    name: "arXiv Core (cs.LG, cs.AI, cs.CL)"
+    lang: "en"
+    kind: "arxiv"
+    enabled: true
+    url: "https://export.arxiv.org/api/query"
+    categories: ["cs.LG", "cs.AI", "cs.CL"]
+    query_terms:
+      - "test-time training"
+      - "linear attention"
+      - "world model"
+      - "continual learning"
+      - "reinforcement learning"
+      - "optimizer"
+      - "latent reasoning"
+      - "self-improving"
+
+  - id: hf_daily_papers
+    name: "HuggingFace Daily Papers"
+    lang: "en"
+    kind: "huggingface"
+    enabled: true
+    url: "https://huggingface.co/api/daily_papers"
+
+  - id: hacker_news
+    name: "Hacker News AI Research"
+    lang: "en"
+    kind: "hn"
+    enabled: true
+    url: "https://hn.algolia.com/api/v1/search_by_date"
+    queries: ["arxiv.org", "Titans", "Muon optimizer", "world model", "continual learning", "ARC-AGI"]
+
+  - id: kexue_fm
+    name: "科学空间 (Su Jianlin / kexue.fm)"
+    lang: "zh"
+    kind: "rss"
+    enabled: true
+    url: "https://kexue.fm/feed"

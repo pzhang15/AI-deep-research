@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Local runtime state (reproducible via `uv run research init && radar`)
+data/*.db
+data/*.db-journal
+cache/
+vault/
+
+# Node / Next.js
+web/node_modules/
+web/.next/
+web/out/
+web/.env*.local
+
+# Env & secrets
+.env
+.env.local
+*.pem
+*.key
+service-account*.json
+
+# OS
+.DS_Store

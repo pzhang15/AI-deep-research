@@ -1,0 +1,225 @@
+version: "2.0"
+north_star: "Artificial Superintelligence (ASI) fundamental research intelligence — filtering out shallow wrappers and pure inference/serving engineering."
+
+shackles:
+  - id: static_weights
+    name: "静态权重枷锁 (Static Weights at Inference)"
+    description: "推理期参数冻结，无法通过在线梯度或快权重实现测试期持续记忆与自适应。"
+  - id: fixed_compute_depth
+    name: "固定计算深度枷锁 (Fixed Compute per Token)"
+    description: "每个 token 耗费相同层数，缺乏隐空间循环思考与自适应推理算力分配。"
+  - id: human_data_wall
+    name: "人类数据墙枷锁 (Human Data Wall & Entropy Collapse)"
+    description: "预训练与后训练过度依赖人类标注语料，缺乏可扩展的自博弈与可验证环境反馈。"
+  - id: plasticity_loss
+    name: "可塑性丧失与灾难性遗忘枷锁 (Loss of Plasticity & Forgetting)"
+    description: "长期非平稳训练中神经元失活、表征秩坍缩，难以实现终身持续自我改进。"
+
+scoring_weights:
+  paradigm: 0.45
+  rigor: 0.35
+  resonance: 0.20
+
+tier_thresholds:
+  deep_dive: 72.0
+  radar: 45.0
+
+pillars:
+  P1_architecture_extensions:
+    short_code: "P1"
+    name_en: "Architecture Extensions & Expressivity"
+    name_zh: "架构拓展与表达力边界"
+    color: "indigo"
+    description: "Fast weights, test-time training (TTT/Titans), linear/gated delta attention, latent reasoning, looped transformers, tokenizer-free models, and mechanistic interpretability."
+    keywords:
+      strong:
+        - "test-time training"
+        - "titans"
+        - "fast weights"
+        - "gated deltanet"
+        - "deltanet"
+        - "looped transformer"
+        - "latent reasoning"
+        - "coconut"
+        - "byte latent transformer"
+        - "native sparse attention"
+        - "sparse autoencoder"
+        - "mechanistic interpretability"
+        - "grokking"
+        - "mamba"
+        - "state space model"
+        - "neural memory"
+        - "recurrent depth"
+        - "linear attention"
+        - "delta rule"
+      moderate:
+        - "transformer architecture"
+        - "attention mechanism"
+        - "state tracking"
+        - "expressivity"
+        - "circuit"
+        - "superposition"
+        - "token-free"
+        - "hierarchical memory"
+        - "mixture of depths"
+
+  P2_training_dynamics_and_rl:
+    short_code: "P2"
+    name_en: "Training Dynamics, Optimizers & RL"
+    name_zh: "训练动力学、优化器与强化学习"
+    color: "emerald"
+    description: "Matrix orthogonal & second-order optimizers (Muon, SOAP, Shampoo), μP scaling transfer, RLVR exploration, entropy collapse mitigation, and self-play."
+    keywords:
+      strong:
+        - "muon"
+        - "shampoo"
+        - "soap optimizer"
+        - "maximal update parametrization"
+        - "mup"
+        - "rlvr"
+        - "grpo"
+        - "reinforcement learning with verifiable rewards"
+        - "entropy collapse"
+        - "self-play"
+        - "scaling law"
+        - "training dynamics"
+        - "second-order optimizer"
+        - "newton-schulz"
+        - "spectral norm"
+        - "reasoning model"
+      moderate:
+        - "optimizer"
+        - "policy optimization"
+        - "credit assignment"
+        - "reward shaping"
+        - "pretraining"
+        - "loss landscape"
+        - "gradient norm"
+        - "curriculum learning"
+        - "test-time scaling"
+
+  P3_agentic_training_and_world_models:
+    short_code: "P3"
+    name_en: "End-to-End Agentic Training & World Models"
+    name_zh: "端到端 Agent 训练与世界模型"
+    color: "amber"
+    description: "Multi-step end-to-end agent RL in real coding/research environments, long-horizon credit assignment, differentiable memory, sleep consolidation, and JEPA / latent world models."
+    keywords:
+      strong:
+        - "world model"
+        - "jepa"
+        - "i-jepa"
+        - "v-jepa"
+        - "dreamerv3"
+        - "latent world"
+        - "long-horizon credit assignment"
+        - "end-to-end agent"
+        - "agentic rl"
+        - "differentiable memory"
+        - "sleep consolidation"
+        - "environment interaction"
+        - "interactive world"
+        - "multi-turn rl"
+      moderate:
+        - "autonomous agent"
+        - "software engineering agent"
+        - "trajectory optimization"
+        - "planning in latent space"
+        - "embodied"
+        - "tool-use rl"
+        - "episodic memory"
+
+  P4_continual_and_meta_learning:
+    short_code: "P4"
+    name_en: "Continual Learning, Meta-Learning & Plasticity"
+    name_zh: "持续学习、元学习与神经可塑性"
+    color: "violet"
+    description: "Loss of plasticity diagnosis and repair (Continual Backprop), in-context RL (RL², Algorithm Distillation), meta-learned optimizers, and lifelong adaptation."
+    keywords:
+      strong:
+        - "loss of plasticity"
+        - "continual backprop"
+        - "continual learning"
+        - "catastrophic forgetting"
+        - "in-context reinforcement learning"
+        - "algorithm distillation"
+        - "learned optimizer"
+        - "meta-learning"
+        - "lifelong learning"
+        - "plasticity"
+        - "dormant neuron"
+        - "online adaptation"
+      moderate:
+        - "non-stationary"
+        - "bi-level optimization"
+        - "meta-gradient"
+        - "weight consolidation"
+        - "memory replay"
+        - "self-adaptation"
+
+  P5_rsi_and_open_endedness:
+    short_code: "P5"
+    name_en: "RSI, Open-Endedness & Paradigm Shifts"
+    name_zh: "递归自我改进与开放式演化"
+    color: "rose"
+    description: "Automated AI R&D (AI Scientist, AlphaEvolve, FunSearch), self-modifying agents (Darwin Gödel Machine), open-ended environment co-evolution, and ARC-AGI program induction."
+    keywords:
+      strong:
+        - "recursive self-improvement"
+        - "self-improving"
+        - "darwin godel machine"
+        - "darwin gödel machine"
+        - "alphaevolve"
+        - "funsearch"
+        - "ai scientist"
+        - "open-endedness"
+        - "open-ended"
+        - "arc-agi"
+        - "program synthesis"
+        - "program induction"
+        - "automated scientific discovery"
+        - "self-modifying"
+        - "co-evolution"
+      moderate:
+        - "evolutionary search"
+        - "quality-diversity"
+        - "novelty search"
+        - "automated research"
+        - "self-play discovery"
+        - "theorem proving"
+
+negative_filters:
+  inference_serving:
+    reason: "Pure inference/serving engineering or post-training quantization deployment (outside ASI fundamental research boundary)"
+    patterns:
+      - "vllm"
+      - "sglang"
+      - "tensorrt-llm"
+      - "gguf"
+      - "llama.cpp"
+      - "awq"
+      - "gptq"
+      - "post-training quantization"
+      - "ptq"
+      - "kv cache compression for serving"
+      - "speculative decoding serving"
+      - "inference engine"
+      - "serving throughput"
+      - "cuda kernel for inference"
+      - "fp4 quantization"
+      - "int4 quantization"
+      - "edge deployment"
+  shallow_wrapper:
+    reason: "Shallow prompt engineering, RAG wrapper, or UI/chatbot application without algorithmic/architectural contribution"
+    patterns:
+      - "prompt engineering"
+      - "langchain"
+      - "rag pipeline"
+      - "chatbot wrapper"
+      - "no-code agent"
+      - "pdf chat"
+      - "prompt template"
+      - "ui agent wrapper"
+      - "enterprise rag"
+      - "api wrapper"
+  override_if_strong_pillar_hits: 2

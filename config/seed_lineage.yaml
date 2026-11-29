@@ -1,0 +1,423 @@
+seeds:
+  # Pillar 1: Architecture Extensions & Expressivity
+  - canonical_key: "arxiv:2407.04620"
+    arxiv_id: "2407.04620"
+    title: "Learning to (Learn at Test Time): RNNs with Expressive Hidden States (TTT)"
+    primary_pillar: "P1_architecture_extensions"
+    secondary_pillars: ["P4_continual_and_meta_learning"]
+    primary_url: "https://arxiv.org/abs/2407.04620"
+    github_repo: "test-time-training/ttt-lm-pytorch"
+    authors: "Yu Sun, Xinhao Li, Karan Dalal, Jiarui Xu, Arjun Vikram, Genghan Zhang, Yann Dubois, Xinlei Chen, Xiaolong Wang, Sanmi Koyejo, Tatsunori Hashimoto, Carlos Guestrin"
+    shackles: ["static_weights"]
+    paradigm_score: 96
+    rigor_score: 92
+    resonance_score: 94
+    summary_text: "Replaces fixed-size RNN hidden states with a trainable neural network updated via self-supervised gradient descent during inference (TTT-Linear and TTT-MLP)."
+    tldr_zh: "将循环隐状态升级为测试期可梯度更新的微型神经网络（TTT-Linear/MLP），打破推理期静态权重枷锁，实现线性复杂度下的超长上下文记忆。"
+
+  - canonical_key: "arxiv:2501.00663"
+    arxiv_id: "2501.00663"
+    title: "Titans: Learning to Memorize at Test Time"
+    primary_pillar: "P1_architecture_extensions"
+    secondary_pillars: ["P4_continual_and_meta_learning"]
+    primary_url: "https://arxiv.org/abs/2501.00663"
+    github_repo: "lucidrains/titans-pytorch"
+    authors: "Ali Behrouz, Peilin Zhong, Vahab Mirrokni (Google Research)"
+    shackles: ["static_weights"]
+    paradigm_score: 97
+    rigor_score: 93
+    resonance_score: 95
+    summary_text: "Introduces a deep neural long-term memory module updated at test time via surprise-driven momentum and adaptive weight decay, paired with short-term attention (MAC/MAG/MAL)."
+    tldr_zh: "Google Research 提出基于“惊奇度（梯度动量）+ 自适应遗忘”的深层神经长期记忆模块，与短期注意力协同（MAC/MAG/MAL），在 2M+ 上下文中超越 Transformer。"
+
+  - canonical_key: "arxiv:2412.06464"
+    arxiv_id: "2412.06464"
+    title: "Gated Delta Networks: Improving Mamba2 with Delta Rule"
+    primary_pillar: "P1_architecture_extensions"
+    secondary_pillars: []
+    primary_url: "https://arxiv.org/abs/2412.06464"
+    github_repo: "NVlabs/GatedDeltaNet"
+    authors: "Songlin Yang, Jan Kautz, Ali Hatamizadeh"
+    shackles: ["static_weights"]
+    paradigm_score: 90
+    rigor_score: 93
+    resonance_score: 88
+    summary_text: "Unifies Mamba2's gating decay with DeltaNet's Householder-like precise memory overwrite rule, enabling hardware-efficient chunkwise parallel training."
+    tldr_zh: "融合 Mamba2 的门控衰减与 Delta Rule 的精准键值覆写更新，在保持硬件友好分块并行的同时显著提升状态追踪与联想记忆精度。"
+
+  - canonical_key: "arxiv:2312.00752"
+    arxiv_id: "2312.00752"
+    title: "Mamba: Linear-Time Sequence Modeling with Selective State Spaces"
+    primary_pillar: "P1_architecture_extensions"
+    secondary_pillars: []
+    primary_url: "https://arxiv.org/abs/2312.00752"
+    github_repo: "state-spaces/mamba"
+    authors: "Albert Gu, Tri Dao"
+    shackles: ["static_weights"]
+    paradigm_score: 94
+    rigor_score: 94
+    resonance_score: 98
+    summary_text: "Makes SSM parameters input-dependent (selective scan) to filter information dynamically in linear time."
+    tldr_zh: "通过输入依赖的选择性状态空间（Selective SSM）与硬件感知扫描算法，打破线性序列模型无法按内容过滤信息的瓶颈。"
+
+  - canonical_key: "arxiv:2412.06769"
+    arxiv_id: "2412.06769"
+    title: "Training Large Language Models to Reason in a Continuous Latent Space (Coconut)"
+    primary_pillar: "P1_architecture_extensions"
+    secondary_pillars: ["P2_training_dynamics_and_rl"]
+    primary_url: "https://arxiv.org/abs/2412.06769"
+    github_repo: "facebookresearch/coconut"
+    authors: "Shibo Hao, Sainbayar Sukhbaatar, DiJia Su, Xian Li, Zhiting Hu, Jason Weston, Yuandong Tian"
+    shackles: ["fixed_compute_depth"]
+    paradigm_score: 93
+    rigor_score: 89
+    resonance_score: 92
+    summary_text: "Feeds the last hidden state directly back as the next input embedding, allowing breadth-first continuous latent reasoning without discrete language token bottlenecks."
+    tldr_zh: "将隐状态直接回传为下一步输入，让 LLM 在连续隐空间中进行类似 BFS 的并行推理，摆脱离散自然语言 CoT 的表达带宽限制。"
+
+  - canonical_key: "arxiv:2502.05171"
+    arxiv_id: "2502.05171"
+    title: "Scaling up Test-Time Compute with Latent Reasoning: A Recurrent Depth Approach"
+    primary_pillar: "P1_architecture_extensions"
+    secondary_pillars: ["P2_training_dynamics_and_rl"]
+    primary_url: "https://arxiv.org/abs/2502.05171"
+    github_repo: "seal-rg/recurrent-pretraining"
+    authors: "Jonas Geiping, Sean McLeish, Neel Jain, John Kirchenbauer, Siddharth Singh, Brian R. Bartoldson, Bhavya Kailkhura, Abhinav Bhatele, Tom Goldstein"
+    shackles: ["fixed_compute_depth"]
+    paradigm_score: 92
+    rigor_score: 90
+    resonance_score: 89
+    summary_text: "Pretrains a recurrent-depth Transformer that loops a shared block arbitrary times at test time, decoupling reasoning compute from parameter count."
+    tldr_zh: "通过循环深度（Recurrent Depth）预训练架构，使模型在测试期可动态迭代隐空间思考步数，解耦参数规模与推理深度。"
+
+  - canonical_key: "arxiv:2412.09871"
+    arxiv_id: "2412.09871"
+    title: "Byte Latent Transformer: Patches Scale Better Than Tokens (BLT)"
+    primary_pillar: "P1_architecture_extensions"
+    secondary_pillars: []
+    primary_url: "https://arxiv.org/abs/2412.09871"
+    github_repo: "facebookresearch/blt"
+    authors: "Artidoro Pagnoni, Ram Pasunuru, Pedro Rodriguez, John Nguyen, Benjamin Muller, Margaret Li, Chunting Zhou, Lili Yu, Jason Weston, Luke Zettlemoyer, Gargi Ghosh, Mike Lewis, Ari Holtzman, Srinivasan Iyer"
+    shackles: ["fixed_compute_depth"]
+    paradigm_score: 91
+    rigor_score: 92
+    resonance_score: 90
+    summary_text: "Eliminates static tokenizers by dynamically grouping raw bytes into entropy-based patches, allocating more compute to high-entropy regions."
+    tldr_zh: "彻底移除静态分词器，依据字节预测熵动态切分 Patch 并自适应分配算力，在同等算力下展现更优的 Scaling 曲线。"
+
+  - canonical_key: "arxiv:2502.11089"
+    arxiv_id: "2502.11089"
+    title: "Native Sparse Attention: Hardware-Aligned and Natively Trainable Sparse Attention (NSA)"
+    primary_pillar: "P1_architecture_extensions"
+    secondary_pillars: ["P2_training_dynamics_and_rl"]
+    primary_url: "https://arxiv.org/abs/2502.11089"
+    github_repo: "deepseek-ai/DeepSeek-V3"
+    authors: "Jingyang Yuan, Huazuo Gao, Damai Dai, Junyu Luo, Liang Zhao, Zhengyan Zhang, Zhenda Xie, Y. X. Wei, Lean Wang, Zhiping Xiao, Yuqing Wang, Chong Ruan, Ming Zhang, Wenfeng Liang, Wangding Zeng (DeepSeek)"
+    shackles: ["fixed_compute_depth"]
+    paradigm_score: 91
+    rigor_score: 95
+    resonance_score: 94
+    summary_text: "Combines coarse-grained token compression, fine-grained block selection, and sliding-window branches into an end-to-end trainable sparse attention mechanism."
+    tldr_zh: "DeepSeek 提出端到端原生可训练稀疏注意力（压缩+选择+滑窗三分支），打破稀疏注意力只能推理期近似而无法原生预训练的局限。"
+
+  - canonical_key: "arxiv:2201.02177"
+    arxiv_id: "2201.02177"
+    title: "Grokking: Generalization Beyond Overfitting on Small Algorithmic Datasets"
+    primary_pillar: "P1_architecture_extensions"
+    secondary_pillars: ["P2_training_dynamics_and_rl"]
+    primary_url: "https://arxiv.org/abs/2201.02177"
+    github_repo: ""
+    authors: "Alethea Power, Yuri Burda, Harri Edwards, Igor Babuschkin, Vedant Misra (OpenAI)"
+    shackles: ["fixed_compute_depth"]
+    paradigm_score: 90
+    rigor_score: 88
+    resonance_score: 95
+    summary_text: "Discovers delayed generalization phase transitions where neural networks abruptly switch from memorization to clean algorithmic circuits long after overfitting."
+    tldr_zh: "揭示神经网络在过拟合很久之后突现泛化（Grokking）的相变现象，成为机制可解释性与内部算法电路研究的奠基工作。"
+
+  # Pillar 2: Training Dynamics, Optimizers & RL
+  - canonical_key: "arxiv:2502.16982"
+    arxiv_id: "2502.16982"
+    title: "Muon is Scalable for LLM Training"
+    primary_pillar: "P2_training_dynamics_and_rl"
+    secondary_pillars: []
+    primary_url: "https://arxiv.org/abs/2502.16982"
+    github_repo: "KellerJordan/Muon"
+    authors: "Jingyuan Liu, Jianlin Su, Xingcheng Yao, Zhejun Jiang, Guokun Lai, Yulun Du, Yidao Qin, Weixin Xu, Enzhe Lu, Junjie Yan, Yanru Chen, Huabin Zheng, Yibo Liu, Shaowei Liu, Bohong Yin, Weiran He, Han Zhu, Yuzhi Wang, Jianzhou Wang, Mengnan Dong, Zheng Zhang, Yongsheng Kang, Hao Zhang, Xinran Xu, Yutao Zhang, Yuxin Wu, Xinyu Zhou, Zhilin Yang (Moonshot AI)"
+    shackles: ["human_data_wall"]
+    paradigm_score: 95
+    rigor_score: 95
+    resonance_score: 96
+    summary_text: "Scales the Newton-Schulz matrix orthogonalization optimizer Muon to multi-billion parameter LLMs with weight decay and RMS matching, achieving ~2x compute efficiency over AdamW."
+    tldr_zh: "月之暗面与苏剑林团队将矩阵正交优化器 Muon（Newton-Schulz 迭代）成功扩展至大规模 LLM 预训练，在同等算力下实现近 2 倍样本效率。"
+
+  - canonical_key: "arxiv:2409.11321"
+    arxiv_id: "2409.11321"
+    title: "SOAP: Improving and Stabilizing Shampoo using Adam"
+    primary_pillar: "P2_training_dynamics_and_rl"
+    secondary_pillars: []
+    primary_url: "https://arxiv.org/abs/2409.11321"
+    github_repo: "nikhilvyas/SOAP"
+    authors: "Nikhil Vyas, Depen Morwani, Rosie Zhao, Itai Shapira, David Brandfonbrener, Lucas Janson, Sham Kakade"
+    shackles: ["human_data_wall"]
+    paradigm_score: 90
+    rigor_score: 93
+    resonance_score: 88
+    summary_text: "Shows Shampoo is equivalent to Adafactor in Shampoo's eigenbasis and proposes running Adam in that rotated eigenbasis, yielding stable 40%+ iteration speedup."
+    tldr_zh: "证明 Shampoo 等价于特征基上的 Adafactor，提出在旋转特征基上运行 Adam（SOAP），显著提升二阶优化器在大模型训练中的稳定性与收敛速度。"
+
+  - canonical_key: "arxiv:2203.03466"
+    arxiv_id: "2203.03466"
+    title: "Tensor Programs V: Tuning Large Neural Networks via Zero-Shot Hyperparameter Transfer (μP)"
+    primary_pillar: "P2_training_dynamics_and_rl"
+    secondary_pillars: []
+    primary_url: "https://arxiv.org/abs/2203.03466"
+    github_repo: "microsoft/mup"
+    authors: "Greg Yang, Edward J. Hu, Igor Babuschkin, Szymon Sidor, Xiaodong Liu, David Farhi, Nick Ryder, Jakub Pachocki, Weizhu Chen, Jianfeng Gao"
+    shackles: ["human_data_wall"]
+    paradigm_score: 94
+    rigor_score: 96
+    resonance_score: 93
+    summary_text: "Establishes Maximal Update Parametrization (μP), enabling optimal hyperparameters tuned on tiny proxy models to transfer zero-shot to massive scale."
+    tldr_zh: "建立最大更新参数化（μP）理论，使小模型上调优的超参能够零样本直接迁移至百亿/千亿参数大模型，重塑现代大模型 Scaling 范式。"
+
+  - canonical_key: "arxiv:2501.12948"
+    arxiv_id: "2501.12948"
+    title: "DeepSeek-R1: Incentivizing Reasoning Capability in LLMs via Reinforcement Learning"
+    primary_pillar: "P2_training_dynamics_and_rl"
+    secondary_pillars: ["P5_rsi_and_open_endedness"]
+    primary_url: "https://arxiv.org/abs/2501.12948"
+    github_repo: "deepseek-ai/DeepSeek-R1"
+    authors: "DeepSeek-AI"
+    shackles: ["human_data_wall", "fixed_compute_depth"]
+    paradigm_score: 98
+    rigor_score: 94
+    resonance_score: 99
+    summary_text: "Demonstrates that pure RL with verifiable rewards (GRPO, DeepSeek-R1-Zero) spontaneously induces self-verification, reflection, and long chain-of-thought scaling without supervised reasoning traces."
+    tldr_zh: "验证纯可验证奖励强化学习（RLVR / GRPO）无需人工 CoT 标注即可涌现自我验证、反思与测试期算力扩展，开启后训练突破人类数据墙的范式。"
+
+  - canonical_key: "arxiv:2503.14476"
+    arxiv_id: "2503.14476"
+    title: "DAPO: An Open-Source LLM Reinforcement Learning System at Scale"
+    primary_pillar: "P2_training_dynamics_and_rl"
+    secondary_pillars: []
+    primary_url: "https://arxiv.org/abs/2503.14476"
+    github_repo: "BytedTsinghua-SIA/DAPO"
+    authors: "Qiying Yu, Zheng Zhang, Ruofei Zhu, Yufeng Yuan, Xiaochen Zuo, Yu Yue, Tiantian Fan, Gaohong Liu, Lingjun Liu, Xin Liu, Haibin Lin, Zhiqi Lin, Bole Ma, Guangming Sheng, Yuxuan Tong, Chi Zhang, Mofan Zhang, Wang Zhang, Hang Zhu, Jinhua Zhu, Jiaze Chen, Jiangjie Chen, Chengyi Wang, Hongli Yu, Weinan Dai, Yuxuan Song, Xiangpeng Wei, Hao Zhou, Jingjing Liu, Wei-Ying Ma, Ya-Qin Zhang, Lin Yan, Mu Qiao, Yonghui Wu, Mingxuan Wang"
+    shackles: ["human_data_wall"]
+    paradigm_score: 89
+    rigor_score: 92
+    resonance_score: 91
+    summary_text: "Identifies entropy collapse and length bias in GRPO and fixes them via Clip-Higher, Dynamic Sampling, Token-Level Policy Gradient, and Overlong Reward Shaping."
+    tldr_zh: "系统剖析 RLVR/GRPO 训练中的熵坍缩与梯度稀释问题，提出 Clip-Higher 与动态采样等四大改进，开源复现大规模推理强化学习训练动力学。"
+
+  # Pillar 3: End-to-End Agentic Training & World Models
+  - canonical_key: "arxiv:2301.04104"
+    arxiv_id: "2301.04104"
+    title: "Mastering Diverse Domains through World Models (DreamerV3)"
+    primary_pillar: "P3_agentic_training_and_world_models"
+    secondary_pillars: ["P2_training_dynamics_and_rl"]
+    primary_url: "https://arxiv.org/abs/2301.04104"
+    github_repo: "danijar/dreamerv3"
+    authors: "Danijar Hafner, Jurgis Pasukonis, Jimmy Ba, Timothy Lillicrap"
+    shackles: ["human_data_wall"]
+    paradigm_score: 95
+    rigor_score: 95
+    resonance_score: 94
+    summary_text: "A single-hyperparameter model-based RL algorithm that learns a latent world model and trains actor-critic policies purely in imagination across 150+ diverse tasks including Minecraft diamonds."
+    tldr_zh: "用单一固定超参在隐空间世界模型中“纯想象”训练策略，跨 150+ 异构领域（含从零挖 Minecraft 钻石）实现通用强化学习。"
+
+  - canonical_key: "arxiv:2301.08243"
+    arxiv_id: "2301.08243"
+    title: "Self-Supervised Learning from Images with a Joint-Embedding Predictive Architecture (I-JEPA)"
+    primary_pillar: "P3_agentic_training_and_world_models"
+    secondary_pillars: ["P1_architecture_extensions"]
+    primary_url: "https://arxiv.org/abs/2301.08243"
+    github_repo: "facebookresearch/ijepa"
+    authors: "Mahmoud Assran, Quentin Duval, Ishan Misra, Piotr Bojanowski, Pascal Vincent, Michael Rabbat, Yann LeCun, Nicolas Ballas"
+    shackles: ["human_data_wall"]
+    paradigm_score: 93
+    rigor_score: 91
+    resonance_score: 92
+    summary_text: "Predicts missing target representations in abstract latent space rather than pixel space, forming the foundation of JEPA-style predictive world models."
+    tldr_zh: "放弃像素级重建，转而在抽象表征空间预测语义目标，奠定 Yann LeCun 推崇的 JEPA 隐空间世界模型路线。"
+
+  - canonical_key: "arxiv:2402.15391"
+    arxiv_id: "2402.15391"
+    title: "Genie: Generative Interactive Environments"
+    primary_pillar: "P3_agentic_training_and_world_models"
+    secondary_pillars: ["P5_rsi_and_open_endedness"]
+    primary_url: "https://arxiv.org/abs/2402.15391"
+    github_repo: ""
+    authors: "Jake Bruce, Michael Dennis, Ashley Edwards, Jack Parker-Holder, Yuge Shi, Edward Hughes, Matthew Lai, Aditi Mavalankar, Richie Steigerwald, Chris Apps, Yusuf Aytar, Sarah Bechtle, Feryal Behbahani, Stephanie Chan, Nicolas Heess, Lucy Gonzalez, Simon Osindero, Sherjil Ozair, Scott Reed, Jingwei Zhang, Konrad Zolna, Jeff Clune, Nando de Freitas, Satinder Singh, Tim Rocktäschel (Google DeepMind)"
+    shackles: ["human_data_wall"]
+    paradigm_score: 94
+    rigor_score: 91
+    resonance_score: 95
+    summary_text: "Learns an interactive action-controllable world model purely from unlabeled internet videos via a latent action model."
+    tldr_zh: "仅从无动作标注的互联网视频中通过隐动作模型学出可交互的生成式世界环境，为通用 Agent 提供无限可演化训练沙盒。"
+
+  # Pillar 4: Continual Learning, Meta-Learning & Plasticity
+  - canonical_key: "arxiv:2306.13812"
+    arxiv_id: "2306.13812"
+    title: "Loss of Plasticity in Deep Continual Learning (Continual Backprop)"
+    primary_pillar: "P4_continual_and_meta_learning"
+    secondary_pillars: ["P2_training_dynamics_and_rl"]
+    primary_url: "https://arxiv.org/abs/2306.13812"
+    github_repo: "shibhansh/loss-of-plasticity"
+    authors: "Shibhansh Dohare, J. Fernando Hernandez-Garcia, Qingfeng Lan, Parash Rahman, A. Rupam Mahmood, Richard S. Sutton"
+    shackles: ["plasticity_loss"]
+    paradigm_score: 96
+    rigor_score: 95
+    resonance_score: 94
+    summary_text: "Published in Nature: proves standard deep networks progressively lose plasticity under non-stationary continual learning, and restores lifelong adaptability via Continual Backprop selective neuron re-initialization."
+    tldr_zh: "Richard Sutton 团队发表于 Nature 的里程碑工作：系统证实深度网络在持续学习中会丧失可塑性，并提出持续反向传播（Continual Backprop）动态再生低效神经元。"
+
+  - canonical_key: "arxiv:2210.14215"
+    arxiv_id: "2210.14215"
+    title: "In-Context Reinforcement Learning with Algorithm Distillation"
+    primary_pillar: "P4_continual_and_meta_learning"
+    secondary_pillars: ["P3_agentic_training_and_world_models"]
+    primary_url: "https://arxiv.org/abs/2210.14215"
+    github_repo: ""
+    authors: "Michael Laskin, Luyu Wang, Junhyuk Oh, Emilio Parisotto, Stephen Spencer, Richie Steigerwald, DJ Strouse, Steven Hansen, Angelos Filos, Ethan Brooks, Maxime Gazeau, Himanshu Sahni, Satinder Singh, Volodymyr Mnih (DeepMind)"
+    shackles: ["static_weights", "plasticity_loss"]
+    paradigm_score: 92
+    rigor_score: 90
+    resonance_score: 88
+    summary_text: "Distills the entire learning history of RL agents into a causal Transformer so that a frozen-weight model performs online RL purely in-context."
+    tldr_zh: "将强化学习智能体的完整演化轨迹蒸馏进因果 Transformer，使模型仅凭上下文即可在推理期完成在线策略改进（In-Context RL）。"
+
+  - canonical_key: "arxiv:2209.11208"
+    arxiv_id: "2209.11208"
+    title: "VeLO: Training Versatile Learned Optimizers by Scaling Up"
+    primary_pillar: "P4_continual_and_meta_learning"
+    secondary_pillars: ["P2_training_dynamics_and_rl"]
+    primary_url: "https://arxiv.org/abs/2209.11208"
+    github_repo: "google/learned_optimization"
+    authors: "Luke Metz, James Harrison, C. Daniel Freeman, Amil Merchant, Lucas Beyer, James Bradbury, Naman Agrawal, Ben Poole, Igor Mordatch, Adam Roberts, Jascha Sohl-Dickstein (Google Brain)"
+    shackles: ["plasticity_loss"]
+    paradigm_score: 91
+    rigor_score: 93
+    resonance_score: 87
+    summary_text: "Meta-trains a general-purpose neural optimizer across 4,000 TPU-months that generalizes zero-shot to unseen architectures and datasets without manual learning-rate schedules."
+    tldr_zh: "投入 4000 TPU-月元学习出通用神经优化器 VeLO，无需手工学习率调度即可零样本迁移到未见架构与任务，探索外环元演化学习规则。"
+
+  # Pillar 5: RSI, Open-Endedness & Paradigm Shifts
+  - canonical_key: "arxiv:2505.22954"
+    arxiv_id: "2505.22954"
+    title: "Darwin Gödel Machine: Open-Ended Evolution of Self-Improving Agents"
+    primary_pillar: "P5_rsi_and_open_endedness"
+    secondary_pillars: ["P3_agentic_training_and_world_models"]
+    primary_url: "https://arxiv.org/abs/2505.22954"
+    github_repo: "jennyzzt/dgm"
+    authors: "Jenny Zhang, Shengran Hu, Cong Lu, Robert Lange, Jeff Clune (Sakana AI)"
+    shackles: ["human_data_wall", "plasticity_loss"]
+    paradigm_score: 97
+    rigor_score: 91
+    resonance_score: 96
+    summary_text: "Combines open-ended Darwinian archive search with empirical code self-modification, autonomously improving its own SWE-bench coding agent architecture from 20% to 50%."
+    tldr_zh: "Sakana AI 与 Jeff Clune 结合开放式达尔文档案演化与实证代码自修改，让编码 Agent 自主改写自身源码并持续进化（SWE-bench 20%→50%）。"
+
+  - canonical_key: "arxiv:2408.06292"
+    arxiv_id: "2408.06292"
+    title: "The AI Scientist: Towards Fully Automated Open-Ended Scientific Discovery"
+    primary_pillar: "P5_rsi_and_open_endedness"
+    secondary_pillars: ["P3_agentic_training_and_world_models"]
+    primary_url: "https://arxiv.org/abs/2408.06292"
+    github_repo: "SakanaAI/AI-Scientist"
+    authors: "Chris Lu, Cong Lu, Robert Tjarko Lange, Jakob Foerster, Jeff Clune, David Ha"
+    shackles: ["human_data_wall"]
+    paradigm_score: 92
+    rigor_score: 86
+    resonance_score: 95
+    summary_text: "Automates the end-to-end machine learning research loop: hypothesis ideation, code execution, paper writing, and automated peer review."
+    tldr_zh: "打通假说生成、实验编码、论文撰写与自动同行评议的端到端自动化 AI 科研闭环，迈出自动化 AI R&D 的第一步。"
+
+  - canonical_key: "arxiv:2312.02096"
+    arxiv_id: "2312.02096"
+    title: "Mathematical discoveries from program search with large language models (FunSearch)"
+    primary_pillar: "P5_rsi_and_open_endedness"
+    secondary_pillars: ["P2_training_dynamics_and_rl"]
+    primary_url: "https://arxiv.org/abs/2312.02096"
+    github_repo: "google-deepmind/funsearch"
+    authors: "Bernardino Romera-Paredes, Mohammadamin Barekatain, Alexander Novikov, Matej Balog, M. Pawan Kumar, Emilien Dupont, Francisco J. R. Ruiz, Jordan S. Ellenberg, Pengming Wang, Omar Fawzi, Pushmeet Kohli, Alhussein Fawzi (Google DeepMind)"
+    shackles: ["human_data_wall"]
+    paradigm_score: 94
+    rigor_score: 95
+    resonance_score: 94
+    summary_text: "Pairs a frozen LLM with an evolutionary islands database and formal evaluator to discover provably new mathematical constructions (cap set problem) and heuristics."
+    tldr_zh: "将 LLM 程序生成与进化岛屿档案及形式化验证器耦合，在 Cap Set 等开放数学难题上发现超越人类已知最优的新构造（AlphaEvolve 的直接前身）。"
+
+  - canonical_key: "arxiv:1911.01547"
+    arxiv_id: "1911.01547"
+    title: "On the Measure of Intelligence (ARC-AGI)"
+    primary_pillar: "P5_rsi_and_open_endedness"
+    secondary_pillars: ["P4_continual_and_meta_learning"]
+    primary_url: "https://arxiv.org/abs/1911.01547"
+    github_repo: "fchollet/ARC-AGI"
+    authors: "François Chollet"
+    shackles: ["static_weights", "human_data_wall"]
+    paradigm_score: 95
+    rigor_score: 90
+    resonance_score: 97
+    summary_text: "Defines intelligence as skill-acquisition efficiency over unseen tasks rather than static benchmark skill, introducing the Abstraction and Reasoning Corpus (ARC)."
+    tldr_zh: "将智能定义为“在极少先验下对未见任务的技能获取效率”而非静态记忆分数，提出 ARC-AGI 基准以度量流体推理与程序归纳能力。"
+
+edges:
+  - from_key: "arxiv:2312.00752"
+    to_key: "arxiv:2412.06464"
+    relation_type: "extends"
+    delta_summary: "Gated DeltaNet 结合 Mamba2 的选择性门控衰减与 Delta Rule 精准键值覆写，解决纯衰减型 SSM 联想记忆覆写不精确的问题。"
+  - from_key: "arxiv:2407.04620"
+    to_key: "arxiv:2501.00663"
+    relation_type: "extends"
+    delta_summary: "Titans 将 TTT 的测试期梯度更新扩展为带惊奇度动量（Momentum）与自适应权重衰减（Forgetting Gate）的深层长期神经记忆模块，并设计 MAC/MAG/MAL 协同架构。"
+  - from_key: "arxiv:2407.04620"
+    to_key: "arxiv:2306.13812"
+    relation_type: "transfers_to"
+    delta_summary: "TTT 的测试期在线参数更新将持续学习中的神经可塑性问题直接引入单条长序列推理内部。"
+  - from_key: "arxiv:2501.00663"
+    to_key: "arxiv:2306.13812"
+    relation_type: "transfers_to"
+    delta_summary: "Titans 的权重衰减遗忘门与 Continual Backprop 的神经元再生机制，在快权重与慢权重两个尺度共同对抗可塑性丧失。"
+  - from_key: "arxiv:2412.06769"
+    to_key: "arxiv:2502.05171"
+    relation_type: "unifies"
+    delta_summary: "Recurrent Depth 与 Coconut 共同探索连续隐空间推理，前者从预训练循环块维度原生解耦推理深度与参数量。"
+  - from_key: "arxiv:2203.03466"
+    to_key: "arxiv:2502.16982"
+    relation_type: "extends"
+    delta_summary: "Muon 的 RMS 尺度对齐与谱范数约束延续了 μP 对跨尺度矩阵更新范数守恒的第一性原理思想。"
+  - from_key: "arxiv:2409.11321"
+    to_key: "arxiv:2502.16982"
+    relation_type: "challenges"
+    delta_summary: "相比 SOAP 在特征基维护二阶预条件矩阵，Muon 直接用低开销 Newton-Schulz 近似矩阵正交化，以更低显存实现大模型 Scaling。"
+  - from_key: "arxiv:2501.12948"
+    to_key: "arxiv:2503.14476"
+    relation_type: "extends"
+    delta_summary: "DAPO 针对 DeepSeek-R1 采用的 GRPO 算法暴露出的熵坍缩与长响应梯度稀释问题，提出 Clip-Higher 与动态采样修复。"
+  - from_key: "arxiv:2301.04104"
+    to_key: "arxiv:2402.15391"
+    relation_type: "extends"
+    delta_summary: "Genie 将 DreamerV3 的隐空间世界模型推向无动作标注的互联网视频，自动涌现隐动作空间与可交互环境。"
+  - from_key: "arxiv:2301.08243"
+    to_key: "arxiv:2402.15391"
+    relation_type: "transfers_to"
+    delta_summary: "I-JEPA 的抽象表征预测思想启发了新一代非像素重建的隐空间世界模型设计。"
+  - from_key: "arxiv:2210.14215"
+    to_key: "arxiv:2407.04620"
+    relation_type: "transfers_to"
+    delta_summary: "Algorithm Distillation 展示了隐状态上下文内的在线学习，而 TTT 将其显式化为可微快权重梯度下降。"
+  - from_key: "arxiv:2312.02096"
+    to_key: "arxiv:2505.22954"
+    relation_type: "extends"
+    delta_summary: "Darwin Gödel Machine 将 FunSearch 的 LLM + 进化档案范式从数学函数搜索推进到智能体自身代码库的开放式自修改。"
+  - from_key: "arxiv:2408.06292"
+    to_key: "arxiv:2505.22954"
+    relation_type: "extends"
+    delta_summary: "DGM 突破 AI Scientist 仅生成外部论文的局限，转而以实证基准验证直接演化智能体自身源码。"
+  - from_key: "arxiv:1911.01547"
+    to_key: "arxiv:2501.12948"
+    relation_type: "transfers_to"
+    delta_summary: "ARC-AGI 提出的测试期推理适应效率成为检验 RLVR 推理模型与程序归纳能力的核心试金石。"

@@ -1,0 +1,79 @@
+from __future__ import annotations
+
+from pathlib import Path
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def _repo_root() -> Path:
+    here = Path(__file__).resolve()
+    for parent in here.parents:
+        if (parent / "pyproject.toml").exists():
+            return parent
+    return Path.cwd()
+
+
+class Settings(BaseSettings):
+    """Runtime settings for Pure-GCP or zero-config local execution."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    repo_root: Path = _repo_root()
+
+    # Database: SQLite by default locally; Cloud SQL PostgreSQL (pgvector) in GCP
+    database_url: str = ""
+
+    # Pure GCP / Vertex AI (ADC / Workload Identity — zero static third-party keys)
+    gcp_project_id: str = ""
+    gcp_location: str = "us-central1"
+    gcs_bucket_name: str = ""
+
+    # Vertex AI heterogeneous multi-family routing
+    vertex_triage_model: str = "gemini-2.5-flash"
+    vertex_pass1_model: str = "gemini-2.5-pro"
+    vertex_pass2_model: str = "claude-sonnet-4@20250514"
+    vertex_pass3_model: str = "claude-sonnet-4@20250514"
+    vertex_embedding_model: str = "text-embedding-005"
+    vertex_enable_context_cache: bool = True
+
+    # API / Server
+    api_host: str = "0.0.0.0"
+    api_port: int = 8000
+    cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
+
+    @property
+    def data_dir(self) -> Path:
+        return self.repo_root / "data"
+
+    @property
+    def cache_dir(self) -> Path:
+        return self.repo_root / "cache"
+
+    @property
+    def eprints_dir(self) -> Path:
+        return self.cache_dir / "eprints"
+
+    @property
+    def vault_dir(self) -> Path:
+        return self.repo_root / "vault"
+
+    @property
+    def config_dir(self) -> Path:
+        return self.repo_root / "config"
+
+    @property
+    def resolved_database_url(self) -> str:
+        if self.database_url:
+            return self.database_url
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        return f"sqlite:///{self.data_dir / 'research.db'}"
+
+    @property
+    def vertex_enabled(self) -> bool:
+        return bool(self.gcp_project_id.strip())
+
+
+settings = Settings()

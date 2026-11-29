@@ -1,0 +1,46 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ai-deep-research"
+version = "0.2.0"
+description = "Pure-GCP (Vertex AI) ASI research intelligence radar, arXiv LaTeX deep-dive engine, and Observatory web portal"
+readme = "ENGINEERING_PLAN.md"
+requires-python = ">=3.11"
+dependencies = [
+    "sqlalchemy>=2.0.30",
+    "pydantic>=2.7.0",
+    "pydantic-settings>=2.3.0",
+    "httpx>=0.27.0",
+    "pyyaml>=6.0.1",
+    "typer>=0.12.3",
+    "rich>=13.7.1",
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.30.0",
+    "python-multipart>=0.0.9",
+]
+
+[project.optional-dependencies]
+gcp = [
+    "google-genai>=1.0.0",
+    "google-cloud-storage>=2.18.0",
+    "google-auth>=2.34.0",
+    "psycopg[binary]>=3.2.0",
+    "pgvector>=0.3.2",
+]
+dev = [
+    "pytest>=8.2.0",
+    "pytest-asyncio>=0.23.7",
+    "ruff>=0.5.0",
+]
+
+[project.scripts]
+research = "ai_deep_research.cli:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ai_deep_research"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

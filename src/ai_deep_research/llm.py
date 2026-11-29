@@ -108,8 +108,8 @@ class LLMClient:
         if self.is_vertex_ready:
             prompt = (
                 f"Paper: {title}\n\n"
-                f"=== CLEANED LATEX SOURCE (EXCERPT) ===\n{tex_context[:60000]}\n\n"
-                f"=== TRAINING CODE (EXCERPT) ===\n{code_context[:15000]}\n\n"
+                f"=== CLEANED LATEX SOURCE (EXCERPT) ===\n{tex_context[:28000]}\n\n"
+                f"=== TRAINING CODE (EXCERPT) ===\n{code_context[:8000]}\n\n"
                 f"=== RESEARCHER QUESTION ===\n{question}\n\n"
                 "Answer in Chinese with precise LaTeX math ($$...$$ or $...$) and cite exact equations/sections."
             )
@@ -124,6 +124,7 @@ class LLMClient:
                     stream = client.models.generate_content_stream(
                         model=model_name,
                         contents=prompt,
+                        config={"thinking_config": {"thinking_budget": 512}},
                     )
                     emitted = False
                     for chunk in stream:

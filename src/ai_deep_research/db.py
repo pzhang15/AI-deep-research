@@ -47,6 +47,14 @@ def get_session_factory(database_url: str | None = None) -> sessionmaker[Session
 def init_db(database_url: str | None = None) -> Engine:
     engine = get_engine(database_url)
     Base.metadata.create_all(bind=engine)
+    # Lightweight idempotent migration for pre-existing local SQLite databases
+    with engine.begin() as conn:
+        if engine.dialect.name == "sqlite":
+            cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(tech_artifacts)").fetchall()}
+            if "enrichment_json" not in cols:
+                conn.exec_driver_sql(
+                    "ALTER TABLE tech_artifacts ADD COLUMN enrichment_json TEXT NOT NULL DEFAULT '{}'"
+                )
     return engine
 
 

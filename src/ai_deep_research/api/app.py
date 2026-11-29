@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from ai_deep_research.api.routes_agent import router as agent_router
 from ai_deep_research.api.routes_artifacts import router as artifacts_router
 from ai_deep_research.api.routes_hypotheses import router as hypotheses_router
 from ai_deep_research.api.routes_lineage import router as lineage_router
@@ -44,6 +45,7 @@ app.include_router(artifacts_router)
 app.include_router(lineage_router)
 app.include_router(hypotheses_router)
 app.include_router(ops_router)
+app.include_router(agent_router)
 
 
 @app.get("/healthz")

@@ -44,6 +44,7 @@ def serialize_artifact(a: TechArtifact, *, has_review: bool = False) -> dict[str
         "tldr_zh": a.tldr_zh,
         "en_mentions": en_mentions,
         "zh_mentions": zh_mentions,
+        "enrichment": _loads(a.enrichment_json, {}),
         "is_bilingual": bool(en_mentions and zh_mentions),
         "has_review": has_review,
         "published_at": a.published_at.isoformat() if a.published_at else None,

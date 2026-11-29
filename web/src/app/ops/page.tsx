@@ -46,6 +46,7 @@ export default function OpsPage() {
   const [completedKey, setCompletedKey] = useState<string | null>(null);
 
   const [refreshingRadar, setRefreshingRadar] = useState(false);
+  const [enriching, setEnriching] = useState(false);
   const [radarResult, setRadarResult] = useState<string | null>(null);
 
   const [sourcesData, setSourcesData] = useState<SourcesResponse | null>(null);
@@ -113,6 +114,25 @@ export default function OpsPage() {
     }
   };
 
+  const handleRunEnrich = async () => {
+    if (enriching) return;
+    setEnriching(true);
+    setRadarResult(null);
+    try {
+      const res = await apiFetch<{
+        papers_enriched: number;
+        new_citation_edges: number;
+        bilingual: { links_added: number; papers_resonated: number };
+      }>("/api/ops/enrich?limit=10", { method: "POST" });
+      setRadarResult(
+        `多维信号增强完成：增强 ${res.papers_enriched} 篇论文（Semantic Scholar / OpenAlex / OpenReview / GitHub-HF），新增引用谱系边 +${res.new_citation_edges}，中英双语对齐 +${res.bilingual.links_added}。`
+      );
+      await loadOps();
+    } finally {
+      setEnriching(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
@@ -122,19 +142,30 @@ export default function OpsPage() {
             流水线控制台与采集源健康监控
           </h1>
           <p className="mt-1 text-sm text-stone-500">
-            手动触发任意 arXiv 论文 4 步源码级深潜、刷新双语雷达，并实时检视纯 GCP 运行环境与 ASI 过滤词表。
+            手动触发任意 arXiv 论文 4 步源码级深潜、刷新双语雷达、执行多维学术/复现信号增强，并检视 MCP Agent 消费接口。
           </p>
         </div>
 
-        <button
-          type="button"
-          disabled={refreshingRadar}
-          onClick={handleRefreshRadar}
-          className="inline-flex items-center gap-1.5 self-start rounded-lg border border-stone-300 bg-white px-3.5 py-2 text-xs font-medium text-stone-800 hover:bg-stone-50 disabled:opacity-50"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${refreshingRadar ? "animate-spin" : ""}`} />
-          {refreshingRadar ? "正在抓取中英信源..." : "立即刷新双语雷达"}
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start">
+          <button
+            type="button"
+            disabled={enriching}
+            onClick={handleRunEnrich}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-300 bg-indigo-50 px-3.5 py-2 text-xs font-medium text-indigo-800 hover:bg-indigo-100 disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${enriching ? "animate-spin" : ""}`} />
+            {enriching ? "多维增强中..." : "执行多维信号增强"}
+          </button>
+          <button
+            type="button"
+            disabled={refreshingRadar}
+            onClick={handleRefreshRadar}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3.5 py-2 text-xs font-medium text-stone-800 hover:bg-stone-50 disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${refreshingRadar ? "animate-spin" : ""}`} />
+            {refreshingRadar ? "正在抓取中英信源..." : "立即刷新双语雷达"}
+          </button>
+        </div>
       </div>
 
       {radarResult && (

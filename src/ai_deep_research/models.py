@@ -57,6 +57,9 @@ class TechArtifact(Base):
     en_mentions_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
     zh_mentions_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
 
+    # Multi-dimensional enrichment (Semantic Scholar, OpenAlex labs, OpenReview, GitHub/HF repro)
+    enrichment_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+
     # Embedding stored as JSON list locally (pgvector vector column in Cloud SQL migrations)
     embedding_json: Mapped[str | None] = mapped_column(Text, nullable=True)
 

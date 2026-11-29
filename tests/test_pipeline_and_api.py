@@ -175,3 +175,57 @@ def test_fastapi_endpoints_radar_lineage_hypotheses_ops(isolated_db):
     assert client.get("/api/ops/sources").status_code == 200
     tax = client.get("/api/ops/taxonomy").json()
     assert "P1_architecture_extensions" in tax["pillars"]
+
+
+def test_bilingual_alignment_and_mcp_server(isolated_db):
+    from ai_deep_research.enrichers.scholar import detect_labs_from_text
+    from ai_deep_research.ingestors.bilingual import align_bilingual_mentions
+
+    assert "Google DeepMind" in detect_labs_from_text("Jake Bruce (Google DeepMind)")
+    assert "Moonshot AI" in detect_labs_from_text("Jianlin Su (Moonshot AI)")
+
+    # Insert a Chinese kexue.fm blog post mentioning Muon & TTT without explicit arXiv URL
+    with session_scope() as session:
+        session.add(
+            TechArtifact(
+                canonical_key="url:https://kexue.fm/archives/11964",
+                artifact_type="blog",
+                title="慢即是快：2. Adam的尽头还是Muon？",
+                primary_url="https://kexue.fm/archives/11964",
+                primary_pillar="P2_training_dynamics_and_rl",
+                tldr_zh="深入推导 Muon 优化器与 Newton-Schulz 正交化",
+                zh_mentions_json='[{"source":"科学空间","url":"https://kexue.fm/archives/11964","label":"科学空间 · Muon"}]',
+            )
+        )
+        session.flush()
+        res = align_bilingual_mentions(session)
+        assert res["links_added"] >= 1
+        assert res["papers_resonated"] >= 1
+
+    client = TestClient(app)
+
+    # Verify Muon now shows EN x ZH bilingual resonance
+    detail = client.get("/api/agent/dossier/arxiv:2502.16982")
+    assert detail.status_code == 200
+    assert detail.json()["artifact"]["is_bilingual"] is True
+
+    # Verify MCP JSON-RPC 2.0 initialize, tools/list, and tools/call
+    init_resp = client.post("/api/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "initialize"}).json()
+    assert init_resp["result"]["serverInfo"]["name"] == "ai-deep-research-mcp"
+
+    tools_resp = client.post("/api/mcp", json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"}).json()
+    tool_names = {t["name"] for t in tools_resp["result"]["tools"]}
+    assert {"search_asi_radar", "get_paper_dossier", "query_lineage_graph", "list_open_hypotheses"}.issubset(tool_names)
+
+    call_resp = client.post(
+        "/api/mcp",
+        json={
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {"name": "search_asi_radar", "arguments": {"bilingual_only": True, "limit": 5}},
+        },
+    ).json()
+    assert call_resp["result"]["isError"] is False
+    assert call_resp["result"]["structuredContent"]["count"] >= 1
+

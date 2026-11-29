@@ -4,6 +4,44 @@ export interface Mention {
   label: string;
 }
 
+export interface EnrichmentData {
+  scholar?: {
+    citation_count?: number;
+    influential_citation_count?: number;
+    venue?: string;
+    labs?: string[];
+    concepts?: string[];
+    s2_tldr?: string;
+  };
+  discussions?: {
+    openreview?: {
+      forum_id?: string;
+      url?: string;
+      venue?: string;
+      ratings?: string[];
+      weaknesses?: string[];
+      review_count?: number;
+    };
+    alphaxiv?: {
+      url?: string;
+      label?: string;
+    };
+  };
+  repro?: {
+    github?: {
+      repo?: string;
+      stars?: number;
+      forks?: number;
+      has_training_code?: boolean;
+      url?: string;
+    };
+    huggingface?: {
+      model_count?: number;
+      models?: Array<{ id: string; downloads: number; likes: number; url: string }>;
+    };
+  };
+}
+
 export interface ArtifactItem {
   id: number;
   canonical_key: string;
@@ -28,6 +66,7 @@ export interface ArtifactItem {
   tldr_zh: string;
   en_mentions: Mention[];
   zh_mentions: Mention[];
+  enrichment?: EnrichmentData;
   is_bilingual: boolean;
   has_review: boolean;
   published_at: string | null;

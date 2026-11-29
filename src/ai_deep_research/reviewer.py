@@ -72,16 +72,40 @@ def _render_structural_pass1(
 
 
 def _render_structural_pass2(artifact: TechArtifact, bundle: LatexBundle) -> str:
+    enrichment = json.loads(artifact.enrichment_json or "{}")
+    scholar = enrichment.get("scholar") or {}
+    openreview = (enrichment.get("discussions") or {}).get("openreview") or {}
+    gh = (enrichment.get("repro") or {}).get("github") or {}
+
     lines = [
-        f"# Pass 2 · 毒舌审稿挑刺与消融盲区审计",
+        f"# Pass 2 · 毒舌审稿挑刺、同行争议与消融盲区审计",
         "",
-        "## 1. Scale 边界与隐含假设风险",
-        "- **超长序列与硬件利用率边界**：检查测试期更新/状态递推在多卡并行（Tensor / Context Parallel）下的通信同步开销与显存带宽瓶颈。",
-        "- **稳定性与梯度/可塑性退化**：若涉及在线快权重更新或强化学习探索，需重点核验长程运行后的梯度爆炸、熵坍缩或表征秩下降风险。",
-        "- **公平基线对比**：确认对比基线（Transformer++ / Mamba2 / GRPO 等）是否在同等 FLOPs 与同等数据吞吐下调优超参（如 $\\mu$P 迁移）。",
-        "",
-        "## 2. 提取出的消融与主实验表格索引",
+        "## 1. 多维信号与同行评议档案",
+        f"- **学术影响力**：总引用 `{scholar.get('citation_count', 0)}` | 高影响力引用 `{scholar.get('influential_citation_count', 0)}` | 机构/实验室 `{', '.join(scholar.get('labs') or ['未标注'])}`",
+        f"- **工程复现信号**：GitHub Stars `{gh.get('stars', 0)}` | 含训练源码验证 `{'是' if gh.get('has_training_code') else '待人工核验'}`",
     ]
+    if openreview.get("venue") or openreview.get("ratings"):
+        lines.append(
+            f"- **OpenReview 评议**：Venue `{openreview.get('venue') or 'OpenReview Forum'}` | 评分 `{', '.join(openreview.get('ratings') or ['N/A'])}`"
+        )
+    lines.append("")
+
+    if openreview.get("weaknesses"):
+        lines.append("### 真实同行审稿意见摘录（OpenReview Weaknesses）")
+        for idx, w in enumerate(openreview["weaknesses"], start=1):
+            lines.append(f"{idx}. {w}")
+        lines.append("")
+
+    lines.extend(
+        [
+            "## 2. Scale 边界与隐含假设风险",
+            "- **超长序列与硬件利用率边界**：检查测试期更新/状态递推在多卡并行（Tensor / Context Parallel）下的通信同步开销与显存带宽瓶颈。",
+            "- **稳定性与梯度/可塑性退化**：若涉及在线快权重更新或强化学习探索，需重点核验长程运行后的梯度爆炸、熵坍缩或表征秩下降风险。",
+            "- **公平基线对比**：确认对比基线（Transformer++ / Mamba2 / GRPO 等）是否在同等 FLOPs 与同等数据吞吐下调优超参（如 $\\mu$P 迁移）。",
+            "",
+            "## 3. 提取出的消融与主实验表格索引",
+        ]
+    )
     if bundle.tables:
         for idx, tbl in enumerate(bundle.tables[:6], start=1):
             tag = " [消融/对比重点]" if tbl.get("is_ablation") == "true" else ""
@@ -234,9 +258,15 @@ def run_deep_dive(
     else:
         bundle = LatexBundle(arxiv_id=artifact.canonical_key, extraction_mode="abstract_only", full_tex=artifact.summary_text)
 
-    # Step 3: Extract GitHub Training Code
-    _emit("3/4 Extracting GitHub Training Code", f"Inspecting linked repository: {artifact.github_repo or 'None'}...")
+    # Step 3: Extract GitHub Training Code & Multi-Dimensional Enrichment
+    _emit("3/4 Extracting Code & Multi-Dim Signals", f"Inspecting GitHub ({artifact.github_repo or 'None'}), Scholar, OpenAlex & OpenReview...")
     code_snippets = extract_github_training_code(artifact.github_repo)
+    try:
+        from ai_deep_research.enrichers.pipeline import enrich_artifact
+
+        enrich_artifact(session, artifact)
+    except Exception as exc:
+        logger.warning("Multi-dimensional enrichment skipped for %s: %s", artifact.canonical_key, exc)
 
     # Step 4: 3-Pass Synthesis (Vertex AI if configured, otherwise high-fidelity structural_dossier)
     _emit("4/4 Vertex AI 3-Pass Synthesis", "Synthesizing Pass 1 Deconstruction, Pass 2 Critique & Pass 3 ASI Hypotheses...")

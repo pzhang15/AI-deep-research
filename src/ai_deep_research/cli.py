@@ -83,6 +83,31 @@ def cmd_sync_vault() -> None:
     subprocess.run(cmd, check=True)
 
 
+@app.command("enrich")
+def cmd_enrich(limit: int = typer.Option(15, "--limit", help="Max papers to enrich across Scholar/OpenAlex/OpenReview/GitHub-HF")) -> None:
+    """Run bilingual ENxZH alignment and multi-dimensional academic/repro enrichment."""
+    from ai_deep_research.enrichers.pipeline import run_multi_dimensional_enrichment
+
+    init_db()
+    with session_scope() as session:
+        seed_lineage_data(session)
+        stats = run_multi_dimensional_enrichment(session, limit=limit)
+    console.print(
+        f"[bold green]Multi-dimensional enrichment complete:[/bold green]\n"
+        f"  Bilingual ENxZH aligned : +{stats['bilingual']['links_added']} links across {stats['bilingual']['papers_resonated']} papers\n"
+        f"  Papers enriched         : {stats['papers_enriched']}\n"
+        f"  Verified citation edges : +{stats['new_citation_edges']}"
+    )
+
+
+@app.command("mcp")
+def cmd_mcp() -> None:
+    """Start the stdio MCP JSON-RPC 2.0 server for downstream Research & Coding Agents."""
+    from ai_deep_research.mcp_server import run_stdio_mcp_server
+
+    run_stdio_mcp_server()
+
+
 @app.command("serve")
 def cmd_serve(
     host: str = typer.Option(settings.api_host, help="Bind host"),

@@ -445,10 +445,14 @@ def run_radar_ingestion(session: Session, *, max_arxiv: int = 15) -> dict[str, A
         )
 
     session.flush()
+    from ai_deep_research.ingestors.bilingual import align_bilingual_mentions
+
+    bilingual_stats = align_bilingual_mentions(session)
     return {
         "sources_scanned": len(run_stats),
         "unique_candidates": len(merged),
         "kept": kept_count,
         "filtered_out": filtered_count,
+        "bilingual_aligned": bilingual_stats,
         "source_runs": run_stats,
     }

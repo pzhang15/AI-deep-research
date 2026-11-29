@@ -321,8 +321,26 @@ export default function RadarHomePage() {
                       {item.tldr_zh || item.summary_text}
                     </p>
 
-                    {/* Bilingual source badges */}
+                    {/* Bilingual source & multi-dimensional signal badges */}
                     <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                      {(item.enrichment?.scholar?.labs || []).slice(0, 2).map((lab) => (
+                        <span
+                          key={lab}
+                          className="inline-flex items-center rounded-md border border-stone-300 bg-stone-100 px-2 py-0.5 text-[10.5px] font-medium text-stone-800"
+                        >
+                          {lab}
+                        </span>
+                      ))}
+                      {(item.enrichment?.scholar?.citation_count || 0) > 0 && (
+                        <span className="inline-flex items-center rounded-md border border-indigo-200 bg-indigo-50/70 px-2 py-0.5 text-[10.5px] font-mono text-indigo-800">
+                          Cites {item.enrichment?.scholar?.citation_count}
+                        </span>
+                      )}
+                      {(item.enrichment?.repro?.github?.stars || 0) > 0 && (
+                        <span className="inline-flex items-center rounded-md border border-emerald-200 bg-emerald-50/70 px-2 py-0.5 text-[10.5px] font-mono text-emerald-800">
+                          ★ {item.enrichment?.repro?.github?.stars?.toLocaleString()}
+                        </span>
+                      )}
                       {[...item.en_mentions, ...item.zh_mentions].slice(0, 5).map((m, idx) => (
                         <a
                           key={idx}

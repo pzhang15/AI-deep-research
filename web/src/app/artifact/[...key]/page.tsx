@@ -3,18 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import {
-  ArrowLeft,
-  ArrowRight,
-  BookOpen,
-  Code2,
-  ExternalLink,
-  FlaskConical,
-  GitBranch,
-  Loader2,
-  ShieldAlert,
-  Sparkles,
-} from "lucide-react";
+import { ArrowLeft, ExternalLink, Loader2 } from "lucide-react";
 import { apiFetch, ArtifactDetailResponse, consumeSSE } from "@/lib/api";
 import { getPillarMeta, SHACKLE_LABELS } from "@/lib/pillars";
 import { AskTexDrawer } from "@/components/AskTexDrawer";
@@ -56,18 +45,16 @@ export default function ArtifactReaderPage() {
   const triggerDeepDive = async () => {
     if (runningDive) return;
     setRunningDive(true);
-    setDiveLogs(["启动 4 步 LaTeX + GitHub 代码深潜引擎..."]);
+    setDiveLogs(["正在启动源码级拆解..."]);
     try {
       await consumeSSE(
         `/api/artifacts/${encodeURIComponent(canonicalKey)}/deep-dive`,
         null,
         (evt) => {
           if (evt.event === "progress") {
-            setDiveLogs((prev) => [...prev, `[${evt.step}] ${evt.message}`]);
+            setDiveLogs((prev) => [...prev, `${evt.step}: ${evt.message}`]);
           } else if (evt.event === "complete") {
-            setDiveLogs((prev) => [...prev, `完成 (${evt.extraction_mode} / ${evt.review_mode})`]);
-          } else if (evt.event === "error") {
-            setDiveLogs((prev) => [...prev, `错误: ${evt.message}`]);
+            setDiveLogs((prev) => [...prev, `完成 (${evt.extraction_mode})`]);
           }
         }
       );
@@ -79,121 +66,126 @@ export default function ArtifactReaderPage() {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center py-24 gap-2 text-sm text-stone-500">
+      <div className="flex items-center gap-2 py-20 text-sm text-[#7A7870]">
         <Loader2 className="h-4 w-4 animate-spin" />
-        正在加载源码级深潜档案...
+        正在打开技术档案...
       </div>
     );
   }
 
   if (error || !data) {
     return (
-      <div className="rounded-xl border border-rose-200 bg-rose-50 p-6 text-sm text-rose-800">
-        无法加载档案 <code>{canonicalKey}</code>：{error}
+      <div className="rounded-lg border border-[#E5E2D9] bg-white p-6 text-sm text-[#575652]">
+        未找到档案 <code>{canonicalKey}</code>：{error}
       </div>
     );
   }
 
   const { artifact, review, lineage, hypotheses, has_eprint_cache, vertex_ready } = data;
   const pm = getPillarMeta(artifact.primary_pillar);
+  const labs = artifact.enrichment?.scholar?.labs || [];
+  const cites = artifact.enrichment?.scholar?.citation_count || 0;
 
   return (
-    <div className="space-y-5">
-      {/* Top breadcrumb */}
-      <div className="flex items-center justify-between text-xs text-stone-500">
-        <Link
-          href="/"
-          className="inline-flex items-center gap-1.5 hover:text-stone-900 transition-colors"
-        >
+    <div className="space-y-6">
+      <div className="flex items-center justify-between text-xs text-[#7A7870]">
+        <Link href="/" className="inline-flex items-center gap-1.5 hover:text-[#141413]">
           <ArrowLeft className="h-3.5 w-3.5" />
-          返回 ASI 雷达流
+          返回信号流
         </Link>
-        <div className="flex items-center gap-3 font-mono">
-          <span>{artifact.canonical_key}</span>
+        <div className="flex items-center gap-4 font-mono">
           <a
             href={artifact.primary_url}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex items-center gap-1 text-indigo-700 hover:underline"
+            className="inline-flex items-center gap-1 hover:text-[#141413]"
           >
-            arXiv 原文 <ExternalLink className="h-3 w-3" />
+            arXiv <ExternalLink className="h-3 w-3" />
           </a>
           {artifact.github_repo && (
             <a
               href={`https://github.com/${artifact.github_repo}`}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 text-emerald-700 hover:underline"
+              className="inline-flex items-center gap-1 hover:text-[#141413]"
             >
-              <GitBranch className="h-3 w-3" /> {artifact.github_repo}
+              {artifact.github_repo} <ExternalLink className="h-3 w-3" />
             </a>
           )}
         </div>
       </div>
 
-      {/* Main 2-column layout: 3-Pass Reader + Sticky Ask-the-.tex Drawer */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <div className="lg:col-span-8 space-y-5">
-          {/* Paper Header & Lineage Breadcrumb */}
-          <section className="rounded-xl border border-stone-200 bg-white p-6 space-y-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <span
-                className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-0.5 text-xs font-medium ${pm.badgeBg} ${pm.badgeText}`}
-              >
-                <span className={`h-2 w-2 rounded-full ${pm.dotBg}`} />
-                {pm.short} · {pm.nameZh}
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
+        {/* Main Editorial Paper Column */}
+        <div className="lg:col-span-8 space-y-8">
+          <header className="space-y-4 border-b border-[#E8E5DC] pb-6">
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[#6E6C66]">
+              <span className="font-mono font-medium text-[#C96442]">
+                SNR {artifact.total_score.toFixed(1)}
               </span>
+              <span>·</span>
+              <span className="font-medium text-[#141413]">
+                {pm.short} {pm.nameZh}
+              </span>
+              {labs.length > 0 && (
+                <>
+                  <span>·</span>
+                  <span>{labs.join(", ")}</span>
+                </>
+              )}
+              {cites > 0 && (
+                <>
+                  <span>·</span>
+                  <span className="font-mono">引用 {cites.toLocaleString()}</span>
+                </>
+              )}
               {artifact.shackles.map((sh) => (
-                <span
-                  key={sh}
-                  className="inline-flex items-center rounded-md border border-stone-200 bg-stone-50 px-2 py-0.5 text-[11px] text-stone-600"
-                >
-                  冲击：{SHACKLE_LABELS[sh] || sh}
+                <span key={sh} className="text-[#8A8880]">
+                  · {SHACKLE_LABELS[sh] || sh}
                 </span>
               ))}
-              {review && (
-                <span className="ml-auto font-mono text-[11px] text-stone-400">
-                  {review.extraction_mode} · {review.review_mode}
-                </span>
-              )}
             </div>
 
-            <h1 className="text-2xl font-semibold leading-tight tracking-tight text-stone-950">
+            <h1 className="font-serif-editorial text-2xl sm:text-[30px] font-semibold leading-tight text-[#141413]">
               {artifact.title}
             </h1>
-            {artifact.authors && <p className="text-xs text-stone-500">{artifact.authors}</p>}
 
-            {/* Predecessor / Successor Lineage Chips */}
+            {artifact.authors && (
+              <p className="text-xs leading-relaxed text-[#7A7870]">{artifact.authors}</p>
+            )}
+
+            {/* Executive First-Principles Takeaway Box */}
+            <div className="rounded-lg bg-[#F3F1EA] px-4 py-3.5 text-[14px] leading-relaxed text-[#262624]">
+              {artifact.tldr_zh || artifact.summary_text}
+            </div>
+
+            {/* Quiet Lineage Trail */}
             {(lineage.predecessors.length > 0 || lineage.successors.length > 0) && (
-              <div className="rounded-lg border border-stone-100 bg-stone-50/70 p-3 space-y-2">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-1 text-xs text-[#6E6C66]">
                 {lineage.predecessors.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                    <span className="font-mono text-[11px] text-stone-400">前置基线:</span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-mono text-[#9C9A92]">前置脉络:</span>
                     {lineage.predecessors.map((edge) => (
                       <Link
                         key={edge.id}
                         href={`/artifact/${encodeURIComponent(edge.from_key)}`}
-                        className="inline-flex items-center gap-1 rounded-md border border-stone-200 bg-white px-2 py-0.5 text-xs text-stone-700 hover:border-indigo-300 hover:text-indigo-700 transition-colors"
+                        className="underline decoration-[#D5D1C6] underline-offset-4 hover:text-[#C96442]"
                       >
-                        <span className="font-mono text-[10px] text-stone-400">
-                          {edge.relation_type}
-                        </span>
-                        <span>{edge.node?.title?.split(":")[0] || edge.from_key}</span>
+                        {edge.node?.title?.split(":")[0] || edge.from_key}
                       </Link>
                     ))}
                   </div>
                 )}
                 {lineage.successors.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                    <span className="font-mono text-[11px] text-stone-400">后续演化:</span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-mono text-[#9C9A92]">后续演化:</span>
                     {lineage.successors.map((edge) => (
                       <Link
                         key={edge.id}
                         href={`/artifact/${encodeURIComponent(edge.to_key)}`}
-                        className="inline-flex items-center gap-1 rounded-md border border-stone-200 bg-white px-2 py-0.5 text-xs text-stone-700 hover:border-indigo-300 hover:text-indigo-700 transition-colors"
+                        className="underline decoration-[#D5D1C6] underline-offset-4 hover:text-[#C96442]"
                       >
-                        <ArrowRight className="h-3 w-3 text-stone-400" />
-                        <span>{edge.node?.title?.split(":")[0] || edge.to_key}</span>
+                        {edge.node?.title?.split(":")[0] || edge.to_key}
                       </Link>
                     ))}
                   </div>
@@ -202,73 +194,62 @@ export default function ArtifactReaderPage() {
             )}
 
             {!review && (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-indigo-200 bg-indigo-50/60 p-4">
-                <div className="text-xs text-indigo-900">
-                  尚未对该论文运行源码级 LaTeX 深潜。点击右侧按钮立刻下载 `.tar.gz` 解析公式、消融表并生成 3-Pass 审阅报告。
-                </div>
+              <div className="flex items-center justify-between gap-4 rounded-lg border border-[#E2DFD5] bg-white p-4">
+                <span className="text-xs text-[#575652]">
+                  尚未下载 `.tar.gz` 提取公式与训练源码。
+                </span>
                 <button
                   type="button"
                   disabled={runningDive}
                   onClick={triggerDeepDive}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50 transition-colors"
+                  className="rounded-md bg-[#141413] px-3.5 py-1.5 text-xs font-medium text-[#FAF9F5] hover:bg-[#C96442] disabled:opacity-50"
                 >
-                  {runningDive ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Sparkles className="h-3.5 w-3.5" />
-                  )}
-                  立即拉取 LaTeX 源码深潜
+                  {runningDive ? "正在拆解..." : "拆解 LaTeX 源码"}
                 </button>
               </div>
             )}
 
             {diveLogs.length > 0 && (
-              <div className="rounded-lg bg-stone-950 p-3 font-mono text-[11px] text-emerald-400 space-y-1">
+              <div className="rounded-lg bg-[#F3F1EA] p-3 font-mono text-[11px] text-[#575652] space-y-1">
                 {diveLogs.map((l, i) => (
                   <div key={i}>{l}</div>
                 ))}
               </div>
             )}
-          </section>
+          </header>
 
-          {/* 3-Pass Structured Reader */}
           {review && (
-            <section className="rounded-xl border border-stone-200 bg-white overflow-hidden">
-              <div className="flex border-b border-stone-200 bg-stone-50/70">
+            <section className="space-y-6">
+              <div className="flex gap-6 border-b border-[#E8E5DC] text-[13px]">
                 {[
-                  { id: "pass1" as const, label: "Pass 1 · 数学与源码拆解", icon: BookOpen },
-                  { id: "pass2" as const, label: "Pass 2 · 毒舌审稿与消融盲区", icon: ShieldAlert },
-                  { id: "pass3" as const, label: "Pass 3 · ASI 跨支柱推演", icon: FlaskConical },
-                ].map((t) => {
-                  const Icon = t.icon;
-                  const active = tab === t.id;
-                  return (
-                    <button
-                      key={t.id}
-                      type="button"
-                      onClick={() => setTab(t.id)}
-                      className={`flex flex-1 items-center justify-center gap-1.5 border-b-2 px-4 py-3 text-xs font-medium transition-colors ${
-                        active
-                          ? "border-stone-900 bg-white text-stone-950"
-                          : "border-transparent text-stone-500 hover:text-stone-800"
-                      }`}
-                    >
-                      <Icon className="h-3.5 w-3.5" />
-                      <span>{t.label}</span>
-                    </button>
-                  );
-                })}
+                  { id: "pass1" as const, label: "一 · 第一性原理与方程拆解" },
+                  { id: "pass2" as const, label: "二 · 审稿挑刺与消融盲区" },
+                  { id: "pass3" as const, label: "三 · 跨支柱范式假说" },
+                ].map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setTab(t.id)}
+                    className={`pb-3 transition-colors ${
+                      tab === t.id
+                        ? "border-b-2 border-[#C96442] font-medium text-[#141413]"
+                        : "text-[#7A7870] hover:text-[#141413]"
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
               </div>
 
-              <div className="p-6">
+              <div>
                 {tab === "pass1" && (
-                  <div className="space-y-6">
+                  <div className="space-y-8">
                     <MarkdownMath content={review.deconstruction_md} />
 
                     {review.extracted_equations.length > 0 && (
-                      <div className="pt-4 border-t border-stone-200">
-                        <h3 className="text-sm font-semibold text-stone-900 mb-3">
-                          已提取的原始 `.tex` 核心方程索引 ({review.extracted_equations.length})
+                      <div className="border-t border-[#E8E5DC] pt-6">
+                        <h3 className="font-serif-editorial text-base font-semibold text-[#141413] mb-3">
+                          原文 `.tex` 核心方程索引 ({review.extracted_equations.length})
                         </h3>
                         {review.extracted_equations.slice(0, 6).map((eq, idx) => (
                           <DisplayEquationBlock
@@ -281,17 +262,16 @@ export default function ArtifactReaderPage() {
                     )}
 
                     {review.extracted_code.length > 0 && (
-                      <div className="pt-4 border-t border-stone-200 space-y-3">
-                        <h3 className="text-sm font-semibold text-stone-900 flex items-center gap-1.5">
-                          <Code2 className="h-4 w-4 text-emerald-600" />
-                          GitHub 训练源码核验 ({review.extracted_code.length} 文件)
+                      <div className="border-t border-[#E8E5DC] pt-6 space-y-3">
+                        <h3 className="font-serif-editorial text-base font-semibold text-[#141413]">
+                          训练源码对照 ({review.extracted_code.length} 文件)
                         </h3>
                         {review.extracted_code.map((sn, idx) => (
                           <div
                             key={idx}
-                            className="overflow-hidden rounded-lg border border-stone-200 bg-stone-950"
+                            className="overflow-hidden rounded-lg border border-[#E2DFD5] bg-[#191918]"
                           >
-                            <div className="flex items-center justify-between border-b border-stone-800 px-3 py-1.5 text-[11px] font-mono text-stone-300">
+                            <div className="flex items-center justify-between border-b border-[#2C2C2A] px-3.5 py-2 text-[11px] font-mono text-[#A8A69E]">
                               <span>
                                 {sn.repo}/{sn.path}
                               </span>
@@ -299,12 +279,12 @@ export default function ArtifactReaderPage() {
                                 href={sn.url}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="text-indigo-400 hover:underline"
+                                className="hover:text-white"
                               >
                                 GitHub ↗
                               </a>
                             </div>
-                            <pre className="max-h-80 overflow-auto p-4 text-xs font-mono text-stone-100 leading-relaxed">
+                            <pre className="max-h-80 overflow-auto p-4 text-xs font-mono text-[#EAE8E1] leading-relaxed">
                               <code>{sn.code}</code>
                             </pre>
                           </div>
@@ -317,49 +297,38 @@ export default function ArtifactReaderPage() {
                 {tab === "pass2" && <MarkdownMath content={review.critique_md} />}
 
                 {tab === "pass3" && (
-                  <div className="space-y-6">
+                  <div className="space-y-8">
                     <MarkdownMath content={review.synthesis_md} />
 
                     {hypotheses.length > 0 && (
-                      <div className="pt-4 border-t border-stone-200 space-y-3">
-                        <div className="flex items-center justify-between">
-                          <h3 className="text-sm font-semibold text-stone-900">
-                            关联跨支柱假说卡片 ({hypotheses.length})
-                          </h3>
-                          <Link
-                            href="/hypotheses"
-                            className="text-xs font-medium text-indigo-700 hover:underline"
+                      <div className="border-t border-[#E8E5DC] pt-6 space-y-4">
+                        <h3 className="font-serif-editorial text-base font-semibold text-[#141413]">
+                          可证伪实验卡片
+                        </h3>
+                        {hypotheses.map((h) => (
+                          <div
+                            key={h.id}
+                            className="rounded-lg border border-[#E5E2D9] bg-white p-5 space-y-2.5 text-[13px] leading-relaxed"
                           >
-                            前往假说实验看板 →
-                          </Link>
-                        </div>
-                        <div className="grid gap-3">
-                          {hypotheses.map((h) => (
-                            <div
-                              key={h.id}
-                              className="rounded-lg border border-stone-200 bg-stone-50/70 p-4 space-y-2 text-xs"
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="font-semibold text-stone-900">{h.title}</span>
-                                <span className="rounded bg-white border border-stone-200 px-2 py-0.5 font-mono text-[10px] uppercase text-stone-600">
-                                  {h.status}
-                                </span>
-                              </div>
-                              <p className="text-stone-700">
-                                <strong>主张：</strong>
-                                {h.core_claim}
-                              </p>
-                              <p className="text-stone-600">
-                                <strong>24h Toy 实验：</strong>
-                                {h.toy_experiment_design}
-                              </p>
-                              <p className="text-rose-800">
-                                <strong>证伪判据：</strong>
-                                {h.falsification_criterion}
-                              </p>
+                            <div className="flex items-baseline justify-between gap-2">
+                              <span className="font-serif-editorial text-[15px] font-semibold text-[#141413]">
+                                {h.title}
+                              </span>
+                              <span className="font-mono text-[10px] uppercase text-[#8A8880]">
+                                {h.status}
+                              </span>
                             </div>
-                          ))}
-                        </div>
+                            <p className="text-[#2F2F2C]">{h.core_claim}</p>
+                            <p className="text-xs text-[#6E6C66]">
+                              <strong className="text-[#141413]">24h 单卡验证：</strong>
+                              {h.toy_experiment_design}
+                            </p>
+                            <p className="text-xs text-[#9E472A]">
+                              <strong>证伪判据：</strong>
+                              {h.falsification_criterion}
+                            </p>
+                          </div>
+                        ))}
                       </div>
                     )}
                   </div>
@@ -369,7 +338,6 @@ export default function ArtifactReaderPage() {
           )}
         </div>
 
-        {/* Right sticky .tex interactive QA drawer */}
         <div className="lg:col-span-4">
           <AskTexDrawer
             canonicalKey={artifact.canonical_key}

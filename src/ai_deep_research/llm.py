@@ -4,7 +4,7 @@ import logging
 import re
 from typing import Iterator
 
-from ai_deep_research.config import settings
+from ai_deep_research.config import Settings, settings
 
 logger = logging.getLogger(__name__)
 
@@ -29,9 +29,18 @@ class LLMClient:
         self.api_key = (settings.gemini_api_key or os.getenv("GOOGLE_API_KEY", "")).strip()
         self._genai_client = None
 
+    def _resolve_credentials(self) -> tuple[str, str]:
+        import os
+
+        s = Settings()
+        project_id = (self.project_id or s.gcp_project_id).strip()
+        api_key = (self.api_key or s.gemini_api_key or os.getenv("GEMINI_API_KEY", "") or os.getenv("GOOGLE_API_KEY", "")).strip()
+        return project_id, api_key
+
     @property
     def is_vertex_ready(self) -> bool:
-        if not (self.project_id or self.api_key):
+        project_id, api_key = self._resolve_credentials()
+        if not (project_id or api_key):
             return False
         try:
             from google import genai  # type: ignore  # noqa: F401
@@ -44,18 +53,19 @@ class LLMClient:
         if self._genai_client is None:
             from google import genai  # type: ignore
 
-            if self.project_id:
+            project_id, api_key = self._resolve_credentials()
+            if project_id:
                 self._genai_client = genai.Client(
                     vertexai=True,
-                    project=self.project_id,
+                    project=project_id,
                     location=self.location,
                 )
             else:
-                self._genai_client = genai.Client(api_key=self.api_key)
+                self._genai_client = genai.Client(api_key=api_key)
         return self._genai_client
 
     def generate(self, prompt: str, *, role: str = "pass1", system_instruction: str = "") -> str | None:
-        """Invoke Vertex AI via ADC for the requested role. Returns None if Vertex AI is not configured."""
+        """Invoke Gemini / Vertex AI for the requested role with automatic model fallback."""
         if not self.is_vertex_ready:
             return None
         model_map = {
@@ -65,22 +75,25 @@ class LLMClient:
             "pass3": settings.vertex_pass3_model,
             "qa": settings.vertex_pass1_model,
         }
-        model_name = model_map.get(role, settings.vertex_pass1_model)
-        # Fallback to Gemini 2.5 Pro if a Model Garden non-Gemini model isn't routed via google-genai
-        if not model_name.startswith("gemini"):
-            model_name = settings.vertex_pass1_model
-        try:
-            client = self._get_genai_client()
-            config = {"system_instruction": system_instruction} if system_instruction else None
-            resp = client.models.generate_content(
-                model=model_name,
-                contents=prompt,
-                config=config,
-            )
-            return resp.text or ""
-        except Exception as exc:
-            logger.warning("Vertex AI generate failed (%s): %s", model_name, exc)
-            return None
+        primary = model_map.get(role, settings.vertex_pass1_model)
+        if not primary.startswith("gemini"):
+            primary = settings.vertex_pass1_model
+        candidates = list(
+            dict.fromkeys([primary, "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash"])
+        )
+        client = self._get_genai_client()
+        config = {"system_instruction": system_instruction} if system_instruction else None
+        for model_name in candidates:
+            try:
+                resp = client.models.generate_content(
+                    model=model_name,
+                    contents=prompt,
+                    config=config,
+                )
+                return resp.text or ""
+            except Exception as exc:
+                logger.warning("Gemini/Vertex generate failed (%s): %s", model_name, exc)
+        return None
 
     def stream_tex_qa(
         self,
@@ -93,25 +106,34 @@ class LLMClient:
     ) -> Iterator[str]:
         """Stream an interactive answer grounded in the paper's raw .tex source & training code."""
         if self.is_vertex_ready:
-            try:
-                client = self._get_genai_client()
-                prompt = (
-                    f"Paper: {title}\n\n"
-                    f"=== CLEANED LATEX SOURCE (EXCERPT) ===\n{tex_context[:60000]}\n\n"
-                    f"=== TRAINING CODE (EXCERPT) ===\n{code_context[:15000]}\n\n"
-                    f"=== RESEARCHER QUESTION ===\n{question}\n\n"
-                    "Answer in Chinese with precise LaTeX math ($$...$$ or $...$) and cite exact equations/sections."
+            prompt = (
+                f"Paper: {title}\n\n"
+                f"=== CLEANED LATEX SOURCE (EXCERPT) ===\n{tex_context[:60000]}\n\n"
+                f"=== TRAINING CODE (EXCERPT) ===\n{code_context[:15000]}\n\n"
+                f"=== RESEARCHER QUESTION ===\n{question}\n\n"
+                "Answer in Chinese with precise LaTeX math ($$...$$ or $...$) and cite exact equations/sections."
+            )
+            client = self._get_genai_client()
+            candidates = list(
+                dict.fromkeys(
+                    [settings.vertex_pass1_model, "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash"]
                 )
-                stream = client.models.generate_content_stream(
-                    model=settings.vertex_pass1_model,
-                    contents=prompt,
-                )
-                for chunk in stream:
-                    if getattr(chunk, "text", None):
-                        yield chunk.text
-                return
-            except Exception as exc:
-                logger.warning("Vertex AI streaming QA failed, using local .tex retrieval fallback: %s", exc)
+            )
+            for model_name in candidates:
+                try:
+                    stream = client.models.generate_content_stream(
+                        model=model_name,
+                        contents=prompt,
+                    )
+                    emitted = False
+                    for chunk in stream:
+                        if getattr(chunk, "text", None):
+                            emitted = True
+                            yield chunk.text
+                    if emitted:
+                        return
+                except Exception as exc:
+                    logger.warning("Gemini/Vertex streaming QA failed (%s): %s", model_name, exc)
 
         # Deterministic local .tex & code grounded retrieval fallback (zero-cloud local dev)
         yield from self._local_grounded_qa_stream(

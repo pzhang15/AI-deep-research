@@ -88,7 +88,7 @@ export default function HypothesesPage() {
   };
 
   return (
-    <div className="space-y-8">
+    <div className="mx-auto max-w-5xl px-6 py-7 space-y-8">
       <header className="flex flex-col gap-3 border-b border-[#E8E5DC] pb-6 sm:flex-row sm:items-baseline sm:justify-between">
         <div>
           <h1 className="font-serif-editorial text-2xl sm:text-[28px] font-semibold text-[#141413]">

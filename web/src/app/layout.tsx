@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
-import { Navbar } from "@/components/Navbar";
+import { AppShell } from "@/components/AppShell";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "AI Deep Research · ASI Research Triage",
+  title: "AI Deep Research · Enterprise Research Workspace",
   description:
-    "High signal-to-noise ASI fundamental research observatory: LaTeX source deconstruction, lineage graph, and falsifiable hypotheses.",
+    "High signal-to-noise ASI research workspace with LaTeX equation deconstruction, training code verification, lineage graph, and MCP agent interface.",
 };
 
 export default function RootLayout({
@@ -23,9 +23,8 @@ export default function RootLayout({
           rel="stylesheet"
         />
       </head>
-      <body className="min-h-screen bg-[#FAF9F5] text-[#141413] antialiased selection:bg-[#F3DFD7] selection:text-[#141413]">
-        <Navbar />
-        <main className="mx-auto max-w-5xl px-5 py-8 sm:px-8">{children}</main>
+      <body className="bg-[#FAF9F5] text-[#141413] antialiased selection:bg-[#F3DFD7] selection:text-[#141413]">
+        <AppShell>{children}</AppShell>
       </body>
     </html>
   );

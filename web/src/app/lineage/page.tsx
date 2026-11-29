@@ -136,7 +136,7 @@ export default function LineagePage() {
     : [];
 
   return (
-    <div className="space-y-6">
+    <div className="mx-auto max-w-6xl px-6 py-7 space-y-6">
       <header className="space-y-2 border-b border-[#E8E5DC] pb-5">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-baseline sm:justify-between">
           <h1 className="font-serif-editorial text-2xl sm:text-[28px] font-semibold text-[#141413]">

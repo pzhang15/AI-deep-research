@@ -87,7 +87,7 @@ export default function ArtifactReaderPage() {
   const cites = artifact.enrichment?.scholar?.citation_count || 0;
 
   return (
-    <div className="space-y-6">
+    <div className="mx-auto max-w-6xl px-6 py-7 space-y-6">
       <div className="flex items-center justify-between text-xs text-[#7A7870]">
         <Link href="/" className="inline-flex items-center gap-1.5 hover:text-[#141413]">
           <ArrowLeft className="h-3.5 w-3.5" />

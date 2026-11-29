@@ -64,6 +64,7 @@ export function AskTexDrawer({
           role: "assistant",
           content: `请求失败：${err instanceof Error ? err.message : String(err)}`,
         };
+        return next;
       });
     } finally {
       setLoading(false);

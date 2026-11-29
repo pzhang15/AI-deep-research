@@ -26,12 +26,13 @@ class Settings(BaseSettings):
     # Database: SQLite by default locally; Cloud SQL PostgreSQL (pgvector) in GCP
     database_url: str = ""
 
-    # Pure GCP / Vertex AI (ADC / Workload Identity — zero static third-party keys)
+    # Pure GCP / Vertex AI (ADC / Workload Identity) OR Gemini Developer API Key
     gcp_project_id: str = ""
     gcp_location: str = "us-central1"
     gcs_bucket_name: str = ""
+    gemini_api_key: str = ""
 
-    # Vertex AI heterogeneous multi-family routing
+    # Vertex AI / Gemini multi-family routing
     vertex_triage_model: str = "gemini-2.5-flash"
     vertex_pass1_model: str = "gemini-2.5-pro"
     vertex_pass2_model: str = "claude-sonnet-4@20250514"
@@ -73,7 +74,7 @@ class Settings(BaseSettings):
 
     @property
     def vertex_enabled(self) -> bool:
-        return bool(self.gcp_project_id.strip())
+        return bool(self.gcp_project_id.strip() or self.gemini_api_key.strip())
 
 
 settings = Settings()

@@ -22,13 +22,16 @@ class LLMClient:
     """
 
     def __init__(self) -> None:
+        import os
+
         self.project_id = settings.gcp_project_id.strip()
         self.location = settings.gcp_location.strip()
+        self.api_key = (settings.gemini_api_key or os.getenv("GOOGLE_API_KEY", "")).strip()
         self._genai_client = None
 
     @property
     def is_vertex_ready(self) -> bool:
-        if not self.project_id:
+        if not (self.project_id or self.api_key):
             return False
         try:
             from google import genai  # type: ignore  # noqa: F401
@@ -41,11 +44,14 @@ class LLMClient:
         if self._genai_client is None:
             from google import genai  # type: ignore
 
-            self._genai_client = genai.Client(
-                vertexai=True,
-                project=self.project_id,
-                location=self.location,
-            )
+            if self.project_id:
+                self._genai_client = genai.Client(
+                    vertexai=True,
+                    project=self.project_id,
+                    location=self.location,
+                )
+            else:
+                self._genai_client = genai.Client(api_key=self.api_key)
         return self._genai_client
 
     def generate(self, prompt: str, *, role: str = "pass1", system_instruction: str = "") -> str | None:

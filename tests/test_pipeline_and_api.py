@@ -18,8 +18,11 @@ from ai_deep_research.taxonomy import classify_and_score
 
 @pytest.fixture()
 def isolated_db(tmp_path, monkeypatch):
+    from ai_deep_research.llm import llm_client
+
     db_file = tmp_path / "test_research.db"
     monkeypatch.setattr(settings, "database_url", f"sqlite:///{db_file}")
+    monkeypatch.setattr(llm_client, "_resolve_credentials", lambda: ("", ""))
     reset_engine()
     init_db()
     with session_scope() as session:

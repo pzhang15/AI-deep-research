@@ -1,0 +1,191 @@
+export interface Mention {
+  source: string;
+  url: string;
+  label: string;
+}
+
+export interface ArtifactItem {
+  id: number;
+  canonical_key: string;
+  artifact_type: string;
+  title: string;
+  authors: string;
+  primary_url: string;
+  arxiv_id: string | null;
+  github_repo: string | null;
+  is_seed_lineage: boolean;
+  primary_pillar: string;
+  secondary_pillars: string[];
+  shackles: string[];
+  resonance_score: number;
+  rigor_score: number;
+  paradigm_score: number;
+  total_score: number;
+  tier: string;
+  is_filtered_out: boolean;
+  filter_reason: string | null;
+  summary_text: string;
+  tldr_zh: string;
+  en_mentions: Mention[];
+  zh_mentions: Mention[];
+  is_bilingual: boolean;
+  has_review: boolean;
+  published_at: string | null;
+  discovered_at: string | null;
+}
+
+export interface RadarStats {
+  sources_scanned: number;
+  deep_dive_count: number;
+  radar_count: number;
+  reviewed_count: number;
+  bilingual_resonance_count: number;
+  filtered_noise_count: number;
+  pillar_counts: Record<string, number>;
+}
+
+export interface EquationItem {
+  env: string;
+  label: string;
+  latex: string;
+}
+
+export interface CodeSnippet {
+  repo: string;
+  path: string;
+  url: string;
+  language: string;
+  code: string;
+}
+
+export interface DeepReviewData {
+  id: number;
+  artifact_id: number;
+  extraction_mode: string;
+  review_mode: string;
+  deconstruction_md: string;
+  critique_md: string;
+  synthesis_md: string;
+  hypotheses: Array<{
+    title: string;
+    bridged_pillars: string[];
+    core_claim: string;
+    toy_experiment_design: string;
+    falsification_criterion: string;
+  }>;
+  extracted_equations: EquationItem[];
+  extracted_code: CodeSnippet[];
+  vault_path: string | null;
+  reviewed_at: string | null;
+}
+
+export interface LineageEdgeItem {
+  id: number;
+  from_key: string;
+  to_key: string;
+  relation_type: "extends" | "unifies" | "challenges" | "transfers_to" | string;
+  delta_summary: string;
+  is_cross_pillar?: boolean;
+  node?: {
+    canonical_key: string;
+    title: string;
+    primary_pillar: string;
+    is_seed_lineage: boolean;
+  } | null;
+}
+
+export interface HypothesisItem {
+  id: number;
+  source_canonical_key: string;
+  title: string;
+  bridged_pillars: string[];
+  core_claim: string;
+  toy_experiment_design: string;
+  falsification_criterion: string;
+  status: "proposed" | "queued" | "validated" | "falsified";
+  researcher_notes: string;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface ArtifactDetailResponse {
+  artifact: ArtifactItem;
+  review: DeepReviewData | null;
+  lineage: {
+    predecessors: LineageEdgeItem[];
+    successors: LineageEdgeItem[];
+  };
+  hypotheses: HypothesisItem[];
+  has_eprint_cache: boolean;
+  vertex_ready: boolean;
+}
+
+export interface SourceHealthItem {
+  source_id: string;
+  name: string;
+  lang: string;
+  kind: string;
+  url: string;
+  enabled: boolean;
+  last_run: {
+    status: string;
+    items_fetched: number;
+    items_kept: number;
+    items_filtered: number;
+    error_message: string | null;
+    ran_at: string | null;
+  } | null;
+}
+
+export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, {
+    ...init,
+    headers: {
+      "Content-Type": "application/json",
+      ...(init?.headers || {}),
+    },
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    const txt = await res.text();
+    throw new Error(txt || `HTTP ${res.status}`);
+  }
+  return res.json() as Promise<T>;
+}
+
+export async function consumeSSE(
+  url: string,
+  body: Record<string, unknown> | null,
+  onEvent: (data: Record<string, unknown>) => void
+): Promise<void> {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!res.ok || !res.body) {
+    throw new Error(`SSE request failed (${res.status})`);
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const parts = buffer.split("\n\n");
+    buffer = parts.pop() || "";
+    for (const part of parts) {
+      const line = part
+        .split("\n")
+        .find((l) => l.startsWith("data: "));
+      if (!line) continue;
+      try {
+        const parsed = JSON.parse(line.slice(6));
+        onEvent(parsed);
+      } catch {
+        // ignore malformed chunk
+      }
+    }
+  }
+}

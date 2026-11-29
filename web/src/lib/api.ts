@@ -73,14 +73,40 @@ export interface ArtifactItem {
   discovered_at: string | null;
 }
 
+export interface RecentDossierItem {
+  canonical_key: string;
+  short_title: string;
+  title: string;
+  primary_pillar: string;
+  total_score: number;
+  equation_count: number;
+  code_count: number;
+  reviewed_at: string | null;
+}
+
+export interface PillarTelemetry {
+  count: number;
+  reviewed: number;
+  high_snr: number;
+  max_score: number;
+  avg_score: number;
+  top_scores: number[];
+}
+
 export interface RadarStats {
   sources_scanned: number;
+  total_kept?: number;
   deep_dive_count: number;
   radar_count: number;
   reviewed_count: number;
   bilingual_resonance_count: number;
+  code_backed_count?: number;
   filtered_noise_count: number;
+  lineage_edge_count?: number;
+  hypothesis_count?: number;
   pillar_counts: Record<string, number>;
+  pillar_telemetry?: Record<string, PillarTelemetry>;
+  recent_dossiers?: RecentDossierItem[];
 }
 
 export interface EquationItem {

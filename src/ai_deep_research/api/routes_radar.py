@@ -5,7 +5,7 @@ from sqlalchemy import desc, select
 
 from ai_deep_research.api.schemas import serialize_artifact
 from ai_deep_research.db import session_scope
-from ai_deep_research.models import DeepReview, SourceRun, TechArtifact
+from ai_deep_research.models import DeepReview, LineageEdge, ResearchHypothesis, SourceRun, TechArtifact
 
 router = APIRouter(prefix="/api/radar", tags=["radar"])
 
@@ -55,10 +55,43 @@ def list_radar(
 
 @router.get("/stats")
 def radar_stats():
+    import json
+
     with session_scope() as session:
         all_rows = session.scalars(select(TechArtifact)).all()
-        reviewed_ids = set(session.scalars(select(DeepReview.artifact_id)).all())
+        reviews = session.scalars(select(DeepReview).order_by(desc(DeepReview.reviewed_at))).all()
+        reviewed_ids = {r.artifact_id for r in reviews}
         sources_count = len(set(session.scalars(select(SourceRun.source_id)).all()))
+        edge_count = len(session.scalars(select(LineageEdge.id)).all())
+        hyp_count = len(session.scalars(select(ResearchHypothesis.id)).all())
+
+        art_by_id = {a.id: a for a in all_rows}
+        seen_art: set[int] = set()
+        recent_dossiers = []
+        for r in reviews:
+            if r.artifact_id in seen_art:
+                continue
+            art = art_by_id.get(r.artifact_id)
+            if not art or art.is_filtered_out:
+                continue
+            seen_art.add(r.artifact_id)
+            eq_cnt = len(json.loads(r.extracted_equations_json or "[]"))
+            code_cnt = len(json.loads(r.extracted_code_json or "[]"))
+            short_title = art.title.split(":")[0].strip()
+            if len(short_title) > 28:
+                short_title = short_title[:26] + "…"
+            recent_dossiers.append(
+                {
+                    "canonical_key": art.canonical_key,
+                    "short_title": short_title,
+                    "title": art.title,
+                    "primary_pillar": art.primary_pillar,
+                    "total_score": art.total_score,
+                    "equation_count": eq_cnt,
+                    "code_count": code_cnt,
+                    "reviewed_at": r.reviewed_at.isoformat() if r.reviewed_at else None,
+                }
+            )
 
         kept = [a for a in all_rows if not a.is_filtered_out]
         filtered = [a for a in all_rows if a.is_filtered_out]
@@ -67,19 +100,45 @@ def radar_stats():
         bilingual_hits = [
             a for a in kept if (a.en_mentions_json not in ("", "[]") and a.zh_mentions_json not in ("", "[]"))
         ]
+        code_backed = [a for a in kept if a.github_repo]
 
         pillar_counts: dict[str, int] = {}
+        pillar_telemetry: dict[str, dict] = {}
         for a in kept:
-            pillar_counts[a.primary_pillar] = pillar_counts.get(a.primary_pillar, 0) + 1
+            pid = a.primary_pillar
+            pillar_counts[pid] = pillar_counts.get(pid, 0) + 1
+            entry = pillar_telemetry.setdefault(
+                pid,
+                {"count": 0, "reviewed": 0, "high_snr": 0, "scores": []},
+            )
+            entry["count"] += 1
+            if a.id in reviewed_ids:
+                entry["reviewed"] += 1
+            if a.total_score >= 85:
+                entry["high_snr"] += 1
+            entry["scores"].append(a.total_score)
+
+        for pid, entry in pillar_telemetry.items():
+            scs = sorted(entry["scores"], reverse=True)
+            entry["max_score"] = scs[0] if scs else 0.0
+            entry["avg_score"] = round(sum(scs) / len(scs), 1) if scs else 0.0
+            entry["top_scores"] = scs[:8]
+            del entry["scores"]
 
         return {
             "sources_scanned": max(sources_count, 4),
+            "total_kept": len(kept),
             "deep_dive_count": len(deep_dive_queue),
             "radar_count": len(radar_tier),
             "reviewed_count": len(reviewed_ids),
             "bilingual_resonance_count": len(bilingual_hits),
+            "code_backed_count": len(code_backed),
             "filtered_noise_count": len(filtered),
+            "lineage_edge_count": edge_count,
+            "hypothesis_count": hyp_count,
             "pillar_counts": pillar_counts,
+            "pillar_telemetry": pillar_telemetry,
+            "recent_dossiers": recent_dossiers[:8],
         }
 
 

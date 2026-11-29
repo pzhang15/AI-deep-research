@@ -1,466 +1,309 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import Link from "next/link";
-import {
-  ArrowUpRight,
-  Code2,
-  ExternalLink,
-  Loader2,
-  PanelRightClose,
-  PanelRightOpen,
-  Search,
-  Sparkles,
-} from "lucide-react";
-import {
-  apiFetch,
-  ArtifactDetailResponse,
-  ArtifactItem,
-  consumeSSE,
-} from "@/lib/api";
-import { getPillarMeta, PILLARS } from "@/lib/pillars";
-import { AskTexDrawer } from "@/components/AskTexDrawer";
-import { DisplayEquationBlock, MarkdownMath } from "@/components/MarkdownMath";
+import { Loader2, Search } from "lucide-react";
+import { apiFetch, ArtifactItem, RadarStats } from "@/lib/api";
+import { getPillarMeta } from "@/lib/pillars";
+import { SignalLandscape } from "@/components/SignalLandscape";
+import { DossierSheet } from "@/components/DossierSheet";
 
-type SnrMode = "high" | "reviewed" | "bilingual" | "all";
-type WorkspaceTab = "pass1" | "code_eq" | "pass2" | "pass3";
+type Lens = "frontier" | "tex" | "bilingual" | "code" | "all";
 
-export default function EnterpriseSignalWorkspace() {
+function cleanThesis(tldr: string, summary: string): string {
+  const raw = (tldr || summary || "").replace(/^\[P\d\]\s*/, "").trim();
+  return raw;
+}
+
+export default function MinimalistDashboardPage() {
   const [items, setItems] = useState<ArtifactItem[]>([]);
-  const [loadingList, setLoadingList] = useState(true);
+  const [stats, setStats] = useState<RadarStats | null>(null);
+  const [filteredNoise, setFilteredNoise] = useState<ArtifactItem[]>([]);
+  const [loading, setLoading] = useState(true);
 
-  // Triage filters
-  const [snrMode, setSnrMode] = useState<SnrMode>("high");
+  // Filters
   const [pillar, setPillar] = useState<string>("all");
+  const [lens, setLens] = useState<Lens>("frontier");
   const [search, setSearch] = useState("");
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [showNoise, setShowNoise] = useState(false);
 
-  // Selected Workspace Document
-  const [selectedKey, setSelectedKey] = useState<string>("arxiv:2502.16982");
-  const [detail, setDetail] = useState<ArtifactDetailResponse | null>(null);
-  const [loadingDetail, setLoadingDetail] = useState(false);
-  const [wsTab, setWsTab] = useState<WorkspaceTab>("pass1");
-  const [copilotOpen, setCopilotOpen] = useState(true);
-
-  // Live deep-dive state
-  const [diving, setDiving] = useState(false);
-  const [diveMsg, setDiveMsg] = useState("");
-
-  const loadList = useCallback(async () => {
-    setLoadingList(true);
+  const loadDashboard = useCallback(async () => {
+    setLoading(true);
     try {
-      const qs = new URLSearchParams({ limit: "100" });
-      if (pillar !== "all") qs.set("pillar", pillar);
-      if (snrMode === "bilingual") qs.set("bilingual_only", "true");
-      if (snrMode === "reviewed") qs.set("has_review_only", "true");
-      if (search.trim()) qs.set("q", search.trim());
-
-      const res = await apiFetch<{ items: ArtifactItem[] }>(`/api/radar?${qs.toString()}`);
-      setItems(res.items);
+      const [radarRes, statsRes, noiseRes] = await Promise.all([
+        apiFetch<{ items: ArtifactItem[] }>("/api/radar?limit=120"),
+        apiFetch<RadarStats>("/api/radar/stats"),
+        apiFetch<{ items: ArtifactItem[] }>("/api/radar/filtered"),
+      ]);
+      setItems(radarRes.items);
+      setStats(statsRes);
+      setFilteredNoise(noiseRes.items);
     } finally {
-      setLoadingList(false);
-    }
-  }, [pillar, snrMode, search]);
-
-  useEffect(() => {
-    loadList();
-  }, [loadList]);
-
-  const visibleItems = useMemo(() => {
-    if (snrMode === "high") {
-      return items.filter((it) => it.total_score >= 70 || it.has_review || it.is_bilingual);
-    }
-    return items;
-  }, [items, snrMode]);
-
-  const loadSelectedDetail = useCallback(async (key: string) => {
-    if (!key) return;
-    setLoadingDetail(true);
-    try {
-      const res = await apiFetch<ArtifactDetailResponse>(
-        `/api/artifacts/${encodeURIComponent(key)}/detail`
-      );
-      setDetail(res);
-    } catch {
-      setDetail(null);
-    } finally {
-      setLoadingDetail(false);
+      setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    if (selectedKey) {
-      loadSelectedDetail(selectedKey);
-    }
-  }, [selectedKey, loadSelectedDetail]);
+    loadDashboard();
+    const onRefresh = () => loadDashboard();
+    window.addEventListener("observatory:refresh", onRefresh);
+    return () => window.removeEventListener("observatory:refresh", onRefresh);
+  }, [loadDashboard]);
 
-  const runDeepDiveOnSelected = async () => {
-    if (!selectedKey || diving) return;
-    setDiving(true);
-    setDiveMsg("正在拉取 arXiv .tar.gz 源码...");
-    try {
-      await consumeSSE(
-        `/api/artifacts/${encodeURIComponent(selectedKey)}/deep-dive`,
-        null,
-        (evt) => {
-          if (evt.event === "progress") {
-            setDiveMsg(`${evt.step}: ${evt.message}`);
-          } else if (evt.event === "complete") {
-            setDiveMsg("");
-          }
-        }
-      );
-      await Promise.all([loadList(), loadSelectedDetail(selectedKey)]);
-    } finally {
-      setDiving(false);
-    }
+  const tableItems = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return items.filter((it) => {
+      if (pillar !== "all" && it.primary_pillar !== pillar) return false;
+      if (lens === "frontier" && it.total_score < 85 && !it.has_review && !it.is_bilingual) {
+        return false;
+      }
+      if (lens === "tex" && !it.has_review) return false;
+      if (lens === "bilingual" && !it.is_bilingual) return false;
+      if (lens === "code" && !it.github_repo) return false;
+      if (q) {
+        const lab = (it.enrichment?.scholar?.labs || []).join(" ");
+        const hay = `${it.title} ${it.tldr_zh} ${lab} ${it.canonical_key}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [items, pillar, lens, search]);
+
+  const rescueNoise = async (key: string) => {
+    await apiFetch(`/api/radar/${encodeURIComponent(key)}/rescue`, {
+      method: "POST",
+    });
+    await loadDashboard();
   };
 
-  const art = detail?.artifact;
-  const rev = detail?.review;
-
   return (
-    <div className="flex h-screen w-full overflow-hidden">
-      {/* ==================== PANE 1: COMPACT TRIAGE FEED ==================== */}
-      <section className="flex w-full md:w-[360px] lg:w-[390px] shrink-0 flex-col border-r border-[#E6E3D8] bg-[#FAF9F5]">
-        {/* Triage Toolbar */}
-        <div className="border-b border-[#E6E3D8] p-3 space-y-2.5">
-          <div className="relative">
+    <div className="mx-auto max-w-6xl px-6 sm:px-9 py-7 space-y-7">
+      {/* Minimalist Single-Line Header */}
+      <header className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between">
+        <div>
+          <h1 className="font-serif-editorial text-2xl font-semibold tracking-tight text-[#141413]">
+            Signal Overview
+          </h1>
+        </div>
+        {stats && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-xs text-[#7A7870]">
+            <span>
+              <strong className="font-medium text-[#141413]">{stats.reviewed_count}</strong> .tex 已拆解
+            </span>
+            <span>·</span>
+            <span>
+              <strong className="font-medium text-[#C96442]">
+                {stats.bilingual_resonance_count}
+              </strong>{" "}
+              中英共振
+            </span>
+            <span>·</span>
+            <span>
+              <strong className="font-medium text-[#141413]">
+                {stats.code_backed_count ?? 0}
+              </strong>{" "}
+              附开源代码
+            </span>
+          </div>
+        )}
+      </header>
+
+      {/* Bespoke DataViz Section: 2D Frontier Scatter + 5-Pillar 1D Rug */}
+      <SignalLandscape
+        items={items}
+        activePillar={pillar}
+        onSelectPillar={setPillar}
+        onSelectArtifact={(it) => setSelectedKey(it.canonical_key)}
+      />
+
+      {/* Minimalist Zero-Redundancy Signal Table */}
+      <section className="space-y-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="inline-flex flex-wrap rounded-lg bg-[#EFECE4] p-0.5 text-xs">
+            {(
+              [
+                { id: "frontier", label: "前沿突破 (≥85)" },
+                { id: "tex", label: ".tex 已拆解" },
+                { id: "bilingual", label: "中英共振" },
+                { id: "code", label: "附训练代码" },
+                { id: "all", label: `全部 (${items.length})` },
+              ] as const
+            ).map((l) => (
+              <button
+                key={l.id}
+                type="button"
+                onClick={() => setLens(l.id)}
+                className={`rounded-md px-3 py-1.5 transition-colors ${
+                  lens === l.id
+                    ? "bg-white font-medium text-[#141413] shadow-[0_1px_2px_rgba(0,0,0,0.04)]"
+                    : "text-[#6E6C66] hover:text-[#141413]"
+                }`}
+              >
+                {l.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="relative w-full sm:w-60">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#8A8880]" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="快速筛选论文、机构、概念..."
-              className="w-full rounded-md border border-[#E0DDD2] bg-white py-1.5 pl-8 pr-3 text-xs text-[#141413] placeholder:text-[#9C9A92] focus:border-[#C96442] focus:outline-none"
+              placeholder="筛选标题、实验室、概念..."
+              className="w-full rounded-lg border border-[#E0DDD2] bg-white py-1.5 pl-8 pr-3 text-xs text-[#141413] placeholder:text-[#9C9A92] focus:border-[#C96442] focus:outline-none"
             />
-          </div>
-
-          <div className="flex items-center justify-between gap-2">
-            <div className="inline-flex rounded-md bg-[#EFECE4] p-0.5 text-[11px]">
-              {(
-                [
-                  { id: "high", label: "高信噪" },
-                  { id: "reviewed", label: ".tex 已拆" },
-                  { id: "bilingual", label: "中英共振" },
-                  { id: "all", label: "全部" },
-                ] as const
-              ).map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => setSnrMode(m.id)}
-                  className={`rounded px-2 py-1 transition-colors ${
-                    snrMode === m.id
-                      ? "bg-white font-medium text-[#141413] shadow-[0_1px_1px_rgba(0,0,0,0.04)]"
-                      : "text-[#6E6C66] hover:text-[#141413]"
-                  }`}
-                >
-                  {m.label}
-                </button>
-              ))}
-            </div>
-
-            <select
-              value={pillar}
-              onChange={(e) => setPillar(e.target.value)}
-              className="rounded-md border border-[#E0DDD2] bg-white px-2 py-1 text-[11px] text-[#3D3C38] focus:outline-none"
-            >
-              <option value="all">全部支柱</option>
-              {PILLARS.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.short} {p.nameZh}
-                </option>
-              ))}
-            </select>
           </div>
         </div>
 
-        {/* Scrollable High-SNR Signal List */}
-        <div className="flex-1 overflow-y-auto divide-y divide-[#ECE9DF]">
-          {loadingList ? (
-            <div className="flex items-center gap-2 p-6 text-xs text-[#8A8880]">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              正在加载信号列表...
+        <div className="overflow-hidden rounded-xl border border-[#E6E3D8] bg-white">
+          {loading ? (
+            <div className="flex items-center gap-2 px-6 py-14 text-xs text-[#8A8880]">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              正在同步研究信号...
             </div>
-          ) : visibleItems.length === 0 ? (
-            <div className="p-6 text-xs text-[#8A8880]">无匹配条目。</div>
+          ) : tableItems.length === 0 ? (
+            <div className="px-6 py-14 text-center text-xs text-[#8A8880]">
+              当前过滤条件下无匹配条目。
+            </div>
           ) : (
-            visibleItems.map((it) => {
-              const active = it.canonical_key === selectedKey;
-              const pm = getPillarMeta(it.primary_pillar);
-              const lab = it.enrichment?.scholar?.labs?.[0];
-              return (
-                <button
-                  key={it.canonical_key}
-                  type="button"
-                  onClick={() => setSelectedKey(it.canonical_key)}
-                  className={`w-full px-3.5 py-3 text-left transition-colors ${
-                    active ? "bg-white" : "hover:bg-[#F4F2EB]"
-                  }`}
-                >
-                  <div className="flex items-start gap-3">
-                    <div className="w-9 shrink-0 pt-0.5 text-right font-mono">
+            <div className="divide-y divide-[#F0EDE4]">
+              {tableItems.map((it) => {
+                const pm = getPillarMeta(it.primary_pillar);
+                const lab = it.enrichment?.scholar?.labs?.[0];
+                const cites = it.enrichment?.scholar?.citation_count || 0;
+                const stars = it.enrichment?.repro?.github?.stars || 0;
+
+                return (
+                  <div
+                    key={it.canonical_key}
+                    onClick={() => setSelectedKey(it.canonical_key)}
+                    className="group flex items-start gap-4 px-5 py-3.5 hover:bg-[#FAF9F5] cursor-pointer transition-colors"
+                  >
+                    {/* 1. Compact SNR + Micro Spark-Bars */}
+                    <div
+                      className="w-12 shrink-0 pt-0.5"
+                      title={`Paradigm ${it.paradigm_score} · Rigor ${it.rigor_score} · Resonance ${it.resonance_score}`}
+                    >
                       <div
-                        className={`text-xs font-semibold ${
+                        className={`font-mono text-sm font-semibold ${
                           it.total_score >= 92 ? "text-[#C96442]" : "text-[#141413]"
                         }`}
                       >
                         {it.total_score.toFixed(1)}
                       </div>
-                      {it.has_review && (
-                        <div className="mt-0.5 text-[9px] text-[#3B6E5C]">.tex</div>
-                      )}
+                      {/* 3-pixel micro breakdown bar */}
+                      <div className="mt-1 flex gap-0.5">
+                        <span
+                          className="h-1 rounded-xs bg-[#141413]/70"
+                          style={{ width: `${Math.round(it.paradigm_score * 0.14)}px` }}
+                        />
+                        <span
+                          className="h-1 rounded-xs bg-[#3B6E5C]/80"
+                          style={{ width: `${Math.round(it.rigor_score * 0.14)}px` }}
+                        />
+                        <span
+                          className="h-1 rounded-xs bg-[#C96442]/80"
+                          style={{ width: `${Math.round(it.resonance_score * 0.12)}px` }}
+                        />
+                      </div>
                     </div>
 
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex items-center gap-1.5 text-[11px] text-[#7A7870] truncate">
-                        <span className="font-mono font-medium text-[#3D3C38]">{pm.short}</span>
+                    {/* 2. Zero-Redundancy Title & One-Line Core Thesis */}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                        <h3 className="font-serif-editorial text-[15.5px] font-medium text-[#141413] group-hover:text-[#C96442] transition-colors">
+                          {it.title}
+                        </h3>
                         {lab && (
-                          <>
-                            <span>·</span>
-                            <span className="truncate">{lab}</span>
-                          </>
-                        )}
-                        {it.is_bilingual && (
-                          <>
-                            <span>·</span>
-                            <span className="text-[#C96442] font-medium">中英共振</span>
-                          </>
+                          <span className="text-xs text-[#7A7870]">{lab}</span>
                         )}
                       </div>
-                      <div
-                        className={`font-serif-editorial text-[14px] leading-snug line-clamp-2 ${
-                          active ? "font-semibold text-[#141413]" : "text-[#222220]"
-                        }`}
-                      >
-                        {it.title}
-                      </div>
-                      <p className="text-[11.5px] leading-relaxed text-[#6E6C66] line-clamp-2">
-                        {it.tldr_zh || it.summary_text}
+                      <p className="mt-0.5 text-[13px] leading-relaxed text-[#575652] line-clamp-1">
+                        {cleanThesis(it.tldr_zh, it.summary_text)}
                       </p>
                     </div>
-                  </div>
-                </button>
-              );
-            })
-          )}
-        </div>
-      </section>
 
-      {/* ==================== PANE 2: MARKDOWN + FORMULA + CODE WORKSPACE ==================== */}
-      <section className="hidden md:flex flex-1 min-w-0 flex-col bg-white">
-        {/* Sticky Document Workspace Header */}
-        <header className="flex h-12 shrink-0 items-center justify-between border-b border-[#E6E3D8] bg-[#FAF9F5] px-5">
-          <div className="flex items-center gap-1">
-            {(
-              [
-                { id: "pass1", label: "Pass 1 · 原理与Markdown预览" },
-                { id: "code_eq", label: "公式 + 训练源码核验" },
-                { id: "pass2", label: "Pass 2 · 审稿与消融表" },
-                { id: "pass3", label: "Pass 3 · 跨支柱假说" },
-              ] as const
-            ).map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setWsTab(t.id)}
-                className={`rounded-md px-2.5 py-1 text-xs transition-colors ${
-                  wsTab === t.id
-                    ? "bg-white font-medium text-[#141413] shadow-[0_1px_2px_rgba(0,0,0,0.05)]"
-                    : "text-[#6E6C66] hover:text-[#141413]"
-                }`}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="flex items-center gap-2 text-xs">
-            {art && (
-              <Link
-                href={`/artifact/${encodeURIComponent(art.canonical_key)}`}
-                className="inline-flex items-center gap-1 rounded px-2 py-1 text-[#6E6C66] hover:bg-[#EFECE4] hover:text-[#141413]"
-                title="独立阅读页"
-              >
-                独立页 <ArrowUpRight className="h-3.5 w-3.5" />
-              </Link>
-            )}
-            <button
-              type="button"
-              onClick={() => setCopilotOpen((v) => !v)}
-              className="inline-flex items-center gap-1 rounded border border-[#DCD8CC] bg-white px-2.5 py-1 text-xs text-[#2C2B29] hover:border-[#141413]"
-            >
-              {copilotOpen ? (
-                <PanelRightClose className="h-3.5 w-3.5" />
-              ) : (
-                <PanelRightOpen className="h-3.5 w-3.5" />
-              )}
-              <span>.tex 追问栏</span>
-            </button>
-          </div>
-        </header>
-
-        {/* Workspace Body + Optional Right Copilot Panel */}
-        <div className="flex flex-1 min-h-0 overflow-hidden">
-          <div className="flex-1 overflow-y-auto px-8 py-7">
-            {loadingDetail || !art ? (
-              <div className="flex items-center gap-2 py-20 text-sm text-[#8A8880]">
-                <Loader2 className="h-4 w-4 animate-spin" />
-                正在加载论文工作区...
-              </div>
-            ) : (
-              <div className="mx-auto max-w-3xl space-y-6">
-                {/* Document Metadata Banner */}
-                <div className="space-y-3 border-b border-[#E6E3D8] pb-5">
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-[#6E6C66]">
-                    <span className="font-mono font-semibold text-[#C96442]">
-                      SNR {art.total_score.toFixed(1)}
-                    </span>
-                    <span>·</span>
-                    <span className="font-mono">{art.canonical_key}</span>
-                    {(art.enrichment?.scholar?.citation_count || 0) > 0 && (
-                      <>
-                        <span>·</span>
-                        <span className="font-mono">
-                          引用 {art.enrichment?.scholar?.citation_count?.toLocaleString()}
+                    {/* 3. Right Compact Telemetry Column */}
+                    <div className="hidden sm:flex shrink-0 items-center gap-3 pt-0.5 font-mono text-[11px] text-[#8A8880]">
+                      {it.has_review && (
+                        <span className="rounded bg-[#EFF5F2] px-1.5 py-0.5 text-[10px] font-medium text-[#3B6E5C]">
+                          .tex
                         </span>
-                      </>
-                    )}
-                    {art.primary_url && (
-                      <a
-                        href={art.primary_url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="ml-auto inline-flex items-center gap-1 font-mono text-[#575652] hover:text-[#141413]"
-                      >
-                        arXiv <ExternalLink className="h-3 w-3" />
-                      </a>
-                    )}
-                    {art.github_repo && (
-                      <a
-                        href={`https://github.com/${art.github_repo}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 font-mono text-[#3B6E5C] hover:underline"
-                      >
-                        {art.github_repo} <ExternalLink className="h-3 w-3" />
-                      </a>
-                    )}
-                  </div>
-
-                  <h1 className="font-serif-editorial text-2xl font-semibold leading-tight text-[#141413]">
-                    {art.title}
-                  </h1>
-
-                  <div className="rounded-lg bg-[#FAF9F5] border border-[#E6E3D8] px-4 py-3 text-[13.5px] leading-relaxed text-[#2C2B29]">
-                    {art.tldr_zh || art.summary_text}
-                  </div>
-
-                  {!rev && (
-                    <div className="flex items-center justify-between gap-4 rounded-lg bg-[#F3F1EA] px-4 py-3 text-xs">
-                      <span className="text-[#575652]">
-                        {diveMsg || "该条目尚未解包 .tar.gz 提取原始 LaTeX 方程与 GitHub 训练代码。"}
+                      )}
+                      {it.is_bilingual && (
+                        <span className="rounded bg-[#FAF2EE] px-1.5 py-0.5 text-[10px] font-medium text-[#C96442]">
+                          EN×ZH
+                        </span>
+                      )}
+                      {cites > 0 && (
+                        <span>
+                          {cites >= 1000
+                            ? `${(cites / 1000).toFixed(1)}k`
+                            : cites}{" "}
+                          cites
+                        </span>
+                      )}
+                      {stars > 0 && (
+                        <span>
+                          ★{" "}
+                          {stars >= 1000
+                            ? `${(stars / 1000).toFixed(1)}k`
+                            : stars}
+                        </span>
+                      )}
+                      <span className="w-6 text-right text-[#6E6C66]">
+                        {pm.short}
                       </span>
-                      <button
-                        type="button"
-                        disabled={diving}
-                        onClick={runDeepDiveOnSelected}
-                        className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-[#141413] px-3 py-1.5 font-medium text-[#FAF9F5] hover:bg-[#C96442] disabled:opacity-40"
-                      >
-                        {diving ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Sparkles className="h-3.5 w-3.5" />
-                        )}
-                        {diving ? "正在解析..." : "拉取 .tex 源码拆解"}
-                      </button>
                     </div>
-                  )}
-                </div>
-
-                {/* Tab Views rendered via Mature GFM + KaTeX + Highlight.js */}
-                {rev ? (
-                  <>
-                    {wsTab === "pass1" && <MarkdownMath content={rev.deconstruction_md} />}
-
-                    {wsTab === "code_eq" && (
-                      <div className="space-y-8">
-                        <section className="space-y-3">
-                          <h2 className="font-serif-editorial text-lg font-semibold text-[#141413]">
-                            原文 `.tex` 数学公式拆解 ({rev.extracted_equations.length})
-                          </h2>
-                          {rev.extracted_equations.length === 0 ? (
-                            <p className="text-xs text-[#8A8880]">未检测到独立 equation/align 环境。</p>
-                          ) : (
-                            rev.extracted_equations.map((eq, idx) => (
-                              <DisplayEquationBlock
-                                key={idx}
-                                latex={eq.latex}
-                                label={eq.label || `${eq.env} #${idx + 1}`}
-                              />
-                            ))
-                          )}
-                        </section>
-
-                        <section className="space-y-3 border-t border-[#E6E3D8] pt-6">
-                          <h2 className="font-serif-editorial text-lg font-semibold text-[#141413] flex items-center gap-2">
-                            <Code2 className="h-4 w-4 text-[#3B6E5C]" />
-                            开源训练代码实现对照 ({rev.extracted_code.length})
-                          </h2>
-                          {rev.extracted_code.length === 0 ? (
-                            <p className="text-xs text-[#8A8880]">未关联开源训练脚本。</p>
-                          ) : (
-                            rev.extracted_code.map((sn, idx) => (
-                              <div key={idx} className="space-y-1.5">
-                                <div className="flex items-center justify-between font-mono text-xs text-[#6E6C66]">
-                                  <span>
-                                    {sn.repo}/{sn.path}
-                                  </span>
-                                  <a
-                                    href={sn.url}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="hover:text-[#141413] underline"
-                                  >
-                                    查看完整源码 ↗
-                                  </a>
-                                </div>
-                                <MarkdownMath
-                                  content={`\`\`\`${sn.language || "python"}\n${sn.code}\n\`\`\``}
-                                />
-                              </div>
-                            ))
-                          )}
-                        </section>
-                      </div>
-                    )}
-
-                    {wsTab === "pass2" && <MarkdownMath content={rev.critique_md} />}
-
-                    {wsTab === "pass3" && <MarkdownMath content={rev.synthesis_md} />}
-                  </>
-                ) : (
-                  <div className="markdown-body">
-                    <h2>Abstract</h2>
-                    <p>{art.summary_text}</p>
                   </div>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* ==================== PANE 3: COLLAPSIBLE .TEX COPILOT ==================== */}
-          {copilotOpen && art && (
-            <div className="w-[330px] lg:w-[360px] shrink-0 border-l border-[#E6E3D8] bg-[#F3F1EA]/60 p-3 overflow-y-auto">
-              <AskTexDrawer
-                canonicalKey={art.canonical_key}
-                hasEprintCache={Boolean(detail?.has_eprint_cache)}
-                vertexReady={Boolean(detail?.vertex_ready)}
-              />
+                );
+              })}
             </div>
           )}
         </div>
       </section>
+
+      {/* Subtle Single-Line Noise Gate Footer */}
+      {filteredNoise.length > 0 && (
+        <footer className="pt-2 text-xs text-[#8A8880]">
+          <button
+            type="button"
+            onClick={() => setShowNoise((v) => !v)}
+            className="hover:text-[#141413]"
+          >
+            {showNoise
+              ? "▾ 收起拦截记录"
+              : `▸ 已静默拦截 ${filteredNoise.length} 条纯推理工程/套壳噪音`}
+          </button>
+          {showNoise && (
+            <div className="mt-3 divide-y divide-[#EFECE4] rounded-xl border border-[#E6E3D8] bg-white px-4">
+              {filteredNoise.map((n) => (
+                <div
+                  key={n.canonical_key}
+                  className="flex items-center justify-between gap-4 py-2.5"
+                >
+                  <span className="truncate text-[#3D3C38]">{n.title}</span>
+                  <button
+                    type="button"
+                    onClick={() => rescueNoise(n.canonical_key)}
+                    className="shrink-0 font-mono text-[11px] text-[#C96442] hover:underline"
+                  >
+                    恢复
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </footer>
+      )}
+
+      {/* Slide-Over Markdown / Formula / Code Dossier Sheet */}
+      <DossierSheet
+        canonicalKey={selectedKey}
+        onClose={() => setSelectedKey(null)}
+        onUpdated={loadDashboard}
+      />
     </div>
   );
 }

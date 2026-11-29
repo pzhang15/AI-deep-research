@@ -33,10 +33,10 @@ class Settings(BaseSettings):
     gemini_api_key: str = ""
 
     # Vertex AI / Gemini multi-family routing
-    vertex_triage_model: str = "gemini-3.8-flash"
-    vertex_pass1_model: str = "gemini-3.8-flash"
-    vertex_pass2_model: str = "gemini-3.8-flash"
-    vertex_pass3_model: str = "gemini-3.8-flash"
+    vertex_triage_model: str = "gemini-3.6-flash"
+    vertex_pass1_model: str = "gemini-3.6-flash"
+    vertex_pass2_model: str = "gemini-3.6-flash"
+    vertex_pass3_model: str = "gemini-3.6-flash"
     vertex_embedding_model: str = "gemini-embedding-001"
     vertex_enable_context_cache: bool = True
 

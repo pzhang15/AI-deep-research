@@ -155,6 +155,7 @@ def ask_artifact_tex_sse(canonical_key: str, body: AskQuestionRequest):
     code_context = "\n\n".join(f"# {c.get('path', '')}\n{c.get('code', '')}" for c in code_items)
 
     def _stream() -> Iterator[str]:
+        yield ": connected\n\n"
         for delta in llm_client.stream_tex_qa(
             title=title,
             question=body.question,
@@ -165,4 +166,8 @@ def ask_artifact_tex_sse(canonical_key: str, body: AskQuestionRequest):
             yield f"data: {json.dumps({'delta': delta}, ensure_ascii=False)}\n\n"
         yield f"data: {json.dumps({'done': True})}\n\n"
 
-    return StreamingResponse(_stream(), media_type="text/event-stream")
+    return StreamingResponse(
+        _stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )

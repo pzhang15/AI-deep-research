@@ -276,5 +276,116 @@ def test_researcher_workspace_briefing_papers_and_lineage_spine(isolated_db):
     assert "arxiv:2407.04620" in ego["ancestor_keys"]
     assert len(ego["spine"]) >= 3
     assert all(e["mechanism_delta_short"] for e in atlas["edges"])
+    assert all(e["mechanism_delta_short_en"] for e in atlas["edges"])
+
+
+def test_v4_pulse_settings_and_strict_bilingual_purity(isolated_db):
+    import re
+    from datetime import UTC, datetime
+
+    cjk_re = re.compile(r"[\u4e00-\u9fff]")
+    client = TestClient(app)
+
+    # 1. Primary Weekly Direction Observatory (/api/pulse)
+    pulse_weekly = client.get("/api/pulse", params={"granularity": "weekly", "weeks": 12})
+    assert pulse_weekly.status_code == 200
+    pw = pulse_weekly.json()
+    assert pw["granularity"] == "weekly"
+    assert len(pw["buckets"]) == 12
+    assert len(pw["subtopic_momentum"]) == 12
+    assert len(pw["convergence_matrix"]) == 25
+    assert cjk_re.search(pw["digest"]["zh"]["headline"])
+    assert not cjk_re.search(pw["digest"]["en"]["headline"])
+
+    pulse_era = client.get("/api/pulse", params={"granularity": "era"})
+    assert pulse_era.status_code == 200
+    assert len(pulse_era.json()["buckets"]) == 6
+
+    # 2. Settings & Multi-Source Expansion (/api/settings)
+    st = client.get("/api/settings")
+    assert st.status_code == 200
+    st_json = st.json()
+    assert len(st_json["sources"]) >= 11
+    source_kinds = {s["kind"] for s in st_json["sources"]}
+    assert {"arxiv", "openreview", "s2_citations", "huggingface", "github_repos", "rss", "hn"}.issubset(source_kinds)
+
+    upd = client.put(
+        "/api/settings",
+        json={
+            "locale": "en",
+            "title_display": "bilingual",
+            "default_inspector_open": True,
+            "source_overrides": {"hacker_news": False},
+        },
+    )
+    assert upd.status_code == 200
+    assert upd.json()["preferences"]["locale"] == "en"
+    assert upd.json()["preferences"]["title_display"] == "bilingual"
+    hn_src = next(s for s in upd.json()["sources"] if s["source_id"] == "hacker_news")
+    assert hn_src["enabled"] is False
+
+    # Custom RSS feed add & delete
+    added_src = client.post(
+        "/api/settings/sources",
+        json={
+            "name": "Distill Archive Feed",
+            "url": "https://distill.pub/rss.xml",
+            "lang": "en",
+        },
+    )
+    assert added_src.status_code == 201
+    custom_ids = [s["source_id"] for s in added_src.json()["sources"] if s["is_custom"]]
+    assert len(custom_ids) == 1
+
+    deleted_src = client.delete(f"/api/settings/sources/{custom_ids[0]}")
+    assert deleted_src.status_code == 200
+    assert not any(s["is_custom"] for s in deleted_src.json()["sources"])
+
+    # 3. Strict Bilingual Briefing & Zero-Chinglish Sanitization on Non-Seed English Radar Papers
+    b_zh = client.get("/api/briefing", params={"scope": "global", "lang": "zh"}).json()["briefing"]
+    b_en = client.get("/api/briefing", params={"scope": "global", "lang": "en"}).json()["briefing"]
+    assert b_zh["lang"] == "zh"
+    assert b_en["lang"] == "en"
+    assert cjk_re.search(b_zh["headline"])
+    assert not cjk_re.search(b_en["headline"])
+    assert not cjk_re.search(b_en["executive_summary"])
+
+    # Simulate a legacy mixed-Chinglish radar paper in SQLite and verify seed_lineage_data scrubs it
+    with session_scope() as session:
+        session.add(
+            TechArtifact(
+                canonical_key="arxiv:2603.12345",
+                arxiv_id="2603.12345",
+                artifact_type="paper",
+                title="Adaptive State-Space Memory Routing for Continual Reasoning",
+                summary_text=(
+                    "Standard transformers suffer from quadratic KV-cache bottlenecks over long horizons. "
+                    "We propose adaptive state-space memory routing with fast-weight plasticity gates. "
+                    "Experiments achieve 14.2% gains on continual reasoning benchmarks."
+                ),
+                primary_url="https://openreview.net/forum?id=test123",
+                published_at=datetime.now(UTC),
+                primary_pillar="P1_architecture_extensions",
+                secondary_pillars_json='["P4_continual_and_meta_learning"]',
+                tldr_zh="核心机制推进：We propose adaptive state-space memory routing with fast-weight plasticity gates.",
+                tier="watch",
+                total_score=74.0,
+            )
+        )
+        session.flush()
+        seed_lineage_data(session)
+
+    feed = client.get("/api/papers", params={"q": "2603.12345"}).json()
+    assert feed["total"] == 1
+    paper = feed["items"][0]
+    # Chinese summary & highlights must contain CJK and NOT splice raw English abstract sentences
+    assert cjk_re.search(paper["tldr_zh"])
+    assert "We propose adaptive state-space" not in paper["tldr_zh"]
+    assert "We propose adaptive state-space" not in paper["highlights"]["executive_summary"]
+    assert "Standard transformers suffer" not in paper["highlights"]["bottleneck"]
+    # English summary & highlights must contain zero CJK characters
+    assert paper["tldr_en"]
+    assert not cjk_re.search(paper["tldr_en"])
+    assert not cjk_re.search(paper["highlights_en"]["executive_summary"])
 
 

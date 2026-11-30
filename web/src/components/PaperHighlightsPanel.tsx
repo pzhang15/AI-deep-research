@@ -7,17 +7,20 @@ import {
   Bookmark,
   BookOpen,
   Check,
+  ChevronDown,
+  ChevronUp,
   Copy,
   ExternalLink,
   GitFork,
   X,
 } from "lucide-react";
 import { ArtifactItem, paperHref } from "@/lib/api";
+import { useWorkbench } from "@/lib/i18n";
 import {
   getPillarMeta,
   RELATION_META,
-  ROLE_LABELS,
-  SHACKLE_LABELS,
+  ROLE_META,
+  SHACKLE_META,
 } from "@/lib/pillars";
 
 interface PaperHighlightsPanelProps {
@@ -33,21 +36,39 @@ export function PaperHighlightsPanel({
   onToggleBookmark,
   onCloseMobile,
 }: PaperHighlightsPanelProps) {
+  const {
+    locale,
+    l,
+    paperTitle,
+    paperSecondaryTitle,
+    paperSubtopic,
+    paperHighlights,
+    edgeShortDelta,
+  } = useWorkbench();
   const [copied, setCopied] = useState(false);
+  const [showRawAbstract, setShowRawAbstract] = useState(false);
 
   if (!paper) {
     return (
       <div className="card-elevated rounded-2xl p-7 text-center text-xs text-[#8A877E]">
-        在左侧文献流中选择任意论文，即可在此速览核心重点与族谱位置。
+        {l(
+          "在左侧文献表中点击任意论文，即可在此速览核心重点与族谱位置。",
+          "Select any paper from the list to inspect its structured highlights and lineage context."
+        )}
       </div>
     );
   }
 
   const pm = getPillarMeta(paper.primary_pillar);
-  const hl = paper.highlights;
+  const hl = paperHighlights(paper);
+  const secondaryTitle = paperSecondaryTitle(paper);
   const preds = paper.lineage_context?.predecessors || [];
   const succs = paper.lineage_context?.successors || [];
   const labs = paper.enrichment?.scholar?.labs || [];
+  const roleLabel =
+    locale === "zh"
+      ? ROLE_META[paper.lineage_role]?.zh || "核心文献"
+      : ROLE_META[paper.lineage_role]?.en || "Research Paper";
 
   const copyCitation = () => {
     navigator.clipboard.writeText(paper.canonical_key);
@@ -56,7 +77,7 @@ export function PaperHighlightsPanel({
   };
 
   return (
-    <aside className="card-elevated rounded-2xl overflow-hidden flex flex-col">
+    <div className="card-elevated rounded-2xl overflow-hidden flex flex-col">
       {/* Top Meta Bar */}
       <div className="flex items-center justify-between gap-2 border-b border-[#EAE6DC] bg-[#F7F4EC]/70 px-5 py-3">
         <div className="flex items-center gap-2 min-w-0">
@@ -65,7 +86,7 @@ export function PaperHighlightsPanel({
             style={{ backgroundColor: pm.hex }}
           />
           <span className="truncate text-xs font-medium text-[#2E2D2A]">
-            {paper.subtopic}
+            {paperSubtopic(paper)}
           </span>
           <span className="text-[#C7C2B4]">·</span>
           <span className="shrink-0 font-mono text-[11px] text-[#7D7A71]">
@@ -77,7 +98,7 @@ export function PaperHighlightsPanel({
           <button
             type="button"
             onClick={() => onToggleBookmark(paper.canonical_key)}
-            title="收藏至待读清单 (快捷键 B)"
+            title={l("加入待读清单 (快捷键 B)", "Bookmark paper (Shortcut B)")}
             className={`rounded-md p-1.5 transition-colors ${
               paper.is_bookmarked
                 ? "bg-[#F6EAE3] text-[#B85A3A]"
@@ -93,7 +114,7 @@ export function PaperHighlightsPanel({
           <button
             type="button"
             onClick={copyCitation}
-            title="复制文献标识"
+            title={l("复制文献标识", "Copy citation ID")}
             className="rounded-md p-1.5 text-[#8A877E] hover:bg-white hover:text-[#161614] transition-colors"
           >
             {copied ? (
@@ -109,7 +130,7 @@ export function PaperHighlightsPanel({
             rel="noreferrer"
             className="inline-flex items-center gap-1 rounded-md px-2 py-1 font-mono text-[11px] text-[#6B6961] hover:bg-white hover:text-[#161614]"
           >
-            原文 <ExternalLink className="h-3 w-3" />
+            {l("原文", "Source")} <ExternalLink className="h-3 w-3" />
           </a>
 
           {onCloseMobile && (
@@ -124,22 +145,26 @@ export function PaperHighlightsPanel({
         </div>
       </div>
 
-      {/* Main Highlights Content */}
-      <div className="p-5 sm:p-6 space-y-5">
+      {/* Main Highlights Body */}
+      <div className="p-5 space-y-4">
         {/* Title & Attribution */}
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
             <span className="rounded bg-[#F3EFE6] px-2 py-0.5 font-medium text-[#4A4843]">
-              {ROLE_LABELS[paper.lineage_role] || "核心文献"}
+              {roleLabel}
             </span>
-            {paper.shackles.map((sh) => (
-              <span
-                key={sh}
-                className="rounded border border-[#E6E2D6] bg-white px-2 py-0.5 text-[#6B6961]"
-              >
-                {SHACKLE_LABELS[sh] || sh}
-              </span>
-            ))}
+            {paper.shackles.map((sh) => {
+              const sm = SHACKLE_META[sh];
+              const lbl = sm ? (locale === "zh" ? sm.zh : sm.en) : sh;
+              return (
+                <span
+                  key={sh}
+                  className="rounded border border-[#E6E2D6] bg-white px-2 py-0.5 text-[#6B6961]"
+                >
+                  {lbl}
+                </span>
+              );
+            })}
             {paper.github_repo && (
               <a
                 href={`https://github.com/${paper.github_repo}`}
@@ -152,9 +177,12 @@ export function PaperHighlightsPanel({
             )}
           </div>
 
-          <h2 className="font-serif-editorial text-[19px] font-semibold leading-snug text-[#161614]">
-            {paper.title}
+          <h2 className="font-serif-editorial text-[18px] font-semibold leading-snug text-[#161614]">
+            {paperTitle(paper)}
           </h2>
+          {secondaryTitle && (
+            <div className="text-xs text-[#6B6961]">{secondaryTitle}</div>
+          )}
 
           {(labs.length > 0 || paper.authors) && (
             <p className="text-xs text-[#7D7A71] line-clamp-2">
@@ -165,61 +193,84 @@ export function PaperHighlightsPanel({
         </div>
 
         {/* Dedicated AI Executive Summary */}
-        <div className="rounded-xl border border-[#EAE6DC] bg-[#FAF8F4] p-4 space-y-1.5">
+        <div className="rounded-xl border border-[#EAE6DC] bg-[#FAF8F4] p-3.5 space-y-1">
           <div className="font-mono text-[10px] uppercase tracking-widest text-[#8A877E]">
-            重点导读 · Key Summary
+            {l("重点导读", "Executive Summary")}
           </div>
-          <p className="text-[13.5px] leading-[1.76] text-[#22211F]">
+          <p className="text-[13px] leading-[1.74] text-[#22211F]">
             {hl.executive_summary}
           </p>
         </div>
 
-        {/* Structured 3-Part Paper Highlights (Strictly Separated from Deep Read) */}
-        <div className="space-y-3.5">
-          <div className="space-y-1">
+        {/* Structured 3-Part Paper Highlights */}
+        <div className="space-y-3">
+          <div className="space-y-0.5">
             <div className="flex items-center gap-2 text-xs font-semibold text-[#161614]">
               <span className="font-mono text-[10.5px] text-[#B85A3A]">01</span>
-              <span>针对瓶颈 · Problem &amp; Premise</span>
+              <span>{l("针对局限", "Target Bottleneck")}</span>
             </div>
-            <p className="pl-5 text-[13px] leading-[1.7] text-[#4A4843]">
+            <p className="pl-5 text-[12.5px] leading-[1.7] text-[#4A4843]">
               {hl.bottleneck}
             </p>
           </div>
 
-          <div className="space-y-1">
+          <div className="space-y-0.5">
             <div className="flex items-center gap-2 text-xs font-semibold text-[#161614]">
               <span className="font-mono text-[10.5px] text-[#B85A3A]">02</span>
-              <span>机制增量 · Mechanism Δ</span>
+              <span>{l("核心机制增量 Δ", "Mechanism Delta")}</span>
             </div>
-            <p className="pl-5 text-[13px] leading-[1.7] text-[#2E2D2A]">
+            <p className="pl-5 text-[12.5px] leading-[1.7] text-[#2E2D2A]">
               {hl.mechanism_delta}
             </p>
           </div>
 
-          <div className="space-y-1">
+          <div className="space-y-0.5">
             <div className="flex items-center gap-2 text-xs font-semibold text-[#161614]">
               <span className="font-mono text-[10.5px] text-[#B85A3A]">03</span>
-              <span>实证结论与边界 · Verdict &amp; Caveats</span>
+              <span>{l("实证结论与边界", "Empirical Verdict & Limits")}</span>
             </div>
-            <p className="pl-5 text-[13px] leading-[1.7] text-[#4A4843]">
+            <p className="pl-5 text-[12.5px] leading-[1.7] text-[#4A4843]">
               {hl.empirical_verdict}
             </p>
           </div>
         </div>
 
-        {/* Embedded Micro-Genealogy Context */}
+        {/* Optional Collapsible Original Abstract (Cleanly Isolated in ZH mode!) */}
+        {locale === "zh" && paper.summary_text && (
+          <div className="border-t border-[#EFECE3] pt-2.5">
+            <button
+              type="button"
+              onClick={() => setShowRawAbstract((v) => !v)}
+              className="flex w-full items-center justify-between text-[11.5px] text-[#7D7A71] hover:text-[#161614]"
+            >
+              <span>{l("展开原始英文摘要对照", "Original Abstract")}</span>
+              {showRawAbstract ? (
+                <ChevronUp className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5" />
+              )}
+            </button>
+            {showRawAbstract && (
+              <p className="mt-2 rounded-lg bg-[#FAF8F4] p-3 text-xs leading-relaxed text-[#5A5852]">
+                {paper.summary_text}
+              </p>
+            )}
+          </div>
+        )}
+
+        {/* Lineage Micro-Strip */}
         {(preds.length > 0 || succs.length > 0) && (
-          <div className="border-t border-[#EAE6DC] pt-4 space-y-2.5">
+          <div className="border-t border-[#EAE6DC] pt-3.5 space-y-2">
             <div className="flex items-center justify-between">
               <span className="font-mono text-[10.5px] uppercase tracking-wider text-[#8A877E]">
-                族谱源流坐标 · Lineage Context
+                {l("族谱源流位置", "Lineage Position")}
               </span>
               <Link
                 href={`/lineage?focus=${encodeURIComponent(paper.canonical_key)}`}
                 className="inline-flex items-center gap-1 text-[11.5px] text-[#B85A3A] hover:underline"
               >
                 <GitFork className="h-3 w-3" />
-                全图溯源
+                {l("进入族谱画布", "Open in Lineage")}
               </Link>
             </div>
 
@@ -236,7 +287,7 @@ export function PaperHighlightsPanel({
                     <div className="min-w-0 space-y-0.5">
                       <div className="flex items-center gap-1.5 text-xs">
                         <span className="font-mono text-[10px] text-[#8A877E]">
-                          ← 前驱
+                          {l("← 前驱", "← Prior")}
                         </span>
                         <span className="font-medium text-[#161614] group-hover:text-[#B85A3A] truncate">
                           {edge.node?.short_moniker || edge.from_key}
@@ -245,12 +296,12 @@ export function PaperHighlightsPanel({
                           {edge.node?.published_ym}
                         </span>
                       </div>
-                      <p className="text-[11.5px] text-[#5A5852] truncate">
-                        Δ {edge.mechanism_delta_short}
+                      <p className="text-[11px] text-[#5A5852] truncate">
+                        Δ {edgeShortDelta(edge)}
                       </p>
                     </div>
                     <span className="shrink-0 rounded bg-[#F3EFE6] px-1.5 py-0.5 text-[10px] text-[#6B6961]">
-                      {rel.badge}
+                      {locale === "zh" ? rel.badgeZh : rel.badgeEn}
                     </span>
                   </button>
                 );
@@ -268,7 +319,7 @@ export function PaperHighlightsPanel({
                     <div className="min-w-0 space-y-0.5">
                       <div className="flex items-center gap-1.5 text-xs">
                         <span className="font-mono text-[10px] text-[#8A877E]">
-                          衍生 →
+                          {l("衍生 →", "Next →")}
                         </span>
                         <span className="font-medium text-[#161614] group-hover:text-[#B85A3A] truncate">
                           {edge.node?.short_moniker || edge.to_key}
@@ -277,12 +328,12 @@ export function PaperHighlightsPanel({
                           {edge.node?.published_ym}
                         </span>
                       </div>
-                      <p className="text-[11.5px] text-[#5A5852] truncate">
-                        Δ {edge.mechanism_delta_short}
+                      <p className="text-[11px] text-[#5A5852] truncate">
+                        Δ {edgeShortDelta(edge)}
                       </p>
                     </div>
                     <span className="shrink-0 rounded bg-[#F3EFE6] px-1.5 py-0.5 text-[10px] text-[#6B6961]">
-                      {rel.badge}
+                      {locale === "zh" ? rel.badgeZh : rel.badgeEn}
                     </span>
                   </button>
                 );
@@ -291,24 +342,24 @@ export function PaperHighlightsPanel({
           </div>
         )}
 
-        {/* Dedicated Bridge to Deep Reading Studio (细读板块) */}
-        <div className="border-t border-[#EAE6DC] pt-4 flex items-center gap-2.5">
+        {/* Dedicated Bridge to Deep Reading Studio */}
+        <div className="border-t border-[#EAE6DC] pt-3.5">
           <Link
             href={paperHref(paper.canonical_key)}
-            className="flex flex-1 items-center justify-between rounded-xl bg-[#161614] px-4 py-2.5 text-xs font-medium text-[#FAF8F4] hover:bg-[#B85A3A] transition-colors"
+            className="flex w-full items-center justify-between rounded-xl bg-[#161614] px-4 py-2.5 text-xs font-medium text-[#FAF8F4] hover:bg-[#B85A3A] transition-colors"
           >
             <span className="flex items-center gap-2">
               <BookOpen className="h-3.5 w-3.5" />
               <span>
                 {paper.has_review
-                  ? "进入深度精读室 · 阅读公式与代码推演"
-                  : "进入深度精读室 · 生成源码级精读手稿"}
+                  ? l("进入深度精读室 · 阅读公式与源码", "Enter Deep Reading Studio")
+                  : l("进入深度精读室 · 生成源码精读手稿", "Compose Deep Reading Monograph")}
               </span>
             </span>
             <ArrowRight className="h-3.5 w-3.5" />
           </Link>
         </div>
       </div>
-    </aside>
+    </div>
   );
 }

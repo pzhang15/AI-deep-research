@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { ChevronDown, ChevronUp, RefreshCw, Sparkles } from "lucide-react";
 import { paperHref, ResearchBriefingData } from "@/lib/api";
+import { useWorkbench } from "@/lib/i18n";
 import { getPillarMeta, PILLARS } from "@/lib/pillars";
 
 interface AIBriefingHeroProps {
@@ -21,12 +22,16 @@ export function AIBriefingHero({
   onSelectCitedPaper,
   onRefreshBriefing,
 }: AIBriefingHeroProps) {
+  const { locale, l } = useWorkbench();
   const [collapsed, setCollapsed] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
   const scopes = [
-    { id: "global", label: "全景综述" },
-    ...PILLARS.map((p) => ({ id: p.id, label: p.short })),
+    { id: "global", label: l("全景综述", "Overview") },
+    ...PILLARS.map((p) => ({
+      id: p.id,
+      label: locale === "zh" ? p.shortZh : p.shortEn,
+    })),
   ];
 
   const handleRefresh = async () => {
@@ -41,12 +46,11 @@ export function AIBriefingHero({
 
   return (
     <section className="card-elevated rounded-2xl overflow-hidden">
-      {/* Top Editorial Ribbon & Stream Selector */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EAE6DC] bg-[#F7F4EC]/75 px-5 sm:px-7 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EAE6DC] bg-[#F7F4EC]/75 px-5 sm:px-6 py-2.5">
         <div className="flex flex-wrap items-center gap-1 sm:gap-1.5">
           <span className="mr-2 inline-flex items-center gap-1.5 font-mono text-[10.5px] uppercase tracking-widest text-[#B85A3A]">
             <Sparkles className="h-3 w-3" />
-            AI Synthesis
+            {l("领域研究综述", "AI Synthesis")}
           </span>
           {scopes.map((sc) => {
             const active = activeScope === sc.id;
@@ -72,18 +76,17 @@ export function AIBriefingHero({
             type="button"
             onClick={handleRefresh}
             disabled={refreshing}
-            title="根据当前文献库重新合成综述"
             className="inline-flex items-center gap-1 rounded-md px-2 py-1 hover:bg-white/80 hover:text-[#161614] transition-colors disabled:opacity-50"
           >
             <RefreshCw className={`h-3 w-3 ${refreshing ? "animate-spin" : ""}`} />
-            <span className="hidden sm:inline">更新综述</span>
+            <span className="hidden sm:inline">{l("刷新综述", "Refresh")}</span>
           </button>
           <button
             type="button"
             onClick={() => setCollapsed((v) => !v)}
             className="inline-flex items-center gap-1 rounded-md px-2 py-1 hover:bg-white/80 hover:text-[#161614] transition-colors"
           >
-            <span>{collapsed ? "展开综述" : "收起"}</span>
+            <span>{collapsed ? l("展开详述", "Expand") : l("收起", "Fold")}</span>
             {collapsed ? (
               <ChevronDown className="h-3.5 w-3.5" />
             ) : (
@@ -93,39 +96,38 @@ export function AIBriefingHero({
         </div>
       </div>
 
-      {/* Main Synthesis Body */}
       {briefing && (
-        <div className="px-5 sm:px-7 py-5 sm:py-6 space-y-5">
-          <div className="space-y-2.5">
+        <div className="px-5 sm:px-6 py-5 space-y-5">
+          <div className="space-y-2">
             <div className="font-mono text-[11px] text-[#8A877E]">
               {briefing.period_label}
             </div>
-            <h1 className="font-serif-editorial text-xl sm:text-[23px] font-semibold leading-snug text-[#161614]">
+            <h2 className="font-serif-editorial text-lg sm:text-[21px] font-semibold leading-snug text-[#161614]">
               {briefing.headline}
-            </h1>
+            </h2>
             {!collapsed && (
-              <p className="max-w-4xl text-[14px] leading-[1.8] text-[#3A3935]">
+              <p className="max-w-4xl text-[13.5px] leading-[1.8] text-[#3A3935]">
                 {briefing.executive_summary}
               </p>
             )}
           </div>
 
           {!collapsed && briefing.threads.length > 0 && (
-            <div className="grid grid-cols-1 gap-4 border-t border-[#EAE6DC] pt-5 md:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3.5 border-t border-[#EAE6DC] pt-4 md:grid-cols-2">
               {briefing.threads.map((th, idx) => (
                 <div
                   key={idx}
-                  className="rounded-xl border border-[#ECE8DE] bg-[#FCFBF8] p-4 space-y-2.5"
+                  className="rounded-xl border border-[#ECE8DE] bg-[#FCFBF8] p-4 space-y-2"
                 >
                   <div className="flex items-baseline gap-2">
                     <span className="font-mono text-[11px] text-[#B85A3A]">
                       0{idx + 1}
                     </span>
-                    <h2 className="font-serif-editorial text-[15px] font-semibold text-[#161614]">
+                    <h3 className="font-serif-editorial text-[14.5px] font-semibold text-[#161614]">
                       {th.title}
-                    </h2>
+                    </h3>
                   </div>
-                  <p className="text-[13px] leading-[1.72] text-[#4E4C47]">
+                  <p className="text-[12.5px] leading-[1.7] text-[#4E4C47]">
                     {th.synthesis}
                   </p>
                   {th.cited_keys.length > 0 && (
@@ -139,8 +141,7 @@ export function AIBriefingHero({
                             key={ck}
                             type="button"
                             onClick={() => onSelectCitedPaper(ck)}
-                            title={`${cite.title}\n点击在下方查看重点速览`}
-                            className="group inline-flex items-center gap-1.5 rounded-md border border-[#E5E1D5] bg-white px-2 py-0.5 text-[11.5px] text-[#2E2D2A] hover:border-[#B85A3A] hover:text-[#161614] transition-colors"
+                            className="inline-flex items-center gap-1.5 rounded-md border border-[#E5E1D5] bg-white px-2 py-0.5 text-[11px] text-[#2E2D2A] hover:border-[#B85A3A] hover:text-[#161614] transition-colors"
                           >
                             <span
                               className="h-1.5 w-1.5 rounded-full"
@@ -161,9 +162,9 @@ export function AIBriefingHero({
           )}
 
           {!collapsed && briefing.tensions.length > 0 && (
-            <div className="rounded-xl bg-[#F4F0E7]/85 px-4 py-3.5 space-y-2">
+            <div className="rounded-xl bg-[#F4F0E7]/85 px-4 py-3 space-y-1.5">
               <div className="font-mono text-[10.5px] uppercase tracking-wider text-[#7D7A71]">
-                前沿开放争鸣 · Open Tensions
+                {l("尚未收敛的学术争鸣", "Open Scientific Tensions")}
               </div>
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 {briefing.tensions.map((tn, idx) => (

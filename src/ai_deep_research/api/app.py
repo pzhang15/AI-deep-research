@@ -11,7 +11,9 @@ from ai_deep_research.api.routes_hypotheses import router as hypotheses_router
 from ai_deep_research.api.routes_lineage import router as lineage_router
 from ai_deep_research.api.routes_ops import router as ops_router
 from ai_deep_research.api.routes_papers import router as papers_router
+from ai_deep_research.api.routes_pulse import router as pulse_router
 from ai_deep_research.api.routes_radar import router as radar_router
+from ai_deep_research.api.routes_settings import router as settings_router
 from ai_deep_research.config import settings
 from ai_deep_research.db import init_db, session_scope
 from ai_deep_research.seed import seed_lineage_data
@@ -26,9 +28,9 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(
-    title="AI Deep Research · Autonomous Researcher API",
-    version="0.3.0",
-    description="Editorial Research Synthesis, Paper Highlights, Temporal Lineage Atlas & Deep Reading Studio API",
+    title="Principia · AI Research Workbench API",
+    version="0.4.0",
+    description="Weekly Research Pulse, Multi-Source Ingestion Matrix, Interactive Lineage & Bilingual Deep-Read Workbench API",
     lifespan=lifespan,
 )
 
@@ -41,6 +43,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(pulse_router)
+app.include_router(settings_router)
 app.include_router(papers_router)
 app.include_router(radar_router)
 app.include_router(artifacts_router)
@@ -52,4 +56,4 @@ app.include_router(agent_router)
 
 @app.get("/healthz")
 def healthz():
-    return {"status": "ok", "service": "ai-deep-research", "version": "0.3.0"}
+    return {"status": "ok", "service": "ai-deep-research-workbench", "version": "0.4.0"}

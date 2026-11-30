@@ -13,12 +13,12 @@ from ai_deep_research.models import DeepReview, LineageEdge, TechArtifact
 router = APIRouter(prefix="/api/lineage", tags=["lineage"])
 
 ERA_COLUMNS = [
-    {"index": 0, "short": "≤2022", "label": "2019–2022 · 理论奠基"},
-    {"index": 1, "short": "2023", "label": "2023 · 状态空间与世界模型"},
-    {"index": 2, "short": "2024 H1", "label": "2024 H1 · 交互环境演进"},
-    {"index": 3, "short": "2024 H2", "label": "2024 H2 · 测试期记忆与潜空间"},
-    {"index": 4, "short": "2025 Q1", "label": "2025 Q1 · 神经记忆与可验证 RL"},
-    {"index": 5, "short": "2025 Q2+", "label": "2025 Q2+ · 开放式自演化"},
+    {"index": 0, "short": "≤2022", "label": "2019–2022 · 理论奠基", "label_en": "2019–2022 · Foundations"},
+    {"index": 1, "short": "2023", "label": "2023 · 状态空间与世界模型", "label_en": "2023 · State Spaces & Worlds"},
+    {"index": 2, "short": "2024 H1", "label": "2024 H1 · 交互环境演进", "label_en": "2024 H1 · Interactive Worlds"},
+    {"index": 3, "short": "2024 H2", "label": "2024 H2 · 测试期记忆与潜空间", "label_en": "2024 H2 · Test-Time & Latent"},
+    {"index": 4, "short": "2025 Q1", "label": "2025 Q1 · 神经记忆与可验证 RL", "label_en": "2025 Q1 · Neural Memory & RL"},
+    {"index": 5, "short": "2025 Q2+", "label": "2025 Q2+ · 开放式自演化", "label_en": "2025 Q2+ · Self-Evolution"},
 ]
 
 

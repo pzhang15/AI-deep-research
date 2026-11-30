@@ -168,6 +168,7 @@ def ask_artifact_tex_sse(canonical_key: str, body: AskQuestionRequest):
             tex_context=tex_context,
             code_context=code_context,
             equations=equations,
+            lang=body.lang,
         ):
             yield f"data: {json.dumps({'delta': delta}, ensure_ascii=False)}\n\n"
         yield f"data: {json.dumps({'done': True})}\n\n"

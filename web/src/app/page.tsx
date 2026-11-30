@@ -1,508 +1,389 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
-import { Bookmark, BookOpen, Code2, Loader2, Search } from "lucide-react";
+import Link from "next/link";
+import { ArrowRight, BookOpen, GitFork, Loader2, RefreshCw } from "lucide-react";
+import { apiFetch, ArtifactItem, paperHref, PulseDashboardResponse } from "@/lib/api";
+import { useWorkbench } from "@/lib/i18n";
+import { getPillarMeta } from "@/lib/pillars";
 import {
-  apiFetch,
-  ArtifactItem,
-  paperHref,
-  PapersFeedResponse,
-  ResearchBriefingData,
-} from "@/lib/api";
-import { getPillarMeta, ROLE_LABELS, SHACKLE_META } from "@/lib/pillars";
-import { AIBriefingHero } from "@/components/AIBriefingHero";
-import { PaperHighlightsPanel } from "@/components/PaperHighlightsPanel";
+  CollapsibleInspector,
+  InspectorToggleButton,
+} from "@/components/CollapsibleInspector";
+import { TopicStreamgraph } from "@/components/TopicStreamgraph";
+import { SubtopicMomentumMatrix } from "@/components/SubtopicMomentumMatrix";
 
-type GroupAxis = "timeline" | "bottleneck" | "subtopic";
-type InfoLens = "all" | "deep_read" | "with_code" | "bookmarked";
+export default function WeeklyPulseDashboardPage() {
+  const {
+    locale,
+    inspectorOpen,
+    setInspectorOpen,
+    toggleInspector,
+    l,
+    paperTitle,
+    paperSubtopic,
+    paperThesis,
+  } = useWorkbench();
 
-interface PaperSectionGroup {
-  id: string;
-  title: string;
-  subtitle?: string;
-  items: ArtifactItem[];
-}
-
-export default function ResearchBriefingWorkspacePage() {
-  const router = useRouter();
-  const [papers, setPapers] = useState<ArtifactItem[]>([]);
-  const [briefing, setBriefing] = useState<ResearchBriefingData | null>(null);
+  const [granularity, setGranularity] = useState<"weekly" | "era">("weekly");
+  const [pulse, setPulse] = useState<PulseDashboardResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [syncing, setSyncing] = useState(false);
 
-  // Semantic organization & filtering state (zero score thresholds!)
-  const [scope, setScope] = useState<string>("global");
-  const [groupAxis, setGroupAxis] = useState<GroupAxis>("timeline");
-  const [lens, setLens] = useState<InfoLens>("all");
-  const [search, setSearch] = useState("");
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
+  // Interactive drill-down selection state
+  const [selectedBucketKey, setSelectedBucketKey] = useState<string | null>(null);
+  const [selectedPillar, setSelectedPillar] = useState<string | null>(null);
+  const [selectedSubtopicId, setSelectedSubtopicId] = useState<string | null>(null);
+  const [selectedBridge, setSelectedBridge] = useState<{ a: string; b: string } | null>(null);
 
-  const loadBriefing = useCallback(async (targetScope: string) => {
-    try {
-      const res = await apiFetch<{ briefing: ResearchBriefingData }>(
-        `/api/briefing?scope=${encodeURIComponent(targetScope)}`
-      );
-      setBriefing(res.briefing);
-    } catch {
-      // ignore transient error
-    }
-  }, []);
-
-  const loadPapers = useCallback(async () => {
+  const loadPulse = useCallback(async (gran: "weekly" | "era") => {
     setLoading(true);
     try {
-      const res = await apiFetch<PapersFeedResponse>("/api/papers?limit=160");
-      setPapers(res.items);
-      setSelectedKey((prev) => {
-        if (prev && res.items.some((i) => i.canonical_key === prev)) return prev;
-        return res.items[0]?.canonical_key || null;
-      });
+      const res = await apiFetch<PulseDashboardResponse>(
+        `/api/pulse?granularity=${gran}`
+      );
+      setPulse(res);
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    loadPapers();
-    const onRefresh = () => {
-      loadPapers();
-      loadBriefing(scope);
-    };
+    loadPulse(granularity);
+    const onRefresh = () => loadPulse(granularity);
     window.addEventListener("observatory:refresh", onRefresh);
     return () => window.removeEventListener("observatory:refresh", onRefresh);
-  }, [loadPapers, loadBriefing, scope]);
+  }, [granularity, loadPulse]);
 
-  useEffect(() => {
-    loadBriefing(scope);
-  }, [scope, loadBriefing]);
-
-  const handleRefreshBriefing = async () => {
-    const res = await apiFetch<{ briefing: ResearchBriefingData }>(
-      `/api/briefing/refresh?scope=${encodeURIComponent(scope)}`,
-      { method: "POST" }
-    );
-    setBriefing(res.briefing);
+  const handleSyncFeeds = async () => {
+    if (syncing) return;
+    setSyncing(true);
+    try {
+      await apiFetch("/api/settings/sources/all/sync?max_arxiv=15", {
+        method: "POST",
+      });
+      await loadPulse(granularity);
+      window.dispatchEvent(new CustomEvent("observatory:refresh"));
+    } finally {
+      setSyncing(false);
+    }
   };
 
-  const handleToggleBookmark = useCallback(async (canonicalKey: string) => {
-    const res = await apiFetch<{ canonical_key: string; is_bookmarked: boolean }>(
-      `/api/papers/${encodeURIComponent(canonicalKey)}/bookmark`,
-      { method: "POST" }
-    );
-    setPapers((prev) =>
-      prev.map((p) =>
-        p.canonical_key === canonicalKey ? { ...p, is_bookmarked: res.is_bookmarked } : p
-      )
-    );
-  }, []);
+  // Resolve active drill-down paper list for the Collapsible Right Inspector
+  const inspectorSlice = useMemo(() => {
+    if (!pulse) return { label: "", papers: [] as ArtifactItem[] };
 
-  // Filter papers purely by research semantics
-  const filteredPapers = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return papers.filter((p) => {
-      if (scope !== "global" && p.primary_pillar !== scope) return false;
-      if (lens === "deep_read" && !p.has_review) return false;
-      if (lens === "with_code" && !p.github_repo) return false;
-      if (lens === "bookmarked" && !p.is_bookmarked) return false;
-      if (q) {
-        const labs = (p.enrichment?.scholar?.labs || []).join(" ");
-        const hay = `${p.short_moniker} ${p.title} ${p.subtopic} ${p.authors} ${labs} ${p.tldr_zh} ${p.highlights.executive_summary} ${p.canonical_key}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [papers, scope, lens, search]);
-
-  // Organize filtered papers into meaningful intellectual sections
-  const sections = useMemo<PaperSectionGroup[]>(() => {
-    if (groupAxis === "timeline") {
-      const byEra = new Map<number, PaperSectionGroup>();
-      filteredPapers.forEach((p) => {
-        if (!byEra.has(p.era_index)) {
-          byEra.set(p.era_index, {
-            id: `era-${p.era_index}`,
-            title: p.era_label,
-            items: [],
-          });
-        }
-        byEra.get(p.era_index)!.items.push(p);
-      });
-      return Array.from(byEra.entries())
-        .sort((a, b) => b[0] - a[0])
-        .map(([, grp]) => grp);
+    if (selectedBridge) {
+      const cell = pulse.convergence_matrix.find(
+        (c) =>
+          c.row_pillar === selectedBridge.a && c.col_pillar === selectedBridge.b
+      );
+      const pa = getPillarMeta(selectedBridge.a);
+      const pb = getPillarMeta(selectedBridge.b);
+      const pNameA = locale === "zh" ? pa.shortZh : pa.shortEn;
+      const pNameB = locale === "zh" ? pb.shortZh : pb.shortEn;
+      const title =
+        selectedBridge.a === selectedBridge.b
+          ? l(`${pNameA}主脉络文献`, `${pNameA} Primary Works`)
+          : l(`${pNameA} × ${pNameB} 跨脉合流`, `${pNameA} × ${pNameB} Convergence`);
+      const items = (cell?.paper_keys || [])
+        .map((k) => pulse.papers_map[k])
+        .filter(Boolean);
+      return { label: title, papers: items };
     }
 
-    if (groupAxis === "bottleneck") {
-      const order = [
-        "static_weights",
-        "fixed_compute_depth",
-        "human_data_wall",
-        "plasticity_loss",
-      ];
-      const groups: PaperSectionGroup[] = [];
-      order.forEach((shKey) => {
-        const meta = SHACKLE_META[shKey];
-        const matched = filteredPapers.filter((p) => p.shackles.includes(shKey));
-        if (matched.length > 0) {
-          groups.push({
-            id: shKey,
-            title: meta?.label || shKey,
-            subtitle: meta?.subtitle,
-            items: matched,
-          });
-        }
-      });
-      const uncategorized = filteredPapers.filter((p) => p.shackles.length === 0);
-      if (uncategorized.length > 0) {
-        groups.push({
-          id: "other-bottleneck",
-          title: "通用基础研究演进",
-          items: uncategorized,
-        });
+    if (selectedSubtopicId) {
+      const row = pulse.subtopic_momentum.find(
+        (s) => s.subtopic_id === selectedSubtopicId
+      );
+      const subLabel = row
+        ? locale === "zh"
+          ? row.label_zh
+          : row.label_en
+        : selectedSubtopicId;
+
+      let keys = row?.paper_keys || [];
+      if (selectedBucketKey) {
+        const b = pulse.buckets.find((bk) => bk.key === selectedBucketKey);
+        const bSet = new Set(b?.paper_keys || []);
+        keys = keys.filter((k) => bSet.has(k));
       }
-      return groups;
+      return {
+        label: selectedBucketKey ? `${subLabel} · ${selectedBucketKey}` : subLabel,
+        papers: keys.map((k) => pulse.papers_map[k]).filter(Boolean),
+      };
     }
 
-    // groupAxis === "subtopic"
-    const bySub = new Map<string, ArtifactItem[]>();
-    filteredPapers.forEach((p) => {
-      const st = p.subtopic || "前沿基础研究";
-      if (!bySub.has(st)) bySub.set(st, []);
-      bySub.get(st)!.push(p);
-    });
-    return Array.from(bySub.entries()).map(([st, list]) => ({
-      id: `sub-${st}`,
-      title: st,
-      items: list,
-    }));
-  }, [filteredPapers, groupAxis]);
-
-  const flatVisibleKeys = useMemo(() => {
-    const seen = new Set<string>();
-    const keys: string[] = [];
-    sections.forEach((sec) => {
-      sec.items.forEach((it) => {
-        if (!seen.has(it.canonical_key)) {
-          seen.add(it.canonical_key);
-          keys.push(it.canonical_key);
-        }
-      });
-    });
-    return keys;
-  }, [sections]);
-
-  const selectedPaper = useMemo(
-    () =>
-      papers.find((p) => p.canonical_key === selectedKey) ||
-      filteredPapers[0] ||
-      null,
-    [papers, filteredPapers, selectedKey]
-  );
-
-  // Keyboard-first researcher flow: J / K / Enter / L / B
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || e.metaKey || e.ctrlKey || e.altKey) {
-        return;
+    if (selectedBucketKey || selectedPillar) {
+      const targetBuckets = selectedBucketKey
+        ? pulse.buckets.filter((b) => b.key === selectedBucketKey)
+        : pulse.buckets;
+      const keys = Array.from(
+        new Set(targetBuckets.flatMap((b) => b.paper_keys))
+      );
+      let items = keys.map((k) => pulse.papers_map[k]).filter(Boolean);
+      if (selectedPillar) {
+        items = items.filter((it) => it.primary_pillar === selectedPillar);
       }
-      if (flatVisibleKeys.length === 0) return;
-      const curKey = selectedPaper?.canonical_key || flatVisibleKeys[0];
-      const idx = flatVisibleKeys.indexOf(curKey);
+      items.sort((a, b) =>
+        (b.published_at || "").localeCompare(a.published_at || "")
+      );
+      const pm = selectedPillar ? getPillarMeta(selectedPillar) : null;
+      const pLabel = pm ? (locale === "zh" ? pm.shortZh : pm.shortEn) : "";
+      const bObj = selectedBucketKey
+        ? pulse.buckets.find((b) => b.key === selectedBucketKey)
+        : null;
+      const bLabel = bObj
+        ? locale === "zh"
+          ? bObj.label_zh
+          : bObj.label_en
+        : "";
+      return {
+        label: [bLabel, pLabel].filter(Boolean).join(" · "),
+        papers: items,
+      };
+    }
 
-      if (e.key === "j") {
-        e.preventDefault();
-        const next = flatVisibleKeys[Math.min(flatVisibleKeys.length - 1, idx + 1)];
-        if (next) setSelectedKey(next);
-      } else if (e.key === "k") {
-        e.preventDefault();
-        const prev = flatVisibleKeys[Math.max(0, idx - 1)];
-        if (prev) setSelectedKey(prev);
-      } else if (e.key === "Enter" && selectedPaper) {
-        e.preventDefault();
-        router.push(paperHref(selectedPaper.canonical_key));
-      } else if (e.key.toLowerCase() === "l" && selectedPaper) {
-        e.preventDefault();
-        router.push(`/lineage?focus=${encodeURIComponent(selectedPaper.canonical_key)}`);
-      } else if (e.key.toLowerCase() === "b" && selectedPaper) {
-        e.preventDefault();
-        handleToggleBookmark(selectedPaper.canonical_key);
-      }
+    // Default: Latest arrivals & momentum drivers
+    return {
+      label: l("近期关键代表文献", "Recent Momentum Drivers"),
+      papers: pulse.digest.highlight_keys
+        .map((k) => pulse.papers_map[k])
+        .filter(Boolean),
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [flatVisibleKeys, selectedPaper, router, handleToggleBookmark]);
+  }, [
+    pulse,
+    selectedBridge,
+    selectedSubtopicId,
+    selectedBucketKey,
+    selectedPillar,
+    locale,
+    l,
+  ]);
 
-  const selectAndScroll = (canonicalKey: string) => {
-    // If scope filter currently hides this cited paper, broaden scope to global
-    const target = papers.find((p) => p.canonical_key === canonicalKey);
-    if (target && scope !== "global" && target.primary_pillar !== scope) {
-      setScope("global");
-    }
-    if (lens !== "all") {
-      setLens("all");
-    }
-    setSelectedKey(canonicalKey);
-    setMobileSheetOpen(true);
-    setTimeout(() => {
-      const el = document.getElementById(`paper-row-${canonicalKey}`);
-      el?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-    }, 60);
-  };
+  const digestCopy = pulse
+    ? locale === "zh"
+      ? pulse.digest.zh
+      : pulse.digest.en
+    : null;
 
   return (
-    <div className="mx-auto max-w-[1320px] px-5 sm:px-8 py-6 sm:py-8 space-y-7">
-      {/* Dedicated AI Field Summary Section (宏观领域综述) */}
-      <AIBriefingHero
-        briefing={briefing}
-        activeScope={scope}
-        onSelectScope={setScope}
-        onSelectCitedPaper={selectAndScroll}
-        onRefreshBriefing={handleRefreshBriefing}
-      />
-
-      {/* Information-Centric Controls Bar */}
-      <section className="space-y-4">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between border-b border-[#E6E2D6] pb-3.5">
-          {/* Primary Axis: Organize by Information Structure */}
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="inline-flex rounded-lg bg-[#EFECE3] p-0.5 text-xs">
-              {(
-                [
-                  { id: "timeline", label: "按时间脉络" },
-                  { id: "bottleneck", label: "按核心瓶颈" },
-                  { id: "subtopic", label: "按细分课题" },
-                ] as const
-              ).map((g) => (
-                <button
-                  key={g.id}
-                  type="button"
-                  onClick={() => setGroupAxis(g.id)}
-                  className={`rounded-md px-3 py-1.5 transition-colors ${
-                    groupAxis === g.id
-                      ? "bg-white font-medium text-[#161614] shadow-[0_1px_2px_rgba(22,22,20,0.04)]"
-                      : "text-[#6B6961] hover:text-[#161614]"
-                  }`}
-                >
-                  {g.label}
-                </button>
-              ))}
-            </div>
-
-            <span className="hidden sm:inline text-[#D5D0C3]">|</span>
-
-            {/* Secondary Attribute Filters (Zero Thresholds) */}
-            <div className="flex flex-wrap items-center gap-1.5 text-xs">
-              {(
-                [
-                  { id: "all", label: `全部文献 (${papers.length})` },
-                  { id: "deep_read", label: "已有深度精读" },
-                  { id: "with_code", label: "附开源代码" },
-                  { id: "bookmarked", label: "待读收藏" },
-                ] as const
-              ).map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  onClick={() => setLens(f.id)}
-                  className={`rounded-full px-2.5 py-1 transition-colors ${
-                    lens === f.id
-                      ? "bg-[#161614] font-medium text-[#FAF8F4]"
-                      : "text-[#6B6961] hover:bg-[#EFECE3] hover:text-[#161614]"
-                  }`}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Search & Keyboard Hint */}
-          <div className="flex items-center gap-3">
-            <span className="hidden xl:inline font-mono text-[10.5px] text-[#96938A]">
-              J/K 切换 · Enter 细读 · L 族谱
-            </span>
-            <div className="relative w-full sm:w-60">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#8A877E]" />
-              <input
-                id="paper-stream-search"
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="筛选标题、概念、机构..."
-                className="w-full rounded-lg border border-[#DFDBD0] bg-white py-1.5 pl-8 pr-3 text-xs text-[#161614] placeholder:text-[#9A978E] focus:border-[#B85A3A] focus:outline-none"
-              />
-            </div>
-          </div>
-        </div>
-
-        {/* Master-Detail Split: Left Information Stream + Right Dedicated Highlights Panel */}
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
-          {/* Left Column: Semantic Paper Index */}
-          <div className="lg:col-span-7 space-y-6">
-            {loading ? (
-              <div className="card-elevated rounded-2xl px-6 py-16 flex items-center justify-center gap-2 text-xs text-[#8A877E]">
-                <Loader2 className="h-4 w-4 animate-spin" />
-                正在加载研究文献...
-              </div>
-            ) : sections.length === 0 ? (
-              <div className="card-elevated rounded-2xl px-6 py-16 text-center text-xs text-[#8A877E]">
-                当前筛选条件下暂无匹配文献。
-              </div>
-            ) : (
-              sections.map((sec) => (
-                <div key={sec.id} className="space-y-2.5">
-                  <div className="px-1">
-                    <div className="flex items-baseline justify-between gap-2">
-                      <h2 className="font-serif-editorial text-[15.5px] font-semibold text-[#161614]">
-                        {sec.title}
-                      </h2>
-                      <span className="font-mono text-[11px] text-[#8A877E]">
-                        {sec.items.length} 篇
-                      </span>
-                    </div>
-                    {sec.subtitle && (
-                      <p className="mt-0.5 text-xs text-[#7D7A71]">
-                        {sec.subtitle}
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="card-elevated rounded-2xl divide-y divide-[#EFECE3] overflow-hidden">
-                    {sec.items.map((it) => {
-                      const pm = getPillarMeta(it.primary_pillar);
-                      const isSelected = selectedPaper?.canonical_key === it.canonical_key;
-                      const preds = it.lineage_context?.predecessors || [];
-                      const lab = it.enrichment?.scholar?.labs?.[0];
-
-                      return (
-                        <article
-                          id={`paper-row-${it.canonical_key}`}
-                          key={`${sec.id}-${it.canonical_key}`}
-                          onClick={() => {
-                            setSelectedKey(it.canonical_key);
-                            setMobileSheetOpen(true);
-                          }}
-                          onDoubleClick={() => router.push(paperHref(it.canonical_key))}
-                          className={`group relative flex items-start gap-4 px-5 py-4 cursor-pointer transition-colors ${
-                            isSelected
-                              ? "bg-[#F7F3EA]"
-                              : "bg-white hover:bg-[#FAF8F4]"
-                          }`}
-                        >
-                          {isSelected && (
-                            <span className="absolute left-0 top-3 bottom-3 w-[3px] rounded-r bg-[#B85A3A]" />
-                          )}
-
-                          {/* Left Date & Stream Margin (Zero Arbitrary Scores!) */}
-                          <div className="w-15 shrink-0 pt-0.5 space-y-1">
-                            <div className="font-mono text-xs font-medium text-[#4A4843]">
-                              {it.published_ym}
-                            </div>
-                            <div className="flex items-center gap-1.5">
-                              <span
-                                className="h-1.5 w-1.5 rounded-full"
-                                style={{ backgroundColor: pm.hex }}
-                              />
-                              <span className="text-[10.5px] text-[#8A877E] truncate">
-                                {ROLE_LABELS[it.lineage_role]?.slice(0, 2) || "演进"}
-                              </span>
-                            </div>
-                          </div>
-
-                          {/* Center Editorial Entry */}
-                          <div className="min-w-0 flex-1 space-y-1">
-                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                              <span className="text-[11px] font-medium text-[#6B6961]">
-                                {it.subtopic}
-                              </span>
-                              {lab && (
-                                <>
-                                  <span className="text-[#D5D0C3]">·</span>
-                                  <span className="text-[11px] text-[#8A877E]">
-                                    {lab}
-                                  </span>
-                                </>
-                              )}
-                            </div>
-
-                            <h3 className="font-serif-editorial text-[16px] font-medium leading-snug text-[#161614] group-hover:text-[#B85A3A] transition-colors">
-                              {it.title}
-                            </h3>
-
-                            <p className="text-[13px] leading-[1.68] text-[#52504A] line-clamp-2">
-                              {it.tldr_zh || it.summary_text}
-                            </p>
-
-                            {/* Quiet Information Footnote */}
-                            <div className="pt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#8A877E]">
-                              {preds.length > 0 && (
-                                <span className="truncate max-w-xs">
-                                  承接{" "}
-                                  <strong className="font-normal text-[#4A4843]">
-                                    {preds
-                                      .slice(0, 2)
-                                      .map((e) => e.node?.short_moniker || e.from_key)
-                                      .join("、")}
-                                  </strong>
-                                </span>
-                              )}
-                              {it.has_review && (
-                                <span className="inline-flex items-center gap-1 text-[#366857] font-medium">
-                                  <BookOpen className="h-3 w-3" />
-                                  深度精读就绪
-                                </span>
-                              )}
-                              {it.github_repo && (
-                                <span className="inline-flex items-center gap-1 font-mono text-[10.5px] text-[#6B6961]">
-                                  <Code2 className="h-3 w-3" />
-                                  开源实现
-                                </span>
-                              )}
-                              {it.is_bookmarked && (
-                                <span className="inline-flex items-center gap-1 text-[#B85A3A]">
-                                  <Bookmark className="h-3 w-3" fill="currentColor" />
-                                  已收藏
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        </article>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))
+    <div className="mx-auto max-w-[1520px] px-5 sm:px-8 py-6 space-y-6">
+      {/* Top Workbench Toolbar */}
+      <header className="flex flex-col gap-3 border-b border-[#E6E2D6] pb-4 lg:flex-row lg:items-center lg:justify-between">
+        <div>
+          <h1 className="font-serif-editorial text-2xl sm:text-[26px] font-semibold text-[#161614]">
+            {l("周度研究方向态势观测台", "Weekly Research Direction Observatory")}
+          </h1>
+          <p className="mt-0.5 text-[13px] text-[#5A5852]">
+            {l(
+              "实时追踪每周论文方向份额消长、细分课题升温斜率与跨领域合流信号",
+              "Monitor weekly directional share shifts, subtopic velocity slopes, and cross-stream convergence"
             )}
-          </div>
-
-          {/* Right Column: Sticky Dedicated Paper Highlights Panel (重点速览板块) */}
-          <div className="hidden lg:block lg:col-span-5 lg:sticky lg:top-6">
-            <PaperHighlightsPanel
-              paper={selectedPaper}
-              onSelectNeighbor={selectAndScroll}
-              onToggleBookmark={handleToggleBookmark}
-            />
-          </div>
+          </p>
         </div>
-      </section>
 
-      {/* Mobile / Tablet Slide-Over Highlights Sheet */}
-      {mobileSheetOpen && selectedPaper && (
-        <div className="fixed inset-0 z-40 flex items-end sm:items-center justify-center bg-[#161614]/25 p-3 lg:hidden backdrop-blur-[1px]">
-          <div
-            className="fixed inset-0"
-            onClick={() => setMobileSheetOpen(false)}
+        <div className="flex flex-wrap items-center gap-2.5 text-xs">
+          {/* Time Granularity Switcher */}
+          <div className="inline-flex rounded-lg bg-[#EFECE3] p-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedBucketKey(null);
+                setGranularity("weekly");
+              }}
+              className={`rounded-md px-3 py-1.5 transition-colors ${
+                granularity === "weekly"
+                  ? "bg-white font-medium text-[#161614] shadow-xs"
+                  : "text-[#6B6961] hover:text-[#161614]"
+              }`}
+            >
+              {l("周度滚动窗口", "Weekly Rolling")}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedBucketKey(null);
+                setGranularity("era");
+              }}
+              className={`rounded-md px-3 py-1.5 transition-colors ${
+                granularity === "era"
+                  ? "bg-white font-medium text-[#161614] shadow-xs"
+                  : "text-[#6B6961] hover:text-[#161614]"
+              }`}
+            >
+              {l("跨周期全景", "Full Horizon")}
+            </button>
+          </div>
+
+          <button
+            type="button"
+            disabled={syncing}
+            onClick={handleSyncFeeds}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#DFDBD0] bg-white px-3 py-1.5 text-[#2E2D2A] hover:border-[#161614] transition-colors disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
+            <span>{syncing ? l("采集中...", "Syncing...") : l("拉取最新周报信源", "Sync Feeds")}</span>
+          </button>
+
+          <InspectorToggleButton
+            open={inspectorOpen}
+            onToggle={toggleInspector}
           />
-          <div className="relative z-10 max-h-[86vh] w-full max-w-xl overflow-y-auto rounded-2xl">
-            <PaperHighlightsPanel
-              paper={selectedPaper}
-              onSelectNeighbor={selectAndScroll}
-              onToggleBookmark={handleToggleBookmark}
-              onCloseMobile={() => setMobileSheetOpen(false)}
+        </div>
+      </header>
+
+      {loading || !pulse ? (
+        <div className="card-elevated rounded-2xl py-24 flex items-center justify-center gap-2 text-sm text-[#7D7A71]">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          {l("正在计算周度研究方向态势...", "Computing directional velocity...")}
+        </div>
+      ) : (
+        <div className="flex flex-col lg:flex-row gap-6 items-start">
+          {/* Center Elastic Stage (100% Full Width When Right Panel Is Collapsed!) */}
+          <div className="flex-1 min-w-0 w-full space-y-6">
+            {/* Compact Direction Shift Digest Strip */}
+            {digestCopy && (
+              <div className="card-elevated rounded-2xl px-5 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4 bg-[#FCFBF8]">
+                <div className="space-y-1">
+                  <div className="font-serif-editorial text-[16.5px] font-semibold text-[#161614]">
+                    {digestCopy.headline}
+                  </div>
+                  <p className="text-[13px] leading-relaxed text-[#4E4C47]">
+                    {digestCopy.summary}
+                  </p>
+                </div>
+                <Link
+                  href="/papers"
+                  className="shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-[#161614] px-3.5 py-2 text-xs font-medium text-[#FAF8F4] hover:bg-[#B85A3A] transition-colors"
+                >
+                  <span>{l("进入文献工作台", "Open Papers Workbench")}</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
+            )}
+
+            {/* Viz 1: Organic Research Tide Streamgraph */}
+            <TopicStreamgraph
+              buckets={pulse.buckets}
+              selectedBucketKey={selectedBucketKey}
+              selectedPillar={selectedPillar}
+              onSelectSlice={(bk, pid) => {
+                setSelectedSubtopicId(null);
+                setSelectedBridge(null);
+                setSelectedBucketKey(bk);
+                setSelectedPillar(pid);
+                if (bk || pid) setInspectorOpen(true);
+              }}
+            />
+
+            {/* Viz 2 & 3: 12-Subtopic Momentum Matrix + 5x5 Cross-Stream Convergence */}
+            <SubtopicMomentumMatrix
+              buckets={pulse.buckets}
+              subtopics={pulse.subtopic_momentum}
+              convergence={pulse.convergence_matrix}
+              selectedSubtopicId={selectedSubtopicId}
+              selectedBridge={selectedBridge}
+              onSelectSubtopic={(sid, bk) => {
+                setSelectedBridge(null);
+                setSelectedPillar(null);
+                setSelectedSubtopicId(sid);
+                setSelectedBucketKey(bk ?? null);
+                if (sid) setInspectorOpen(true);
+              }}
+              onSelectBridge={(a, b) => {
+                setSelectedSubtopicId(null);
+                setSelectedBucketKey(null);
+                setSelectedPillar(null);
+                setSelectedBridge((prev) =>
+                  prev && prev.a === a && prev.b === b ? null : { a, b }
+                );
+                setInspectorOpen(true);
+              }}
             />
           </div>
+
+          {/* Right Collapsible Slice Inspector */}
+          <CollapsibleInspector
+            open={inspectorOpen}
+            onToggle={toggleInspector}
+            title={l("周度切片检视栏", "Slice Inspector")}
+          >
+            <div className="card-elevated rounded-2xl overflow-hidden">
+              <div className="border-b border-[#EAE6DC] bg-[#F7F4EC]/75 px-4 py-3 flex items-center justify-between gap-2">
+                <div className="font-serif-editorial text-[14.5px] font-semibold text-[#161614] truncate">
+                  {inspectorSlice.label}
+                </div>
+                <span className="shrink-0 font-mono text-[11px] text-[#7D7A71]">
+                  {inspectorSlice.papers.length}
+                </span>
+              </div>
+
+              {inspectorSlice.papers.length === 0 ? (
+                <div className="px-5 py-12 text-center text-xs text-[#8A877E]">
+                  {l(
+                    "该时间与方向切片内暂无收录文献，可点击其他热力格或同步信源。",
+                    "No papers recorded in this exact slice yet."
+                  )}
+                </div>
+              ) : (
+                <div className="max-h-[70vh] overflow-y-auto divide-y divide-[#EFECE3]">
+                  {inspectorSlice.papers.map((p) => {
+                    const pm = getPillarMeta(p.primary_pillar);
+                    return (
+                      <div
+                        key={p.canonical_key}
+                        className="p-4 space-y-2 hover:bg-[#FAF8F4] transition-colors"
+                      >
+                        <div className="flex items-center justify-between text-[11px] text-[#7D7A71]">
+                          <span className="inline-flex items-center gap-1.5">
+                            <span
+                              className="h-2 w-2 rounded-full"
+                              style={{ backgroundColor: pm.hex }}
+                            />
+                            <span>{paperSubtopic(p)}</span>
+                          </span>
+                          <span className="font-mono">{p.published_ym}</span>
+                        </div>
+
+                        <Link
+                          href={paperHref(p.canonical_key)}
+                          className="block font-serif-editorial text-[14.5px] font-semibold leading-snug text-[#161614] hover:text-[#B85A3A]"
+                        >
+                          {paperTitle(p)}
+                        </Link>
+
+                        <p className="text-xs leading-relaxed text-[#52504A] line-clamp-2">
+                          {paperThesis(p)}
+                        </p>
+
+                        <div className="flex items-center justify-between pt-1 text-[11px]">
+                          <Link
+                            href={`/lineage?focus=${encodeURIComponent(p.canonical_key)}`}
+                            className="inline-flex items-center gap-1 text-[#7D7A71] hover:text-[#161614]"
+                          >
+                            <GitFork className="h-3 w-3" />
+                            <span>{l("族谱位置", "Lineage")}</span>
+                          </Link>
+                          <Link
+                            href={paperHref(p.canonical_key)}
+                            className="inline-flex items-center gap-1 font-medium text-[#161614] hover:text-[#B85A3A]"
+                          >
+                            <BookOpen className="h-3 w-3" />
+                            <span>
+                              {p.has_review
+                                ? l("阅读精读", "Read Monograph")
+                                : l("进入精读室", "Deep Read")}
+                            </span>
+                          </Link>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </CollapsibleInspector>
         </div>
       )}
     </div>

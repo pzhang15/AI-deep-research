@@ -10,12 +10,14 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from ai_deep_research.briefing import (
-    build_default_highlights,
+    build_bilingual_highlights,
     ensure_research_briefings,
     infer_moniker,
     infer_published_at,
     infer_subtopic,
+    normalize_highlights_payload,
     shorten_delta_label,
+    shorten_delta_label_en,
 )
 from ai_deep_research.config import settings
 from ai_deep_research.models import DeepReview, LineageEdge, ResearchHypothesis, TechArtifact
@@ -30,6 +32,125 @@ def _parse_dt(val: str | None, arxiv_id: str | None) -> datetime | None:
     return infer_published_at(arxiv_id)
 
 
+SEED_TITLE_ZH: dict[str, str] = {
+    "arxiv:2407.04620": "测试期学习：具备高表达力神经网络隐状态的循环架构",
+    "arxiv:2501.00663": "Titans：在测试期学习长期神经记忆",
+    "arxiv:2412.06464": "门控增量网络：用 Delta 规则改进 Mamba2",
+    "arxiv:2312.00752": "Mamba：基于选择性状态空间的线性时间序列建模",
+    "arxiv:2412.06769": "Coconut：训练大语言模型在连续潜空间中推理",
+    "arxiv:2502.05171": "基于循环深度的潜空间推理测试期计算扩展",
+    "arxiv:2412.09871": "字节潜空间 Transformer：动态熵分块优于静态词元",
+    "arxiv:2502.11089": "原生稀疏注意力：硬件对齐且端到端可训练的稀疏注意力",
+    "arxiv:2201.02177": "顿悟现象：小规模算法数据集上超越过拟合的延迟泛化",
+    "arxiv:2502.16982": "Muon 优化器在大规模语言模型预训练中的可扩展性",
+    "arxiv:2409.11321": "SOAP：在 Shampoo 旋转特征基上运行稳定 Adam",
+    "arxiv:2203.03466": "张量程序 V：基于最大更新参数化的大网络零样本超参迁移",
+    "arxiv:2501.12948": "DeepSeek-R1：通过纯强化学习激发语言模型推理能力",
+    "arxiv:2503.14476": "DAPO：面向大规模推理模型的开源强化学习系统与熵控制",
+    "arxiv:2301.04104": "DreamerV3：通过通用潜空间世界模型掌握异构领域",
+    "arxiv:2301.08243": "I-JEPA：基于联合嵌入预测架构的抽象表征自监督学习",
+    "arxiv:2402.15391": "Genie：从无标注互联网视频学习生成式可交互环境",
+    "arxiv:2306.13812": "深度持续学习中的可塑性丧失与持续反向传播修复",
+    "arxiv:2210.14215": "基于算法蒸馏的上下文内强化学习",
+    "arxiv:2209.11208": "VeLO：通过大规模元演化训练通用可学习优化器",
+    "arxiv:2505.22954": "达尔文哥德尔机：自修改智能体的开放式演化",
+    "arxiv:2408.06292": "AI Scientist：迈向全流程自动化的开放科学发现",
+    "arxiv:2312.02096": "FunSearch：利用大模型程序进化搜索实现新数学发现",
+    "arxiv:1911.01547": "论智能的度量：技能获取效率与抽象推理语料库",
+}
+
+EDGE_EN_TRANSLATIONS: dict[tuple[str, str], tuple[str, str]] = {
+    ("arxiv:2210.14215", "arxiv:2407.04620"): (
+        "Implicit in-context RL → explicit fast-weight gradient",
+        "TTT turns Algorithm Distillation's implicit in-context adaptation into explicit self-supervised gradient descent on hidden-state weights.",
+    ),
+    ("arxiv:2306.13812", "arxiv:2407.04620"): (
+        "Continual plasticity internalized into single-sequence inference",
+        "Non-stationary plasticity constraints identified by Continual Backprop govern long-horizon online fast-weight updates inside TTT.",
+    ),
+    ("arxiv:2312.00752", "arxiv:2407.04620"): (
+        "Replaces fixed linear state with trainable neural network",
+        "TTT overcomes Mamba's fixed-dimension linear state bottleneck over long contexts by upgrading the state into a trainable MLP.",
+    ),
+    ("arxiv:2312.00752", "arxiv:2412.06464"): (
+        "+ Householder Delta Rule for surgical key-value overwrite",
+        "Gated DeltaNet pairs Mamba's scalar gating decay with Delta Rule key-value updates for precise associative recall.",
+    ),
+    ("arxiv:2407.04620", "arxiv:2501.00663"): (
+        "+ Surprise-driven momentum & adaptive weight-decay gate",
+        "Titans extends TTT with momentum over past surprise and an input-dependent forgetting gate in deep long-term memory.",
+    ),
+    ("arxiv:2412.06464", "arxiv:2501.00663"): (
+        "Generalizes gated forgetting to deep nonlinear neural memory",
+        "Titans unifies adaptive gating decay from Gated DeltaNet with multi-layer test-time gradient memory and window attention.",
+    ),
+    ("arxiv:2306.13812", "arxiv:2501.00663"): (
+        "Adaptive weight decay prevents fast-weight saturation",
+        "Insights on plasticity loss directly motivate Titans' adaptive forgetting gate across multi-million-token test-time streams.",
+    ),
+    ("arxiv:2412.06464", "arxiv:2502.11089"): (
+        "Hardware-aligned native sparse exact attention vs. linear state",
+        "NSA counters linear-state recall loss via end-to-end trainable compressed, selected, and sliding-window sparse attention.",
+    ),
+    ("arxiv:2201.02177", "arxiv:2412.06769"): (
+        "Emergent internal circuits → explicit continuous latent thoughts",
+        "Building on Grokking's internal algorithmic representations, Coconut removes discrete token bottlenecks during reasoning.",
+    ),
+    ("arxiv:2412.06769", "arxiv:2502.05171"): (
+        "Finetuned latent CoT → pretrained arbitrary-step recurrent depth",
+        "Recurrent Depth brings continuous latent iteration into pretraining via input-anchored shared recurrent core blocks.",
+    ),
+    ("arxiv:2412.09871", "arxiv:2502.05171"): (
+        "Entropy-based dynamic patches × adaptive recurrent depth",
+        "BLT adapts horizontal compute via byte entropy patches while Recurrent Depth scales vertical compute per token.",
+    ),
+    ("arxiv:2203.03466", "arxiv:2409.11321"): (
+        "Spectral conditioning → rotated eigenbasis Adam",
+        "Following μP's spectral view of weight updates, SOAP runs elementwise Adam inside Shampoo's rotated eigenbasis.",
+    ),
+    ("arxiv:2203.03466", "arxiv:2502.16982"): (
+        "+ 0.2√max(A,B) shape-aware update RMS preservation",
+        "Muon applies μP-inspired RMS update matching across heterogeneous matrix shapes to transfer AdamW hyperparameters directly.",
+    ),
+    ("arxiv:2409.11321", "arxiv:2502.16982"): (
+        "Stateless 5-step Newton-Schulz replaces eigenbasis state",
+        "Muon achieves ~2x pretraining efficiency using stateless polynomial orthogonalization without storing Kronecker factors.",
+    ),
+    ("arxiv:2209.11208", "arxiv:2502.16982"): (
+        "Meta-learned non-diagonal updates → analytical orthogonal rule",
+        "Muon realizes hardware-friendly analytical matrix updates aligned with the non-diagonal behaviors sought by VeLO.",
+    ),
+    ("arxiv:1911.01547", "arxiv:2501.12948"): (
+        "Fluid skill efficiency → pure outcome-RL emergent reflection",
+        "ARC-AGI's test-time skill acquisition framing serves as the north star for verifiable-reward reasoning models.",
+    ),
+    ("arxiv:2501.12948", "arxiv:2503.14476"): (
+        "+ Clip-Higher asymmetric bounds prevent entropy collapse",
+        "DAPO diagnoses mid-training entropy collapse in GRPO and stabilizes long-CoT RL via asymmetric clipping and dynamic sampling.",
+    ),
+    ("arxiv:2301.04104", "arxiv:2402.15391"): (
+        "Action-labeled RL worlds → unlabeled video latent-action worlds",
+        "Genie extends DreamerV3's latent imagination paradigm to raw internet videos via an unsupervised latent action codebook.",
+    ),
+    ("arxiv:2301.08243", "arxiv:2402.15391"): (
+        "Abstract latent prediction informs compact world dynamics",
+        "I-JEPA's non-pixel representation prediction directly shapes modern controllable latent world models.",
+    ),
+    ("arxiv:2312.02096", "arxiv:2408.06292"): (
+        "Single heuristic evolution → end-to-end automated research loop",
+        "AI Scientist expands FunSearch from isolated function search to full hypothesis, experiment execution, and peer review.",
+    ),
+    ("arxiv:2312.02096", "arxiv:2505.22954"): (
+        "Evolving external programs → open-ended agent self-modification",
+        "Darwin Gödel Machine applies quality-diversity evolutionary archives to rewrite the coding agent's own source codebase.",
+    ),
+    ("arxiv:2408.06292", "arxiv:2505.22954"): (
+        "Generating external papers → recursively evolving the agent itself",
+        "DGM moves beyond modifying external task templates to empirically validated self-improvement of the agent architecture.",
+    ),
+}
+
+
 EXEMPLAR_DEEP_READS: dict[str, dict[str, Any]] = {
     "arxiv:2501.00663": {
         "equations": [
@@ -41,7 +162,7 @@ EXEMPLAR_DEEP_READS: dict[str, dict[str, Any]] = {
             {
                 "env": "equation",
                 "label": "eq:associative_loss",
-                "latex": r"\ell(\mathcal{M}_{t-1}; x_t) = \left\| \mathcal{M}_{t-1}(k_t) - v_t \right\|_2^2, \quad \text{where } k_t = x_t W_K,\; v_t = x_t W_V",
+                "latex": r"\ell(\mathcal{M}_{t-1}; x_t) = \left\| \mathcal{M}_{t-1}(k_t) - v_t \right\|_2^2, \quad k_t = x_t W_K,\; v_t = x_t W_V",
             },
             {
                 "env": "equation",
@@ -57,13 +178,11 @@ EXEMPLAR_DEEP_READS: dict[str, dict[str, Any]] = {
                 "language": "python",
                 "code": (
                     "def update_neural_memory(memory_mlp, x_chunk, prev_surprise, alpha_gate, eta_gate, theta_lr):\n"
-                    "    # Project keys & values for associative test-time objective\n"
                     "    keys, values = proj_k(x_chunk), proj_v(x_chunk)\n"
                     "    def assoc_loss(params):\n"
                     "        pred_v = functional_call(memory_mlp, params, (keys,))\n"
                     "        return F.mse_loss(pred_v, values)\n\n"
                     "    grads = grad(assoc_loss)(memory_mlp.parameters_dict())\n"
-                    "    # Surprise momentum S_t with input-dependent decay (1 - alpha_t)\n"
                     "    surprise = {k: eta_gate * prev_surprise[k] - theta_lr * g for k, g in grads.items()}\n"
                     "    next_params = {k: (1.0 - alpha_gate) * p + surprise[k] for k, p in memory_mlp.parameters_dict().items()}\n"
                     "    return next_params, surprise"
@@ -72,42 +191,71 @@ EXEMPLAR_DEEP_READS: dict[str, dict[str, Any]] = {
         ],
         "deconstruction_md": (
             "## 问题本质：为什么注意力与线性状态空间各自只拼对了一半？\n\n"
-            "人类认知系统从未试图用单一存储介质处理所有时间尺度的信息：短期工作记忆依赖高分辨率但容量有限的瞬时聚焦，而长期情景记忆则通过突触可塑性将高频或反常事件压缩进神经网络权重本身。"
-            "反观现有序列模型，标准自注意力相当于**无限膨胀的工作记忆**（精确却受制于 $O(T^2)$ 计算与线性显存墙），而 Mamba2 / Gated DeltaNet 等线性循环模型则将全部历史强行压入固定维度的线性矩阵状态，一旦序列跨越百万词元便不可避免发生状态过载。\n\n"
-            "Titans 的第一性原理切入点在于：**将长期记忆显式建模为一个在测试期通过梯度下降持续改写权重的深层多层感知机 $\\mathcal{M}_t$**，并为其补齐纯 TTT 所缺失的两项心理学动力学机制——**惊奇度持续动量（Past Surprise）**与**自适应主动遗忘（Adaptive Forgetting）**。\n\n"
+            "生物认知从不用单一存储介质处理全部时间尺度：短期工作记忆依赖高分辨率但容量有限的瞬时聚焦，而长期情景记忆则通过突触可塑性将反常或重要事件压缩进神经网络权重。"
+            "标准自注意力相当于无限膨胀的工作记忆（受限于二次方计算与键值缓存墙），而线性状态空间模型将全部历史压入固定维度的线性矩阵，跨越百万词元时不可避免发生容量饱和。\n\n"
+            "Titans 将长期记忆显式建模为**测试期通过在线梯度下降持续更新权重的深层多层感知机 $\\mathcal{M}_t$**，并补齐纯测试期训练所缺失的两项关键动力学：**惊奇度持续动量**与**自适应主动遗忘**。\n\n"
             "## 核心数学机制推导\n\n"
-            "给定当前输入 $x_t$，长期记忆模块希望在权重空间记住键值联想映射 $k_t \\mapsto v_t$。若某处输入与当前记忆预测高度一致，梯度 $\\nabla \\ell(\\mathcal{M}_{t-1}; x_t) \\approx 0$，无需浪费记忆容量；反之，剧烈的预测误差代表「高惊奇事件」，触发显著的参数写入：\n\n"
+            "给定输入 $x_t$，记忆模块以键值联想误差范数作为测试期自监督损失。剧烈的预测误差代表高惊奇事件，触发显著的快权重写入：\n\n"
             "$$\n"
             "S_t = \\eta_t S_{t-1} - \\theta_t \\nabla_{\\mathcal{M}_{t-1}} \\left\\| \\mathcal{M}_{t-1}(k_t) - v_t \\right\\|_2^2, \\qquad \\mathcal{M}_t = (1 - \\alpha_t)\\mathcal{M}_{t-1} + S_t\n"
             "$$\n\n"
-            "- **瞬时惊奇 vs. 持续惊奇动量**：门控系数 $\\eta_t \\in [0,1]$ 控制重大上下文转折在随后若干词元内的持续写入惯性，避免单步梯度噪声湮灭关键叙事线索。\n"
-            "- **容量管理与权重衰减门**：当主题完全切换时，$\\alpha_t \\to 1$ 可平滑清空旧快权重，等效于线性注意力中门控衰减在非线性深层参数空间的高阶推广。\n"
-            "- **分块张量化并行（Chunkwise Parallelization）**：通过将序列切分为大小 $b$ 的块，块内关于块首快照权重的梯度可合并为标准矩阵乘（MatMul），使深层 MLP 快权重训练依然跑满现代 GPU Tensor Cores。"
+            "- **瞬时惊奇与持续惊奇动量**：门控系数 $\\eta_t$ 控制重大语义转折在后续词元内的持续写入惯性，避免单步梯度噪声淹没关键线索。\n"
+            "- **自适应遗忘门**：当话题切换时，$\\alpha_t \\to 1$ 平滑擦除陈旧快权重，避免长期在线写入导致参数饱和。\n"
+            "- **分块张量化并行**：将长序列切分为块，块内梯度合并为稠密矩阵乘，兼顾非线性深层记忆表达力与硬件张量核吞吐。"
+        ),
+        "deconstruction_en_md": (
+            "## First Principles: Why Attention and Linear RNNs Each Solve Half the Memory Problem\n\n"
+            "Biological cognition separates high-resolution, bounded-capacity working memory from synaptic long-term memory consolidated via surprise. "
+            "Full self-attention acts like unbounded working memory with quadratic cost, whereas linear state-space models compress arbitrary histories into fixed-size linear matrices that saturate over million-token horizons.\n\n"
+            "Titans models long-term memory explicitly as a **deep multilayer perceptron $\\mathcal{M}_t$ updated online during inference via gradient descent**, adding two essential dynamics missing in vanilla TTT: **surprise momentum** and **adaptive weight-decay forgetting**.\n\n"
+            "## Mathematical Formulation\n\n"
+            "Given token $x_t$, the memory minimizes associative key-value prediction error at test time:\n\n"
+            "$$\n"
+            "S_t = \\eta_t S_{t-1} - \\theta_t \\nabla_{\\mathcal{M}_{t-1}} \\left\\| \\mathcal{M}_{t-1}(k_t) - v_t \\right\\|_2^2, \\qquad \\mathcal{M}_t = (1 - \\alpha_t)\\mathcal{M}_{t-1} + S_t\n"
+            "$$\n\n"
+            "- **Momentary vs. Past Surprise**: Gate $\\eta_t \\in [0,1]$ sustains gradient momentum across narrative shifts.\n"
+            "- **Adaptive Weight Decay**: Gate $\\alpha_t$ clears stale fast weights on context boundaries, preventing parameter saturation.\n"
+            "- **Chunkwise Tensor Parallelism**: Computing intra-chunk gradients with respect to chunk-start weights converts online MLP updates into high-arithmetic-intensity MatMuls."
         ),
         "critique_md": (
-            "## 关键消融证据与架构对比\n\n"
-            "论文围绕「深层长期记忆如何与短期精确注意力耦合」严格对照了三种拓扑变体：\n\n"
-            "| 耦合变体 | 结构组织方式 | 长程推理表现 | 工程代价与短板 |\n"
+            "## 关键消融对比与工程边界批判\n\n"
+            "| 耦合架构 | 记忆与注意力协作方式 | 超长推理表现 | 工程权衡 |\n"
             "| :--- | :--- | :--- | :--- |\n"
-            "| **MAC（Memory as Context）** | 先用当前查询从历史 $\\mathcal{M}_{t-1}$ 检索记忆向量，拼入局部滑窗注意力上下文 | 2M 超长检索与多跳推理最优 | 序列分块串行依赖稍强 |\n"
-            "| **MAG（Memory as Gate）** | 滑动窗口注意力分支与神经长期记忆分支并行运行，输出端经非线性门控融合 | 语言建模与常识基准均衡 | 双路并行简洁，但超长跨块精确指代略逊于 MAC |\n"
-            "| **MAL（Memory as Layer）** | 如传统混合架构般将神经记忆层与注意力层交替堆叠 | 吞吐最高，但表达上限受限 | 深层堆叠时早期记忆层信息易被瓶颈层冲刷 |\n\n"
-            "## 审稿级边界审视与潜在盲区\n\n"
-            "1. **深层记忆层数 $L_M$ 的吞吐拐点**：实验证实 $L_M=2 \\sim 4$ 层 MLP 记忆在困惑度上一致优于线性矩阵记忆（$L_M=1$），但每增加一层记忆网络，测试期每词元在线反向传播的状态显存与寄存器压力成倍上升，在并发多用户批处理推理下每个会话需独立维护一份快权重状态副本。\n"
-            "2. **块大小 $b$ 的陈旧梯度近似偏差**：为换取矩阵乘并行，块内词元共享块起点权重计算梯度，若单块跨度过大，块末词元将错失对块首新引入实体定义的即时链式引用能力。"
+            "| **上下文记忆型 (MAC)** | 从历史 $\\mathcal{M}_{t-1}$ 检索向量拼入局部滑窗注意力 | 2M 大海捞针与多跳推理最优 | 分块间存在串行状态依赖 |\n"
+            "| **门控融合型 (MAG)** | 滑窗注意力分支与深层神经记忆分支并行门控融合 | 通用语言建模与长程检索均衡 | 结构对称简洁 |\n"
+            "| **层间堆叠型 (MAL)** | 将神经记忆层与注意力层顺序交替堆叠 | 训练吞吐最高 | 深层传播时早期精确细节易损耗 |\n\n"
+            "1. **深层快权重的多并发状态显存压力**：虽然 $2\\sim 4$ 层记忆网络一致优于线性记忆，但高并发服务场景下每个用户长会话均需驻留一份独立快权重参数与动量张量。\n"
+            "2. **分块陈旧梯度偏差**：块跨度过大时，块末词元无法即时读取块首刚刚写入的新实体绑定关系。"
+        ),
+        "critique_en_md": (
+            "## Ablation Evidence & Scaling Boundaries\n\n"
+            "| Variant | Coupling Topology | Long-Horizon Recall | Systems Trade-off |\n"
+            "| :--- | :--- | :--- | :--- |\n"
+            "| **MAC (Memory as Context)** | Queries $\\mathcal{M}_{t-1}$ and prepends retrieved tokens to local attention | Strongest at 2M+ needle & multi-hop | Sequential inter-chunk state dependency |\n"
+            "| **MAG (Memory as Gate)** | Parallel sliding-window attention and neural memory fused via gating | Balanced language modeling & recall | Clean dual-branch parallelism |\n"
+            "| **MAL (Memory as Layer)** | Interleaves memory and attention layers sequentially | Highest raw throughput | Bottlenecks fine-grained recall in deep stacks |\n\n"
+            "1. **Per-Session Fast-Weight Memory Footprint**: Multi-layer memory ($L_M \\ge 2$) beats linear memory consistently, but concurrent multi-tenant serving must store per-request fast-weight tensors.\n"
+            "2. **Intra-Chunk Gradient Staleness**: Large chunk sizes trade immediate within-chunk entity binding for higher MatMul throughput."
         ),
         "synthesis_md": (
-            "## 跨脉络融合视野\n\n"
-            "Titans 实际上架起了 **架构演进（P1）** 与 **持续学习神经可塑性（P4）** 之间的直接桥梁：单条长达两百万词元的推理序列本质上就是一个非平稳的在线持续学习流。"
-            "当快权重 $\\mathcal{M}_t$ 经历成千上万次动量梯度步后，若仅靠全局标量权重衰减 $(1-\\alpha_t)$，仍可能出现部分隐藏神经元饱和失活或有效秩退化。将其与神经元级选择性再生或谱正交更新耦合，是极具潜力的下一代演进方向。"
+            "## 跨研究脉络合流推演\n\n"
+            "Titans 将 **序列架构（架构与记忆脉络）** 与 **持续学习可塑性（持续可塑性脉络）** 直接合二为一：两百万词元的单次推理即是一场持续非平稳在线学习。将快权重动量与谱正交归一化或休眠单元再生结合，有望彻底消除超长序列后段的记忆秩退化。"
+        ),
+        "synthesis_en_md": (
+            "## Cross-Stream Synthesis\n\n"
+            "Titans bridges **Sequence Architecture** and **Continual Plasticity**: a two-million-token inference pass is literally a non-stationary continual learning stream. Coupling fast-weight momentum with spectral orthogonalization or selective neuron regeneration could prevent late-horizon rank collapse."
         ),
         "hypotheses": [
             {
-                "title": "对 Titans 快权重动量施加单步 Newton-Schulz 正交化以抑制长程记忆秩坍缩",
+                "title": "对 Titans 惊奇度动量施加三步多项式正交化以延缓长程快权重秩坍缩",
+                "title_en": "Orthogonalizing Titans Surprise Momentum via 3-Step Newton-Schulz to Prevent Long-Horizon Fast-Weight Rank Collapse",
                 "bridged_pillars": ["P1_architecture_extensions", "P2_training_dynamics_and_rl"],
-                "core_claim": "在超过 512K 词元的测试期连续写入中，惊奇度动量矩阵 S_t 容易由少数高频方向主导；对其施加轻量 3 步 Newton-Schulz 正交归一化可提升低频稀有键值的晚期召回率。",
-                "toy_experiment_design": "在单张 24GB GPU 上训练 120M 参数 Titans-MAG 模型，在包含 200 组合成稀有键值对覆写的 128K 流式检索任务上对比原始欧氏动量与正交化动量（耗时约 5 小时）。",
-                "falsification_criterion": "若在序列前 10% 写入但从未重复出现的长尾键值对召回准确率提升不足 2%，或块并行延迟增加超过 25%，则证伪该方案实用性。",
+                "core_claim": "在超过 512K 词元的连续写入中，惊奇度动量易被高频模式主导；对其施加轻量正交归一化可显著提升早期长尾稀有键值的晚期召回率。",
+                "core_claim_en": "Over 512K+ token test-time streams, surprise momentum becomes dominated by top singular directions; applying 3-step Newton-Schulz orthogonalization preserves rare key-value recall.",
+                "toy_experiment_design": "在单张 24GB GPU 上训练 120M 参数模型，在含 200 组稀有键值覆写的 128K 流式检索任务上对比欧氏动量与正交化动量（约 5 小时）。",
+                "toy_experiment_design_en": "Train a 120M Titans-MAG model on a single 24GB GPU and evaluate recall of 200 rare key-value pairs planted in the first 10% of a 128K stream (~5 hours).",
+                "falsification_criterion": "若长尾键值晚期召回率提升不足 2%，或分块并行延迟增加超过 25%，则证伪其实用价值。",
+                "falsification_criterion_en": "Falsified if tail key-value recall improves by < 2% or chunkwise latency overhead exceeds 25%.",
             }
         ],
     },
@@ -146,35 +294,54 @@ EXEMPLAR_DEEP_READS: dict[str, dict[str, Any]] = {
             }
         ],
         "deconstruction_md": (
-            "## 问题本质：为什么逐元素自适应优化器掩盖了矩阵层面的低秩失衡？\n\n"
-            "深度神经网络中间线性层的梯度矩阵 $G_t \\in \\mathbb{R}^{A \\times B}$ 在真实训练中高度低秩——少数几个主导奇异向量承载了绝大部分梯度能量，而与稀有推理特征对应的尾部奇异方向梯度极微弱。"
-            "AdamW 仅在逐坐标对角线上做方差归一化，无法解耦行列通道间的强相关性；而理想矩阵正交更新 $U V^\\top$（其中 $M_t = U \\Sigma V^\\top$）将所有非零奇异值统一映射为 $1$，使模型在全部正交特征子空间以均衡步幅推进。\n\n"
-            "## 从小规模实验走向百亿预训练的两道关键修正\n\n"
-            "原始 Muon 在十亿以下短跑基准表现惊艳，但直接放大至百亿参数长周期预训练时会出现后期梯度与注意力 Logits 失控。本文从更新动力学推导出两项决定性修正：\n\n"
+            "## 问题本质：逐元素对角优化器为何低估了稀有奇异方向？\n\n"
+            "神经网络中间层梯度矩阵往往高度低秩——少数主导奇异方向占据绝大部分能量，而承载细粒度知识的尾部奇异方向信号微弱。"
+            "理想正交更新 $U V^\\top$ 将所有非零奇异值拉平至同一量级。本文解决了 Muon 从小规模试验走向百亿参数长周期预训练的两大稳定性障碍：\n\n"
             "$$\n"
             "W_t = (1 - \\eta \\lambda) W_{t-1} - \\eta \\cdot 0.2\\sqrt{\\max(A, B)}\\, \\mathrm{NewtonSchulz}_5(M_t)\n"
             "$$\n\n"
-            "1. **解耦权重衰减不可或缺**：正交矩阵每步注入恒定谱范数增量，若缺乏显式 $(1 - \\eta \\lambda)$ 收缩项，权重谱范数将随步数单调上漂，最终令 QK 内积冲入 Softmax 饱和死区。\n"
-            "2. **跨形状矩阵的元素级 RMS 对齐**：满秩正交矩阵 $O_t \\in \\mathbb{R}^{A \\times B}$ 的理论元素均方根为 $1/\\sqrt{\\max(A,B)}$。乘上 $\\sqrt{\\max(A,B)}$ 并对齐经验常数 $0.2$ 后，注意力投影、FFN 升维与 MoE 路由专家等任意长宽比矩阵均可直接复用同一套成熟 AdamW 学习率与权重衰减超参。"
+            "1. **显式解耦权重衰减**：抑制恒定谱范数步长引发的后期权重无界增长与注意力饱和。\n"
+            "2. **跨形状元素均方根对齐**：乘以 $0.2\\sqrt{\\max(A,B)}$ 使任意形状矩阵更新幅度与成熟 AdamW 超参严格对齐。"
+        ),
+        "deconstruction_en_md": (
+            "## First Principles: Why Elementwise Diagonal Optimizers Starve Tail Singular Directions\n\n"
+            "Hidden-layer gradient matrices in LLMs are heavily low-rank: a few dominant singular vectors carry most of the energy while rare reasoning directions receive tiny updates. "
+            "Orthogonalizing momentum ($U V^\\top$) equalizes step sizes across all active singular directions. Scaling Muon to multi-billion-token LLM pretraining required two critical fixes:\n\n"
+            "$$\n"
+            "W_t = (1 - \\eta \\lambda) W_{t-1} - \\eta \\cdot 0.2\\sqrt{\\max(A, B)}\\, \\mathrm{NewtonSchulz}_5(M_t)\n"
+            "$$\n\n"
+            "1. **Decoupled Weight Decay**: Prevents unbounded spectral norm growth and late-training attention logit explosion.\n"
+            "2. **Shape-Aware RMS Matching**: Scaling by $0.2\\sqrt{\\max(A,B)}$ aligns elementwise update RMS across attention, FFN, and MoE projections."
         ),
         "critique_md": (
-            "## 实验证据审计与工程边界\n\n"
-            "- **Scaling 曲线平行前移**：在稠密语言模型与 16B/2.4B 激活参数的 Moonlight MoE 上，Muon 在高达 5.7T 词元长周期训练中保持了约 **1.8×–2.0× 的样本/算力效率优势**，且未观察到后期收敛天花板提前闭合。\n"
-            "- **输入嵌入与输出词表头的例外边界**：词嵌入层与 LM Head 本质上是高稀疏查表操作而非稠密线性变换，对其强行做矩阵正交化会严重放大冷门生僻词噪声——因此嵌入与一维归一化参数仍须交由 AdamW 处理。\n"
-            "- **分布式张量并行（TP）通信审视**：五步 `bf16` Newton-Schulz 本身计算量不足总 FLOPs 的 1%，但在极大规模跨节点张量切分下，正交化前需还原完整二维分片矩阵；论文提出的分布式 Muon 将通信压缩至微小的梯度聚合开销，但在超窄微批次（Micro-batch）流水线下仍需留意同步气泡。"
+            "## 实验证据与边界条件审视\n\n"
+            "- **算力曲线平移**：在 16B 混合专家模型高达 5.7T 词元训练上稳定实现约 **2 倍样本效率提升**。\n"
+            "- **适用边界**：词嵌入层与输出词表头属于稀疏查表结构，仍须保留一阶自适应优化器处理，不可强套矩阵正交化。"
+        ),
+        "critique_en_md": (
+            "## Empirical Audit & Operational Boundaries\n\n"
+            "- **Compute Pareto Shift**: Achieves ~2x compute efficiency over tuned AdamW up to a 16B MoE trained on 5.7T tokens.\n"
+            "- **Embedding Boundary**: Token embeddings and output heads perform sparse row lookups rather than dense linear maps and must remain on AdamW."
         ),
         "synthesis_md": (
-            "## 延伸思考：矩阵几何约束与其他研究脉络的交汇\n\n"
-            "Muon 证明了在权重更新增量上直接施加谱范数均衡约束，比维护高昂的二阶 Kronecker 状态（Shampoo/SOAP）更契合现代加速器算力充沛而显存带宽受限的物理现实。"
-            "这一「无状态五次多项式正交化算子」同样可以迁移至持续学习中的特征去相关、以及测试期快权重记忆更新中。"
+            "## 跨领域迁移潜力\n\n"
+            "无状态五步多项式正交算子比维护二阶预条件矩阵更契合现代加速器显存带宽约束，可直接迁移用于抑制持续学习中的特征秩退化。"
+        ),
+        "synthesis_en_md": (
+            "## Cross-Stream Synthesis\n\n"
+            "Stateless quintic polynomial orthogonalization aligns with high-FLOP/byte accelerators far better than Kronecker preconditioners and transfers naturally to continual plasticity maintenance."
         ),
         "hypotheses": [
             {
-                "title": "在非平稳持续微调流中以 Muon 正交更新延缓中间层有效特征秩坍缩",
+                "title": "利用 Muon 满谱正交更新延缓非平稳持续微调中的有效特征秩坍缩",
+                "title_en": "Mitigating Effective Rank Collapse in Continual Finetuning via Muon Spectral Updates",
                 "bridged_pillars": ["P2_training_dynamics_and_rl", "P4_continual_and_meta_learning"],
-                "core_claim": "Continual Backprop 指出持续学习退化源于有效特征秩坍缩；Muon 每步强制注入满谱更新天然对抗权重奇异值向一维坍缩，可在不重初始化神经元的情况下维持高可塑性。",
-                "toy_experiment_design": "在 20 阶段顺序置换视觉/算法任务流上对比 AdamW、AdamW+Continual Backprop 与 Muon+WeightDecay 的每阶段稳定秩（Stable Rank）及新任务适应速度。",
-                "falsification_criterion": "若第 20 阶段 Muon 组的激活稳定秩与新任务收敛损失未显著优于标准 AdamW+WeightDecay（差异 < 3%），则证伪该假说。",
+                "core_claim": "每步强制注入满谱正交增量天然抑制权重奇异值向低维坍缩，可在无需重初始化神经元的前提下保持长期多阶段任务可塑性。",
+                "core_claim_en": "Full-spectrum orthogonal updates counteract singular-value collapse across sequential distribution shifts without random neuron resets.",
+                "toy_experiment_design": "在 20 阶段顺序分布漂移基准上对比对角自适应优化器与矩阵正交更新的稳定秩演化曲线。",
+                "toy_experiment_design_en": "Compare activation stable rank and new-task convergence across 20 sequential distribution shifts under AdamW vs. Muon.",
+                "falsification_criterion": "若第 20 阶段稳定秩与收敛速度较基线提升不足 3%，则证伪该假说。",
+                "falsification_criterion_en": "Falsified if stage-20 stable rank and adaptation loss improve by < 3% over tuned AdamW + weight decay.",
             }
         ],
     },
@@ -199,7 +366,6 @@ EXEMPLAR_DEEP_READS: dict[str, dict[str, Any]] = {
                 "language": "python",
                 "code": (
                     "def compute_grpo_outcome_advantage(token_level_rewards: torch.Tensor, group_ids: torch.Tensor):\n"
-                    "    # Sum verifiable outcome + format rewards per sampled trajectory\n"
                     "    scores = token_level_rewards.sum(dim=-1)\n"
                     "    advantages = torch.zeros_like(scores)\n"
                     "    for gid in torch.unique(group_ids):\n"
@@ -211,35 +377,52 @@ EXEMPLAR_DEEP_READS: dict[str, dict[str, Any]] = {
             }
         ],
         "deconstruction_md": (
-            "## 问题本质：推理能力究竟需要被「教会」，还是被「激励」出来？\n\n"
-            "在 DeepSeek-R1-Zero 之前，主流观点认为基座模型必须先经过海量人类编写或大模型合成的步骤级监督微调（SFT），再辅以步步打分的过程奖励模型（PRM）或蒙特卡洛树搜索（MCTS）才能习得深度推理。"
-            "然而步骤级监督不仅定义了能力天花板，更把人类的思维定势强加给了高维模型。R1-Zero 做了一次极简主义实验：**完全跳过监督微调，直接对预训练基座施加纯结果可验证强化学习**。\n\n"
-            "## 组内相对策略优化（GRPO）与自发涌现动力学\n\n"
-            "针对每个数学或代码问题 $q$，从旧策略采样一组 $G$ 条完整轨迹 $\\{o_1, \\dots, o_G\\}$，用确定性编译器或规则判题器给出客观二值奖励 $r_i$，直接用组内标准化分数替代传统 PPO 中与策略同体量的价值网络（Critic）：\n\n"
+            "## 问题本质：复杂推理应当被手把手模仿，还是由客观结果奖励自主涌现？\n\n"
+            "跳过人工监督微调与脆弱的过程奖励模型，直接对基座模型施加规则可验证结果奖励，利用组内相对优势替代价值评判网络：\n\n"
             "$$\n"
             "A_i = \\frac{r_i - \\mathrm{mean}(\\{r_1, \\dots, r_G\\})}{\\mathrm{std}(\\{r_1, \\dots, r_G\\}) + \\delta}\n"
             "$$\n\n"
-            "随着强化学习步数推进，平均响应长度呈自然线性增长——这并非源于任何显式的长度奖励，而是模型在优化结果正确率的压力下自发发现了「遇到可疑中间结果时停下验算、推翻重来（Aha Moment）」具有更高的组内相对优势。"
+            "在单纯优化最终正确率的压力下，模型自发延长思考步数并涌现停顿验算与自我纠错行为。"
+        ),
+        "deconstruction_en_md": (
+            "## First Principles: Incentivizing Reasoning Without Step-Level Human Supervision\n\n"
+            "Skipping supervised CoT warm-up and brittle neural process reward models, DeepSeek-R1-Zero applies rule-verifiable outcome rewards directly to the base model via Group Relative Policy Optimization:\n\n"
+            "$$\n"
+            "A_i = \\frac{r_i - \\mathrm{mean}(\\{r_1, \\dots, r_G\\})}{\\mathrm{std}(\\{r_1, \\dots, r_G\\}) + \\delta}\n"
+            "$$\n\n"
+            "Driven solely by outcome accuracy, response length scales organically as self-verification and backtracking emerge."
         ),
         "critique_md": (
-            "## 关键负向实验结论与真实边界挑刺\n\n"
-            "本报告最宝贵的部分之一是坦诚记录了多条行不通的主流设想：\n\n"
-            "1. **为什么过程奖励模型（PRM）与 MCTS 未能跑通大规模通用推理？** 在细粒度自然语言推理步上，很难界定清晰的中间状态价值边界；一旦扩大强化学习规模，策略极易找到欺骗神经过程打分器的对抗模式（Reward Hacking），而在线重训 PRM 会陷入灾难性的训练不稳定循环。\n"
-            "2. **纯 RL 对小参数基座的残酷分化**：在 32B 等中小型基座上从零跑纯 RL，远不如从超大模型 RL 涌现轨迹中直接蒸馏（SFT Distillation）——说明小模型受限于测试期搜索宽度与先验容量，难以在有限采样预算内独立跨越长链探索鸿沟。\n"
-            "3. **后期熵坍缩与长度偏置隐患**：原版样本级平均损失加上组内标准差归一化，隐含对短错误样本惩罚更重、对冗长啰嗦链条容忍度偏高的偏差（这也是后续 DAPO 等工作重点修复的动力学缺陷）。"
+            "## 负向实验结论与边界批判\n\n"
+            "- **神经过程奖励模型易被钻空子**：大规模强化学习会迅速利用神经打分器的漏洞导致奖励黑客崩溃。\n"
+            "- **小参数基座的探索瓶颈**：中小型模型直接跑纯强化学习远不如从大模型涌现轨迹蒸馏高效。\n"
+            "- **对称裁剪引发的后期熵坍缩**：标准上界裁剪压制了低概率探索词元的抬升空间。"
+        ),
+        "critique_en_md": (
+            "## Negative Results & Scaling Caveats\n\n"
+            "- **Neural PRM Reward Hacking**: Learned step-level reward models succumb to exploitation under large-scale RL.\n"
+            "- **Small-Model Exploration Gap**: Distilling emergent long-CoT traces into smaller dense models outperforms running pure RL on small bases from scratch.\n"
+            "- **Entropy Collapse Risk**: Symmetric PPO clipping suppresses low-probability exploratory tokens over long runs."
         ),
         "synthesis_md": (
-            "## 范式外推：可验证环境闭环作为突破人类数据墙的通用引擎\n\n"
-            "只要某个领域具备**低成本、不可欺骗的客观验证器**（形式化定理证明器 Lean4、代码单元测试沙盒、物理/电路仿真器），可验证强化学习就能脱离人类演示语料实现自主攀升。"
-            "下一步的核心挑战在于：如何将这套机制推广至验证信号延迟极长（数百步交互）或仅有模糊偏序信号的开放科学探索问题。"
+            "## 范式延伸\n\n"
+            "任何具备低成本确定性验证器的领域（形式化数学证明、代码执行沙盒、电路仿真）均可复刻这一脱离人类标注语料的自我提升飞轮。"
+        ),
+        "synthesis_en_md": (
+            "## Paradigm Synthesis\n\n"
+            "Any domain equipped with fast deterministic verifiers—formal theorem proving, executable code sandboxes, physical simulation—can sustain autonomous post-training scaling beyond human demonstrations."
         ),
         "hypotheses": [
             {
-                "title": "结合隐空间循环深度（Recurrent Depth）与 GRPO 实现无词元膨胀的潜空间强化学习",
+                "title": "结合循环深度潜推理与组内相对策略优化压缩显式思维链长度",
+                "title_en": "Coupling Recurrent-Depth Latent Loops with GRPO to Compress Explicit CoT Token Overhead",
                 "bridged_pillars": ["P2_training_dynamics_and_rl", "P1_architecture_extensions"],
-                "core_claim": "将可验证奖励策略梯度同时作用于显式输出词元与共享循环块的自适应停止门控上，可在减少 50% 显式思维链词元长度的同时保持同等数学推理准确率。",
-                "toy_experiment_design": "基于小型循环深度预训练检查点，在 GSM8K 与 MATH-500 子集上引入潜循环步数门控策略梯度与稀疏思考成本正则。",
-                "falsification_criterion": "若在相同总推理 FLOPs 预算下，潜空间循环+简短显式验证混合策略的准确率低于纯显式词元 GRPO 基线超过 2%，则证伪该假设。",
+                "core_claim": "将结果奖励同时回传至自适应潜循环步数门控，可在缩短一半显式输出词元的同时维持同等数学推理通过率。",
+                "core_claim_en": "Reinforcing adaptive recurrent-depth halting gates alongside token generation can halve explicit CoT token length at iso-accuracy.",
+                "toy_experiment_design": "在数学推理基准上对比纯词元展开与潜循环块混合展开的同算力准确率曲线。",
+                "toy_experiment_design_en": "Compare iso-FLOP accuracy on GSM8K/MATH-500 between token-only GRPO and hybrid latent-loop GRPO.",
+                "falsification_criterion": "若同算力下混合策略准确率落后纯显式词元基线超过 2%，则证伪该假设。",
+                "falsification_criterion_en": "Falsified if iso-FLOP accuracy trails token-only GRPO by > 2%.",
             }
         ],
     },
@@ -247,7 +430,7 @@ EXEMPLAR_DEEP_READS: dict[str, dict[str, Any]] = {
 
 
 def seed_lineage_data(session: Session, seed_path: Path | None = None) -> tuple[int, int]:
-    """Idempotently load foundational & frontier papers, structured Highlights, lineage edges, briefings & exemplar deep reads."""
+    """Idempotently load seed papers, sanitize bilingual fields across entire DB, link edges, and seed briefings."""
     target = seed_path or (settings.config_dir / "seed_lineage.yaml")
     with target.open("r", encoding="utf-8") as fh:
         payload = yaml.safe_load(fh)
@@ -267,13 +450,18 @@ def seed_lineage_data(session: Session, seed_path: Path | None = None) -> tuple[
             item["title"], item.get("summary_text", ""), item["primary_pillar"], item.get("subtopic", "")
         )
         role = item.get("lineage_role", "foundational")
-        highlights = item.get("highlights") or build_default_highlights(
+        title_zh = item.get("title_zh") or SEED_TITLE_ZH.get(key, "")
+
+        tldr_zh, tldr_en, bi_highlights = build_bilingual_highlights(
             title=item["title"],
             summary_text=item.get("summary_text", ""),
             tldr_zh=item.get("tldr_zh", ""),
+            tldr_en=item.get("summary_text", ""),
             primary_pillar=item["primary_pillar"],
             shackles=item.get("shackles", []),
             github_repo=item.get("github_repo") or None,
+            explicit_zh=item.get("highlights"),
+            explicit_en=item.get("highlights_en"),
         )
 
         if existing is None:
@@ -290,6 +478,7 @@ def seed_lineage_data(session: Session, seed_path: Path | None = None) -> tuple[
                 canonical_key=key,
                 artifact_type="paper",
                 title=item["title"],
+                title_zh=title_zh,
                 short_moniker=moniker,
                 authors=item.get("authors", ""),
                 primary_url=item["primary_url"],
@@ -308,8 +497,9 @@ def seed_lineage_data(session: Session, seed_path: Path | None = None) -> tuple[
                 tier="seed",
                 is_filtered_out=False,
                 summary_text=item.get("summary_text", ""),
-                tldr_zh=item.get("tldr_zh", ""),
-                highlights_json=json.dumps(highlights, ensure_ascii=False),
+                tldr_zh=tldr_zh,
+                tldr_en=tldr_en,
+                highlights_json=json.dumps(bi_highlights, ensure_ascii=False),
                 en_mentions_json=json.dumps(en_mentions, ensure_ascii=False),
                 zh_mentions_json=json.dumps([], ensure_ascii=False),
                 published_at=pub_dt,
@@ -318,18 +508,19 @@ def seed_lineage_data(session: Session, seed_path: Path | None = None) -> tuple[
             created_artifacts += 1
         else:
             existing.is_seed_lineage = True
+            existing.title_zh = title_zh or existing.title_zh
             existing.short_moniker = moniker
             existing.subtopic = subtopic
             existing.lineage_role = role
             if pub_dt and existing.published_at is None:
                 existing.published_at = pub_dt
-            if item.get("tldr_zh"):
-                existing.tldr_zh = item["tldr_zh"]
-            existing.highlights_json = json.dumps(highlights, ensure_ascii=False)
+            existing.tldr_zh = tldr_zh
+            existing.tldr_en = tldr_en
+            existing.highlights_json = json.dumps(bi_highlights, ensure_ascii=False)
 
     session.flush()
 
-    # Clean up legacy inverted temporal edge from v2 if present
+    # Remove obsolete v2 reverse-time edges if present
     session.execute(
         delete(LineageEdge).where(
             LineageEdge.from_key == "arxiv:2407.04620",
@@ -345,11 +536,20 @@ def seed_lineage_data(session: Session, seed_path: Path | None = None) -> tuple[
 
     created_edges = 0
     for edge in payload.get("edges", []):
-        short_delta = shorten_delta_label(
+        pair = (edge["from_key"], edge["to_key"])
+        en_short_map, en_full_map = EDGE_EN_TRANSLATIONS.get(pair, ("", ""))
+        short_zh = shorten_delta_label(
             edge.get("delta_summary", ""),
             edge["relation_type"],
             edge.get("mechanism_delta_short", ""),
         )
+        short_en = shorten_delta_label_en(
+            edge.get("delta_summary_en", en_full_map),
+            edge["relation_type"],
+            edge.get("mechanism_delta_short_en", en_short_map),
+        )
+        full_en = edge.get("delta_summary_en") or en_full_map or short_en
+
         exists = session.scalar(
             select(LineageEdge).where(
                 LineageEdge.from_key == edge["from_key"],
@@ -363,48 +563,52 @@ def seed_lineage_data(session: Session, seed_path: Path | None = None) -> tuple[
                     from_key=edge["from_key"],
                     to_key=edge["to_key"],
                     relation_type=edge["relation_type"],
-                    mechanism_delta_short=short_delta,
+                    mechanism_delta_short=short_zh,
+                    mechanism_delta_short_en=short_en,
                     delta_summary=edge.get("delta_summary", ""),
+                    delta_summary_en=full_en,
                 )
             )
             created_edges += 1
         else:
-            exists.mechanism_delta_short = short_delta
+            exists.mechanism_delta_short = short_zh
+            exists.mechanism_delta_short_en = short_en
             if edge.get("delta_summary"):
                 exists.delta_summary = edge["delta_summary"]
+            exists.delta_summary_en = full_en
 
     session.flush()
 
-    # Backfill inferred dates, monikers, subtopics & structured highlights for any non-seed papers in DB
+    # Sanitize & backfill ALL papers in DB (cleaning any mixed-language radar entries in existing DBs!)
     all_papers = session.scalars(select(TechArtifact)).all()
     for p in all_papers:
         if p.published_at is None and p.arxiv_id:
             p.published_at = infer_published_at(p.arxiv_id)
         if not p.short_moniker:
             p.short_moniker = infer_moniker(p.title)
-        if not p.subtopic:
-            p.subtopic = infer_subtopic(p.title, p.summary_text, p.primary_pillar)
-        if not p.highlights_json or p.highlights_json == "{}":
-            shackles = json.loads(p.shackles_json or "[]")
-            p.highlights_json = json.dumps(
-                build_default_highlights(
-                    title=p.title,
-                    summary_text=p.summary_text,
-                    tldr_zh=p.tldr_zh,
-                    primary_pillar=p.primary_pillar,
-                    shackles=shackles,
-                    github_repo=p.github_repo,
-                ),
-                ensure_ascii=False,
-            )
+        p.subtopic = infer_subtopic(p.title, p.summary_text, p.primary_pillar, p.subtopic)
+        shackles = json.loads(p.shackles_json or "[]")
+        clean_zh, clean_en, bi_hl = normalize_highlights_payload(
+            p.highlights_json,
+            title=p.title,
+            summary_text=p.summary_text,
+            tldr_zh=p.tldr_zh,
+            tldr_en=p.tldr_en,
+            primary_pillar=p.primary_pillar,
+            shackles=shackles,
+            github_repo=p.github_repo,
+        )
+        p.tldr_zh = clean_zh
+        p.tldr_en = clean_en
+        p.highlights_json = json.dumps(bi_hl, ensure_ascii=False)
 
-    # Seed exemplar Deep Reading Studio manuscripts if not yet reviewed
+    # Seed or upgrade bilingual exemplar Deep Reading Studio monographs
     for key, spec in EXEMPLAR_DEEP_READS.items():
         art = session.scalar(select(TechArtifact).where(TechArtifact.canonical_key == key))
         if art is None:
             continue
-        has_rev = session.scalar(select(DeepReview.id).where(DeepReview.artifact_id == art.id))
-        if has_rev is None:
+        existing_rev = session.scalar(select(DeepReview).where(DeepReview.artifact_id == art.id))
+        if existing_rev is None:
             session.add(
                 DeepReview(
                     artifact_id=art.id,
@@ -413,31 +617,52 @@ def seed_lineage_data(session: Session, seed_path: Path | None = None) -> tuple[
                     deconstruction_md=spec["deconstruction_md"],
                     critique_md=spec["critique_md"],
                     synthesis_md=spec["synthesis_md"],
+                    deconstruction_en_md=spec["deconstruction_en_md"],
+                    critique_en_md=spec["critique_en_md"],
+                    synthesis_en_md=spec["synthesis_en_md"],
                     hypotheses_json=json.dumps(spec["hypotheses"], ensure_ascii=False),
                     extracted_equations_json=json.dumps(spec["equations"], ensure_ascii=False),
                     extracted_code_json=json.dumps(spec["code"], ensure_ascii=False),
                 )
             )
-            existing_h = set(
-                session.scalars(
-                    select(ResearchHypothesis.title).where(ResearchHypothesis.source_canonical_key == key)
-                ).all()
-            )
-            for h in spec["hypotheses"]:
-                if h["title"] not in existing_h:
-                    session.add(
-                        ResearchHypothesis(
-                            source_canonical_key=key,
-                            title=h["title"],
-                            bridged_pillars_json=json.dumps(h["bridged_pillars"], ensure_ascii=False),
-                            core_claim=h["core_claim"],
-                            toy_experiment_design=h["toy_experiment_design"],
-                            falsification_criterion=h["falsification_criterion"],
-                            status="proposed",
-                        )
-                    )
+        elif existing_rev.review_mode == "curated_monograph":
+            existing_rev.deconstruction_md = spec["deconstruction_md"]
+            existing_rev.critique_md = spec["critique_md"]
+            existing_rev.synthesis_md = spec["synthesis_md"]
+            existing_rev.deconstruction_en_md = spec["deconstruction_en_md"]
+            existing_rev.critique_en_md = spec["critique_en_md"]
+            existing_rev.synthesis_en_md = spec["synthesis_en_md"]
 
-    # Ensure AI Research Briefings exist across global + 5 research streams
+        existing_hyps = {
+            h.title: h
+            for h in session.scalars(
+                select(ResearchHypothesis).where(ResearchHypothesis.source_canonical_key == key)
+            ).all()
+        }
+        for h in spec["hypotheses"]:
+            if h["title"] not in existing_hyps:
+                session.add(
+                    ResearchHypothesis(
+                        source_canonical_key=key,
+                        title=h["title"],
+                        title_en=h.get("title_en", ""),
+                        bridged_pillars_json=json.dumps(h["bridged_pillars"], ensure_ascii=False),
+                        core_claim=h["core_claim"],
+                        core_claim_en=h.get("core_claim_en", ""),
+                        toy_experiment_design=h["toy_experiment_design"],
+                        toy_experiment_design_en=h.get("toy_experiment_design_en", ""),
+                        falsification_criterion=h["falsification_criterion"],
+                        falsification_criterion_en=h.get("falsification_criterion_en", ""),
+                        status="proposed",
+                    )
+                )
+            else:
+                row = existing_hyps[h["title"]]
+                row.title_en = h.get("title_en", row.title_en)
+                row.core_claim_en = h.get("core_claim_en", row.core_claim_en)
+                row.toy_experiment_design_en = h.get("toy_experiment_design_en", row.toy_experiment_design_en)
+                row.falsification_criterion_en = h.get("falsification_criterion_en", row.falsification_criterion_en)
+
     ensure_research_briefings(session)
     session.flush()
     return created_artifacts, created_edges

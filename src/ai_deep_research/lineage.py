@@ -3,7 +3,7 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ai_deep_research.briefing import infer_moniker, infer_published_at
+from ai_deep_research.briefing import infer_moniker, infer_published_at, resolve_subtopic_entry
 from ai_deep_research.models import LineageEdge, TechArtifact
 
 
@@ -22,6 +22,7 @@ def recall_and_link_lineage(
 
     art_dt = artifact.published_at or infer_published_at(artifact.arxiv_id)
     art_moniker = artifact.short_moniker or infer_moniker(artifact.title)
+    sub_entry = resolve_subtopic_entry(artifact.title, artifact.summary_text, artifact.primary_pillar, artifact.subtopic)
 
     created: list[LineageEdge] = []
     aliases: dict[str, list[str]] = {
@@ -53,7 +54,6 @@ def recall_and_link_lineage(
         if not any(k in corpus for k in keys):
             continue
 
-        # Respect chronological order: never link a newer paper as ancestor of an older paper
         cand_dt = cand.published_at or infer_published_at(cand.arxiv_id)
         if art_dt and cand_dt and cand_dt > art_dt:
             continue
@@ -70,14 +70,14 @@ def recall_and_link_lineage(
         if exists is not None:
             continue
 
-        sub = artifact.subtopic or "新机制演进"
-        short_delta = f"在 {cand_moniker} 基础上推进{sub}"[:32]
         edge = LineageEdge(
             from_key=cand.canonical_key,
             to_key=artifact.canonical_key,
             relation_type=rel,
-            mechanism_delta_short=short_delta,
-            delta_summary=f"{art_moniker} 承接 {cand_moniker} 的问题设定，在「{sub}」方向进一步拓展机制设计与实验边界。",
+            mechanism_delta_short=f"承接 {cand_moniker} 拓展{sub_entry['zh']}"[:32],
+            mechanism_delta_short_en=f"Extends {cand_moniker} in {sub_entry['en']}"[:40],
+            delta_summary=f"{art_moniker} 承接 {cand_moniker} 的问题设定，在「{sub_entry['zh']}」方向进一步深化机制设计与实验验证。",
+            delta_summary_en=f"{art_moniker} builds upon {cand_moniker} with new mechanism and empirical advances in {sub_entry['en']}.",
         )
         session.add(edge)
         created.append(edge)

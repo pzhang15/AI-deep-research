@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
+import { WorkbenchProvider } from "@/lib/i18n";
 import { AppShell } from "@/components/AppShell";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Principia · AI 学术探索与深度精读工作台",
+  title: "Principia · AI Research Workbench",
   description:
-    "面向 AI 研究员的领域动态综述、论文重点速览、时间×泳道机制演化族谱与源码级深度精读空间。",
+    "AI research workbench featuring weekly direction streamgraphs, interactive lineage canvas, multi-source intelligence, and source-grounded deep reading.",
 };
 
 export default function RootLayout({
@@ -24,7 +25,9 @@ export default function RootLayout({
         />
       </head>
       <body className="bg-[#FAF8F4] text-[#161614] antialiased selection:bg-[#EFE4DC] selection:text-[#161614]">
-        <AppShell>{children}</AppShell>
+        <WorkbenchProvider>
+          <AppShell>{children}</AppShell>
+        </WorkbenchProvider>
       </body>
     </html>
   );

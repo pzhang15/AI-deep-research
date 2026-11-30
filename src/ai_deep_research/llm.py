@@ -103,15 +103,22 @@ class LLMClient:
         tex_context: str,
         code_context: str = "",
         equations: list[dict[str, str]] | None = None,
+        lang: str = "zh",
     ) -> Iterator[str]:
         """Stream an interactive answer grounded in the paper's raw .tex source & training code."""
+        is_en = lang == "en"
         if self.is_vertex_ready:
+            lang_instr = (
+                "Answer entirely in crisp academic English with precise LaTeX math ($$...$$ or $...$) and cite exact equations/sections."
+                if is_en
+                else "请全程使用纯正学术中文作答，保留精准 LaTeX 公式（$$...$$ 或 $...$）并指明对应章节与方程。"
+            )
             prompt = (
                 f"Paper: {title}\n\n"
                 f"=== CLEANED LATEX SOURCE (EXCERPT) ===\n{tex_context[:28000]}\n\n"
                 f"=== TRAINING CODE (EXCERPT) ===\n{code_context[:8000]}\n\n"
                 f"=== RESEARCHER QUESTION ===\n{question}\n\n"
-                "Answer in Chinese with precise LaTeX math ($$...$$ or $...$) and cite exact equations/sections."
+                f"{lang_instr}"
             )
             client = self._get_genai_client()
             candidates = list(
@@ -136,13 +143,13 @@ class LLMClient:
                 except Exception as exc:
                     logger.warning("Gemini/Vertex streaming QA failed (%s): %s", model_name, exc)
 
-        # Deterministic local .tex & code grounded retrieval fallback (zero-cloud local dev)
         yield from self._local_grounded_qa_stream(
             title=title,
             question=question,
             tex_context=tex_context,
             code_context=code_context,
             equations=equations or [],
+            lang=lang,
         )
 
     def _local_grounded_qa_stream(
@@ -153,7 +160,9 @@ class LLMClient:
         tex_context: str,
         code_context: str,
         equations: list[dict[str, str]],
+        lang: str = "zh",
     ) -> Iterator[str]:
+        is_en = lang == "en"
         terms = [t.lower() for t in re.findall(r"[A-Za-z0-9_\\-]{3,}|[\u4e00-\u9fff]{2,}", question)]
         paragraphs = [p.strip() for p in re.split(r"\n\s*\n", tex_context) if len(p.strip()) > 40]
 
@@ -173,30 +182,48 @@ class LLMClient:
         if not matched_eqs and equations:
             matched_eqs = equations[:2]
 
-        chunks: list[str] = [
-            f"> **本地 `.tex` 源码检索模式**（配置 `GCP_PROJECT_ID` + ADC 后自动切换为 Vertex AI `{settings.vertex_pass1_model}` 深度推理）\n\n",
-            f"针对《{title}》的追问：**{question}**\n\n",
-        ]
-
-        if matched_eqs:
-            chunks.append("### 命中的核心 LaTeX 公式\n\n")
-            for idx, eq in enumerate(matched_eqs[:3], start=1):
-                lbl = f" (`{eq['label']}`)" if eq.get("label") else ""
-                chunks.append(f"**公式 {idx}**{lbl}：\n\n$$\n{eq['latex']}\n$$\n\n")
-
-        if scored_paras:
-            chunks.append("### 原文 `.tex` 相关段落摘录\n\n")
-            for _, para in scored_paras[:2]:
-                clean_p = " ".join(para.split())[:650]
-                chunks.append(f"- {clean_p}\n\n")
+        if is_en:
+            chunks: list[str] = [
+                f"> **Local Source Retrieval Mode** (Configure Vertex AI or `GEMINI_API_KEY` in Settings for generative reasoning)\n\n",
+                f"Query on *{title}*: **{question}**\n\n",
+            ]
+            if matched_eqs:
+                chunks.append("### Relevant Extracted Equations\n\n")
+                for idx, eq in enumerate(matched_eqs[:3], start=1):
+                    lbl = f" (`{eq['label']}`)" if eq.get("label") else ""
+                    chunks.append(f"**Equation {idx}**{lbl}:\n\n$$\n{eq['latex']}\n$$\n\n")
+            if scored_paras:
+                chunks.append("### Matched Manuscript Passages\n\n")
+                for _, para in scored_paras[:2]:
+                    chunks.append(f"- {' '.join(para.split())[:650]}\n\n")
+            else:
+                chunks.append(
+                    "### Source Context Note\n\n"
+                    "No exact keyword passage matched in the local cache; try querying specific mathematical symbols or enable Gemini/Vertex AI.\n\n"
+                )
+            if code_context.strip():
+                chunks.append("### Reference Implementation Excerpt\n\n```python\n" + code_context[:600].strip() + "\n```\n")
         else:
-            chunks.append(
-                "### 源码上下文说明\n\n"
-                "当前 `.tex` 缓存中未直接匹配到精确关键词段落，建议尝试使用论文中的符号（如 `\\mathcal{M}`, `surprise`, `momentum`, `ablation`）或开启 Vertex AI ADC 进行语义推导。\n\n"
-            )
-
-        if code_context.strip():
-            chunks.append("### 关联训练代码片段参考\n\n```python\n" + code_context[:600].strip() + "\n```\n")
+            chunks = [
+                "> **本地源码检索模式**（在左下角「设置」中连接模型凭证后自动切换为深度生成式问答）\n\n",
+                f"针对《{title}》的问题：**{question}**\n\n",
+            ]
+            if matched_eqs:
+                chunks.append("### 关联数学方程\n\n")
+                for idx, eq in enumerate(matched_eqs[:3], start=1):
+                    lbl = f"（`{eq['label']}`）" if eq.get("label") else ""
+                    chunks.append(f"**方程 {idx}**{lbl}：\n\n$$\n{eq['latex']}\n$$\n\n")
+            if scored_paras:
+                chunks.append("### 命中的原文段落摘录\n\n")
+                for _, para in scored_paras[:2]:
+                    chunks.append(f"- {' '.join(para.split())[:650]}\n\n")
+            else:
+                chunks.append(
+                    "### 检索说明\n\n"
+                    "本地缓存中未直接匹配到该关键词段落，可尝试输入具体数学符号或开启云端推理模型进行跨段推导。\n\n"
+                )
+            if code_context.strip():
+                chunks.append("### 关联代码实现片段\n\n```python\n" + code_context[:600].strip() + "\n```\n")
 
         for ch in chunks:
             yield ch

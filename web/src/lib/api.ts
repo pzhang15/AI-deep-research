@@ -47,15 +47,16 @@ export interface PaperHighlights {
   bottleneck: string;
   mechanism_delta: string;
   empirical_verdict: string;
-  reading_worth?: string;
 }
 
 export interface LineageNodeBrief {
   canonical_key: string;
   short_moniker: string;
   title: string;
+  title_zh?: string;
   primary_pillar: string;
   subtopic?: string;
+  subtopic_en?: string;
   published_ym?: string;
   has_review?: boolean;
   is_seed_lineage?: boolean;
@@ -67,7 +68,9 @@ export interface LineageEdgeItem {
   to_key: string;
   relation_type: "extends" | "unifies" | "challenges" | "transfers_to" | string;
   mechanism_delta_short: string;
+  mechanism_delta_short_en: string;
   delta_summary: string;
+  delta_summary_en: string;
   is_cross_pillar?: boolean;
   node?: LineageNodeBrief | null;
 }
@@ -77,6 +80,7 @@ export interface ArtifactItem {
   canonical_key: string;
   artifact_type: string;
   title: string;
+  title_zh: string;
   short_moniker: string;
   authors: string;
   primary_url: string;
@@ -87,7 +91,9 @@ export interface ArtifactItem {
   primary_pillar: string;
   secondary_pillars: string[];
   shackles: string[];
+  subtopic_id: string;
   subtopic: string;
+  subtopic_en: string;
   lineage_role: string;
   resonance_score: number;
   rigor_score: number;
@@ -98,7 +104,9 @@ export interface ArtifactItem {
   filter_reason: string | null;
   summary_text: string;
   tldr_zh: string;
+  tldr_en: string;
   highlights: PaperHighlights;
+  highlights_en: PaperHighlights;
   en_mentions: Mention[];
   zh_mentions: Mention[];
   enrichment?: EnrichmentData;
@@ -109,6 +117,7 @@ export interface ArtifactItem {
   era_index: number;
   era_short: string;
   era_label: string;
+  era_label_en: string;
   discovered_at: string | null;
   lineage_context?: {
     predecessors: LineageEdgeItem[];
@@ -120,15 +129,19 @@ export interface BriefingCitation {
   canonical_key: string;
   short_moniker: string;
   title: string;
+  title_zh?: string;
   primary_pillar: string;
   subtopic: string;
+  subtopic_en: string;
   published_ym: string;
   tldr_zh: string;
+  tldr_en: string;
   has_review: boolean;
 }
 
 export interface ResearchBriefingData {
   scope: string;
+  lang: string;
   period_label: string;
   headline: string;
   executive_summary: string;
@@ -156,6 +169,56 @@ export interface PapersFeedResponse {
     deep_read_count: number;
     bookmarked_count: number;
   };
+}
+
+export interface PulseBucket {
+  key: string;
+  label: string;
+  label_zh: string;
+  label_en: string;
+  total: number;
+  by_pillar: Record<string, number>;
+  by_subtopic: Record<string, number>;
+  paper_keys: string[];
+}
+
+export interface SubtopicMomentumRow {
+  subtopic_id: string;
+  pillar: string;
+  label_zh: string;
+  label_en: string;
+  counts: number[];
+  recent_count: number;
+  prev_count: number;
+  total_count: number;
+  delta_pct: number;
+  trend: "surging" | "rising" | "steady" | "cooling";
+  code_ratio: number;
+  paper_keys: string[];
+}
+
+export interface ConvergenceCell {
+  row_pillar: string;
+  col_pillar: string;
+  is_diagonal: boolean;
+  count: number;
+  paper_keys: string[];
+}
+
+export interface PulseDashboardResponse {
+  granularity: string;
+  pillars: string[];
+  buckets: PulseBucket[];
+  subtopic_momentum: SubtopicMomentumRow[];
+  convergence_matrix: ConvergenceCell[];
+  digest: {
+    zh: { headline: string; summary: string };
+    en: { headline: string; summary: string };
+    highlight_keys: string[];
+    top_bridge: { pillar_a: string; pillar_b: string; count: number };
+  };
+  papers_map: Record<string, ArtifactItem>;
+  total_tracked: number;
 }
 
 export interface RecentDossierItem {
@@ -206,12 +269,19 @@ export interface DeepReviewData {
   deconstruction_md: string;
   critique_md: string;
   synthesis_md: string;
+  deconstruction_en_md: string;
+  critique_en_md: string;
+  synthesis_en_md: string;
   hypotheses: Array<{
     title: string;
+    title_en?: string;
     bridged_pillars: string[];
     core_claim: string;
+    core_claim_en?: string;
     toy_experiment_design: string;
+    toy_experiment_design_en?: string;
     falsification_criterion: string;
+    falsification_criterion_en?: string;
   }>;
   extracted_equations: EquationItem[];
   extracted_code: CodeSnippet[];
@@ -223,10 +293,14 @@ export interface HypothesisItem {
   id: number;
   source_canonical_key: string;
   title: string;
+  title_en: string;
   bridged_pillars: string[];
   core_claim: string;
+  core_claim_en: string;
   toy_experiment_design: string;
+  toy_experiment_design_en: string;
   falsification_criterion: string;
+  falsification_criterion_en: string;
   status: "proposed" | "queued" | "validated" | "falsified";
   researcher_notes: string;
   created_at: string | null;
@@ -249,6 +323,7 @@ export interface EraColumn {
   index: number;
   short: string;
   label: string;
+  label_en: string;
 }
 
 export interface LineageAtlasResponse {
@@ -268,13 +343,16 @@ export interface LineageAtlasResponse {
   } | null;
 }
 
-export interface SourceHealthItem {
+export interface WorkbenchSourceItem {
   source_id: string;
+  family: string;
   name: string;
+  name_en: string;
   lang: string;
   kind: string;
   url: string;
   enabled: boolean;
+  is_custom: boolean;
   last_run: {
     status: string;
     items_fetched: number;
@@ -283,6 +361,24 @@ export interface SourceHealthItem {
     error_message: string | null;
     ran_at: string | null;
   } | null;
+}
+
+export interface WorkbenchSettingsResponse {
+  preferences: {
+    locale: "zh" | "en";
+    title_display: "original" | "bilingual";
+    default_inspector_open: boolean;
+  };
+  sources: WorkbenchSourceItem[];
+  filtered_items: ArtifactItem[];
+  runtime: {
+    database_backend: string;
+    vault_dir: string;
+    gcs_bucket: string | null;
+    vertex_ready: boolean;
+    triage_model: string;
+    deep_read_model: string;
+  };
 }
 
 export function paperHref(canonicalKey: string): string {
@@ -328,9 +424,7 @@ export async function consumeSSE(
     const parts = buffer.split("\n\n");
     buffer = parts.pop() || "";
     for (const part of parts) {
-      const line = part
-        .split("\n")
-        .find((l) => l.startsWith("data: "));
+      const line = part.split("\n").find((l) => l.startsWith("data: "));
       if (!line) continue;
       try {
         const parsed = JSON.parse(line.slice(6));

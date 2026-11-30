@@ -8,6 +8,7 @@ import rehypeKatex from "rehype-katex";
 import rehypeHighlight from "rehype-highlight";
 import katex from "katex";
 import { Check, Code2, Copy, Eye } from "lucide-react";
+import { useWorkbench } from "@/lib/i18n";
 
 const CUSTOM_MACROS: Record<string, string> = {
   "\\M": "\\mathcal{M}",
@@ -27,7 +28,6 @@ const CUSTOM_MACROS: Record<string, string> = {
 };
 
 function normalizeArxivLatex(md: string): string {
-  // Normalize common raw arXiv macros inside markdown before remark-math / rehype-katex runs
   return (md || "")
     .replace(/\\vspace\{[^}]*\}/g, "")
     .replace(/\\hspace\{[^}]*\}/g, " ")
@@ -43,6 +43,7 @@ export function DisplayEquationBlock({
   latex: string;
   label?: string;
 }) {
+  const { l } = useWorkbench();
   const [showRaw, setShowRaw] = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -68,35 +69,35 @@ export function DisplayEquationBlock({
   };
 
   return (
-    <div className="my-3.5 overflow-hidden rounded-lg border border-[#E6E3D8] bg-white">
-      <div className="flex items-center justify-between border-b border-[#F0EDE4] bg-[#FAF9F5] px-3 py-1.5 text-[11px] font-mono text-[#7A7870]">
-        <span>{label || "LaTeX Equation"}</span>
+    <div className="my-3.5 overflow-hidden rounded-lg border border-[#E6E2D6] bg-white">
+      <div className="flex items-center justify-between border-b border-[#F0EDE4] bg-[#FAF8F4] px-3 py-1.5 text-[11px] font-mono text-[#7D7A71]">
+        <span>{label || l("数学方程", "Equation")}</span>
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => setShowRaw((v) => !v)}
-            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-[#EFECE4] hover:text-[#141413] transition-colors"
+            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-[#EFECE3] hover:text-[#161614] transition-colors"
           >
             {showRaw ? <Eye className="h-3 w-3" /> : <Code2 className="h-3 w-3" />}
-            {showRaw ? "公式视图" : "LaTeX 源码"}
+            {showRaw ? l("渲染视图", "Rendered") : l("LaTeX 源码", "LaTeX")}
           </button>
           <button
             type="button"
             onClick={handleCopy}
-            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-[#EFECE4] hover:text-[#141413] transition-colors"
+            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-[#EFECE3] hover:text-[#161614] transition-colors"
           >
-            {copied ? <Check className="h-3 w-3 text-[#3B6E5C]" /> : <Copy className="h-3 w-3" />}
-            {copied ? "已复制" : "复制"}
+            {copied ? <Check className="h-3 w-3 text-[#366857]" /> : <Copy className="h-3 w-3" />}
+            {copied ? l("已复制", "Copied") : l("复制", "Copy")}
           </button>
         </div>
       </div>
       {showRaw ? (
-        <pre className="m-0 overflow-x-auto bg-[#191918] p-3.5 text-xs font-mono leading-relaxed text-[#EAE8E1]">
+        <pre className="m-0 overflow-x-auto bg-[#1B1B19] p-3.5 text-xs font-mono leading-relaxed text-[#EAE8E1]">
           {latex}
         </pre>
       ) : (
         <div
-          className="overflow-x-auto px-4 py-3 text-[#141413]"
+          className="overflow-x-auto px-4 py-3 text-[#161614]"
           dangerouslySetInnerHTML={{ __html: html }}
         />
       )}

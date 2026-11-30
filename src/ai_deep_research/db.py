@@ -46,28 +46,69 @@ def get_session_factory(database_url: str | None = None) -> sessionmaker[Session
 
 def init_db(database_url: str | None = None) -> Engine:
     engine = get_engine(database_url)
+    # Check if legacy v3 research_briefings table lacks the `lang` column (safe drop & recreate since deterministically seeded)
+    with engine.begin() as conn:
+        if engine.dialect.name == "sqlite":
+            tables = {
+                row[0]
+                for row in conn.exec_driver_sql(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                ).fetchall()
+            }
+            if "research_briefings" in tables:
+                rb_cols = {
+                    row[1]
+                    for row in conn.exec_driver_sql("PRAGMA table_info(research_briefings)").fetchall()
+                }
+                if "lang" not in rb_cols:
+                    conn.exec_driver_sql("DROP TABLE research_briefings")
+
     Base.metadata.create_all(bind=engine)
-    # Lightweight idempotent migration for pre-existing local SQLite databases
+
+    # Idempotent column migrations for existing local SQLite databases
     with engine.begin() as conn:
         if engine.dialect.name == "sqlite":
             art_cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(tech_artifacts)").fetchall()}
-            sqlite_art_migrations = [
+            for col_name, ddl in [
                 ("enrichment_json", "TEXT NOT NULL DEFAULT '{}'"),
+                ("title_zh", "VARCHAR(512) NOT NULL DEFAULT ''"),
                 ("short_moniker", "VARCHAR(128) NOT NULL DEFAULT ''"),
                 ("is_bookmarked", "BOOLEAN NOT NULL DEFAULT 0"),
                 ("subtopic", "VARCHAR(128) NOT NULL DEFAULT ''"),
                 ("lineage_role", "VARCHAR(32) NOT NULL DEFAULT 'extends'"),
+                ("tldr_en", "TEXT NOT NULL DEFAULT ''"),
                 ("highlights_json", "TEXT NOT NULL DEFAULT '{}'"),
-            ]
-            for col_name, ddl in sqlite_art_migrations:
+            ]:
                 if col_name not in art_cols:
                     conn.exec_driver_sql(f"ALTER TABLE tech_artifacts ADD COLUMN {col_name} {ddl}")
 
+            rev_cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(deep_reviews)").fetchall()}
+            for col_name, ddl in [
+                ("deconstruction_en_md", "TEXT NOT NULL DEFAULT ''"),
+                ("critique_en_md", "TEXT NOT NULL DEFAULT ''"),
+                ("synthesis_en_md", "TEXT NOT NULL DEFAULT ''"),
+            ]:
+                if col_name not in rev_cols:
+                    conn.exec_driver_sql(f"ALTER TABLE deep_reviews ADD COLUMN {col_name} {ddl}")
+
             edge_cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(lineage_edges)").fetchall()}
-            if "mechanism_delta_short" not in edge_cols:
-                conn.exec_driver_sql(
-                    "ALTER TABLE lineage_edges ADD COLUMN mechanism_delta_short VARCHAR(160) NOT NULL DEFAULT ''"
-                )
+            for col_name, ddl in [
+                ("mechanism_delta_short", "VARCHAR(160) NOT NULL DEFAULT ''"),
+                ("mechanism_delta_short_en", "VARCHAR(160) NOT NULL DEFAULT ''"),
+                ("delta_summary_en", "TEXT NOT NULL DEFAULT ''"),
+            ]:
+                if col_name not in edge_cols:
+                    conn.exec_driver_sql(f"ALTER TABLE lineage_edges ADD COLUMN {col_name} {ddl}")
+
+            hyp_cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(research_hypotheses)").fetchall()}
+            for col_name, ddl in [
+                ("title_en", "VARCHAR(512) NOT NULL DEFAULT ''"),
+                ("core_claim_en", "TEXT NOT NULL DEFAULT ''"),
+                ("toy_experiment_design_en", "TEXT NOT NULL DEFAULT ''"),
+                ("falsification_criterion_en", "TEXT NOT NULL DEFAULT ''"),
+            ]:
+                if col_name not in hyp_cols:
+                    conn.exec_driver_sql(f"ALTER TABLE research_hypotheses ADD COLUMN {col_name} {ddl}")
     return engine
 
 

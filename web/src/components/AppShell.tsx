@@ -4,28 +4,30 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  BarChart3,
   BookOpen,
   FlaskConical,
   GitFork,
+  Library,
   Loader2,
-  Newspaper,
   PanelLeftClose,
   PanelLeftOpen,
   Search,
-  Settings2,
+  Settings,
 } from "lucide-react";
 import { apiFetch, consumeSSE, paperHref, RadarStats } from "@/lib/api";
+import { useWorkbench } from "@/lib/i18n";
 import { getPillarMeta } from "@/lib/pillars";
 import { CommandPalette } from "./CommandPalette";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
+  const { locale, setLocale, l } = useWorkbench();
   const [collapsed, setCollapsed] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [stats, setStats] = useState<RadarStats | null>(null);
 
-  // Ambient background research task state
   const [agentRunning, setAgentRunning] = useState(false);
   const [agentStep, setAgentStep] = useState("");
   const [toastMsg, setToastMsg] = useState<{ text: string; href?: string } | null>(null);
@@ -35,7 +37,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       const s = await apiFetch<RadarStats>("/api/radar/stats");
       setStats(s);
     } catch {
-      // ignore transient boot state
+      // ignore boot errors
     }
   }, []);
 
@@ -46,7 +48,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("observatory:refresh", onRefresh);
   }, [refreshSidebar]);
 
-  // Global ⌘K / Ctrl+K shortcut
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
@@ -62,24 +63,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     async (target: string) => {
       if (!target.trim() || agentRunning) return;
       setAgentRunning(true);
-      setAgentStep(`正在解析 ${target.trim()}...`);
+      setAgentStep(l(`正在解析 ${target.trim()}...`, `Resolving ${target.trim()}...`));
       try {
         let finishedKey = "";
         await consumeSSE("/api/ops/deep-dive", { target: target.trim() }, (evt) => {
           if (evt.event === "progress") {
-            setAgentStep(String(evt.step || "正在研读..."));
+            setAgentStep(String(evt.step || l("正在研读...", "Analyzing...")));
           } else if (evt.event === "complete") {
             finishedKey = String(evt.canonical_key || "");
-            setAgentStep("精读手稿已生成");
+            setAgentStep(l("精读手稿已就绪", "Deep read ready"));
           } else if (evt.event === "error") {
-            setAgentStep(`异常: ${String(evt.message || "").slice(0, 26)}`);
+            setAgentStep(`${l("异常", "Error")}: ${String(evt.message || "").slice(0, 26)}`);
           }
         });
         await refreshSidebar();
         window.dispatchEvent(new CustomEvent("observatory:refresh"));
         if (finishedKey) {
           setToastMsg({
-            text: `《${finishedKey}》深度精读手稿已就绪`,
+            text: l(
+              `《${finishedKey}》深度精读手稿已生成`,
+              `Deep Reading monograph ready for ${finishedKey}`
+            ),
             href: paperHref(finishedKey),
           });
           setTimeout(() => setToastMsg(null), 6000);
@@ -92,52 +96,60 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         }, 1200);
       }
     },
-    [agentRunning, refreshSidebar, router]
+    [agentRunning, l, refreshSidebar, router]
   );
 
   const handleSyncFeeds = useCallback(async () => {
     setAgentRunning(true);
-    setAgentStep("正在静默采集双语学术信源...");
+    setAgentStep(l("正在采集多源学术情报...", "Syncing multi-source feeds..."));
     try {
-      const res = await apiFetch<{ kept: number }>("/api/ops/radar?max_arxiv=12", {
-        method: "POST",
-      });
+      const res = await apiFetch<{ kept: number; sources_scanned: number }>(
+        "/api/settings/sources/all/sync?max_arxiv=15",
+        { method: "POST" }
+      );
       await refreshSidebar();
       window.dispatchEvent(new CustomEvent("observatory:refresh"));
-      setToastMsg({ text: `学术信源同步完成 · 收录 ${res.kept} 篇有效研究` });
+      setToastMsg({
+        text: l(
+          `已扫描 ${res.sources_scanned} 个信源 · 收录 ${res.kept} 篇文献`,
+          `Scanned ${res.sources_scanned} sources · Kept ${res.kept} works`
+        ),
+      });
       setTimeout(() => setToastMsg(null), 4500);
     } finally {
       setAgentRunning(false);
       setAgentStep("");
     }
-  }, [refreshSidebar]);
+  }, [l, refreshSidebar]);
 
   const navItems = [
-    { href: "/", label: "研究简报", icon: Newspaper },
-    { href: "/lineage", label: "演化族谱", icon: GitFork },
-    { href: "/reads", label: "深度精读", icon: BookOpen, badge: stats?.reviewed_count },
-    { href: "/hypotheses", label: "研究假说", icon: FlaskConical, badge: stats?.hypothesis_count },
+    { href: "/", label: l("周度态势", "Weekly Pulse"), icon: BarChart3 },
+    { href: "/papers", label: l("文献工作台", "Papers"), icon: Library, badge: stats?.total_kept },
+    { href: "/lineage", label: l("演化族谱", "Lineage"), icon: GitFork, badge: stats?.lineage_edge_count },
+    { href: "/reads", label: l("深度精读", "Deep Reads"), icon: BookOpen, badge: stats?.reviewed_count },
+    { href: "/hypotheses", label: l("研究假说", "Hypotheses"), icon: FlaskConical, badge: stats?.hypothesis_count },
   ];
 
   const dossiers = stats?.recent_dossiers || [];
+  const settingsActive = pathname.startsWith("/settings") || pathname.startsWith("/ops");
 
   return (
     <div className="flex h-screen w-full overflow-hidden bg-[#FAF8F4] text-[#161614]">
-      {/* Refined Editorial Sidebar */}
+      {/* Left Workbench Rail */}
       <aside
-        className={`flex shrink-0 flex-col border-r border-[#E6E2D6] bg-[#F3EFE6]/75 transition-all duration-200 ${
-          collapsed ? "w-13" : "w-56"
+        className={`flex shrink-0 flex-col border-r border-[#E6E2D6] bg-[#F3EFE6]/80 transition-all duration-200 ${
+          collapsed ? "w-14" : "w-58"
         }`}
       >
-        {/* Monograph Masthead */}
+        {/* Masthead */}
         <div className="flex h-14 items-center justify-between px-3.5">
           {!collapsed && (
             <Link href="/" className="flex items-baseline gap-2 truncate">
               <span className="font-serif-editorial text-[17px] font-semibold tracking-tight text-[#161614]">
                 Principia
               </span>
-              <span className="font-mono text-[10px] uppercase tracking-widest text-[#8A877E]">
-                AI Folio
+              <span className="text-[11px] text-[#7D7A71]">
+                {l("研究台", "Workbench")}
               </span>
             </Link>
           )}
@@ -145,7 +157,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             type="button"
             onClick={() => setCollapsed((v) => !v)}
             className="rounded-md p-1.5 text-[#7D7A71] hover:bg-[#E7E3D8]/70 hover:text-[#161614] transition-colors"
-            title={collapsed ? "展开侧栏" : "收起侧栏"}
+            title={collapsed ? l("展开导航栏", "Expand sidebar") : l("收起导航栏", "Collapse sidebar")}
           >
             {collapsed ? (
               <PanelLeftOpen className="h-4 w-4" />
@@ -155,14 +167,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </button>
         </div>
 
-        {/* Quiet Command & Search Trigger (⌘K) */}
+        {/* Command Bar Trigger */}
         <div className="px-3 pb-3">
           {collapsed ? (
             <button
               type="button"
               onClick={() => setPaletteOpen(true)}
               className="flex w-full items-center justify-center rounded-lg border border-[#DFDBD0] bg-white/90 p-2 text-[#6B6961] hover:text-[#161614]"
-              title="检索或派发精读 (⌘K)"
+              title={l("全局搜索与指令 (⌘K)", "Search & Commands (⌘K)")}
             >
               <Search className="h-3.5 w-3.5" />
             </button>
@@ -175,7 +187,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             >
               <span className="flex items-center gap-2 truncate">
                 <Search className="h-3.5 w-3.5 shrink-0 text-[#8A877E]" />
-                <span className="truncate">检索或派发 arXiv…</span>
+                <span className="truncate">
+                  {l("检索或派发 arXiv…", "Search or ingest arXiv…")}
+                </span>
               </span>
               <kbd className="rounded border border-[#E6E2D6] bg-[#FAF8F4] px-1.5 py-0.5 font-mono text-[10px] text-[#8A877E]">
                 ⌘K
@@ -184,18 +198,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           )}
         </div>
 
-        {/* Pure Researcher Navigation */}
+        {/* 5 Primary Workbench Destinations */}
         <div className="flex-1 overflow-y-auto px-2.5 py-1 space-y-6">
           <nav className="space-y-0.5">
             {navItems.map((item) => {
               const Icon = item.icon;
-              const isPaperRoute =
+              const isDeepReadDoc =
                 pathname.startsWith("/papers/") || pathname.startsWith("/artifact/");
               const active =
                 item.href === "/"
                   ? pathname === "/"
+                  : item.href === "/papers"
+                  ? pathname === "/papers"
                   : item.href === "/reads"
-                  ? pathname.startsWith("/reads") || isPaperRoute
+                  ? pathname.startsWith("/reads") || isDeepReadDoc
                   : pathname.startsWith(item.href);
 
               return (
@@ -227,12 +243,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             })}
           </nav>
 
-          {/* Deep Reading Desk (Curated Manuscripts — Zero Scores) */}
+          {/* Reading Desk */}
           {!collapsed && dossiers.length > 0 && (
             <div className="space-y-1 pt-1">
               <div className="flex items-center justify-between px-2.5 pb-1">
                 <span className="font-mono text-[10px] uppercase tracking-wider text-[#8A877E]">
-                  精读案头 · Reading Desk
+                  {l("精读案头", "Reading Desk")}
                 </span>
               </div>
 
@@ -259,9 +275,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                         {d.short_title}
                       </span>
                     </span>
-                    <span className="shrink-0 font-mono text-[10px] text-[#96938A]">
-                      {pm.short.slice(0, 2)}
-                    </span>
                   </Link>
                 );
               })}
@@ -269,44 +282,97 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           )}
         </div>
 
-        {/* Ambient Background Engine Indicator */}
-        <div className="border-t border-[#E6E2D6] px-3 py-2.5">
-          {agentRunning ? (
-            <div className="flex items-center gap-2 rounded-md bg-white/90 px-2.5 py-1.5 font-mono text-[10.5px] text-[#B85A3A] border border-[#E6E2D6]">
+        {/* Bottom-Left Anchored Dock: Live Task Banner + [中文 | EN Toggle] + Dedicated Settings Page */}
+        <div className="border-t border-[#E6E2D6] p-2.5 space-y-2">
+          {agentRunning && !collapsed && (
+            <div className="flex items-center gap-2 rounded-lg bg-white/95 px-2.5 py-1.5 font-mono text-[10.5px] text-[#B85A3A] border border-[#E6E2D6]">
               <Loader2 className="h-3 w-3 shrink-0 animate-spin" />
               <span className="truncate">{agentStep}</span>
             </div>
-          ) : !collapsed ? (
-            <div className="flex items-center justify-between text-[11px] text-[#8A877E]">
+          )}
+
+          {collapsed ? (
+            <div className="flex flex-col items-center gap-2">
               <button
                 type="button"
-                onClick={() => setPaletteOpen(true)}
-                className="flex items-center gap-1.5 hover:text-[#161614] transition-colors truncate"
+                onClick={() => setLocale(locale === "zh" ? "en" : "zh")}
+                title={l("切换为英文界面", "Switch to Chinese")}
+                className="w-full rounded-lg border border-[#DFDBD0] bg-white py-1 font-mono text-[10px] font-semibold text-[#2E2D2A] hover:border-[#161614]"
               >
-                <span className="h-1.5 w-1.5 rounded-full bg-[#366857]/80" />
-                <span className="truncate">自动研究员在线</span>
+                {locale === "zh" ? "中" : "EN"}
               </button>
               <Link
-                href="/ops"
-                title="底层信源与同步设置"
-                className="rounded p-1 text-[#96938A] hover:bg-[#E7E3D8]/70 hover:text-[#161614]"
+                href="/settings"
+                title={l("工作台设置", "Settings")}
+                className={`flex w-full items-center justify-center rounded-lg p-1.5 transition-colors ${
+                  settingsActive
+                    ? "bg-white text-[#B85A3A] shadow-[0_1px_2px_rgba(22,22,20,0.04)]"
+                    : "text-[#6B6961] hover:bg-[#EAE6DC]/70 hover:text-[#161614]"
+                }`}
               >
-                <Settings2 className="h-3.5 w-3.5" />
+                <Settings className="h-4 w-4" />
               </Link>
             </div>
           ) : (
-            <div className="flex justify-center">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#366857]/80" />
+            <div className="flex items-center justify-between gap-2">
+              {/* Dedicated Settings Page Link at Bottom-Left */}
+              <Link
+                href="/settings"
+                id="sidebar-settings-link"
+                className={`flex flex-1 items-center gap-2 rounded-lg px-2.5 py-1.5 text-[12.5px] transition-colors ${
+                  settingsActive
+                    ? "bg-white font-medium text-[#161614] shadow-[0_1px_2px_rgba(22,22,20,0.04)]"
+                    : "text-[#5A5852] hover:bg-[#EAE6DC]/70 hover:text-[#161614]"
+                }`}
+              >
+                <Settings
+                  className={`h-3.5 w-3.5 shrink-0 ${
+                    settingsActive ? "text-[#B85A3A]" : "text-[#7D7A71]"
+                  }`}
+                />
+                <span className="truncate">{l("设置", "Settings")}</span>
+              </Link>
+
+              {/* Segmented ZH | EN Toggle */}
+              <div
+                role="group"
+                aria-label={l("语言切换", "Language Toggle")}
+                className="inline-flex shrink-0 rounded-lg border border-[#DFDBD0] bg-[#EAE6DC]/70 p-0.5 font-mono text-[10.5px]"
+              >
+                <button
+                  type="button"
+                  id="lang-toggle-zh"
+                  onClick={() => setLocale("zh")}
+                  className={`rounded-md px-2 py-0.5 transition-colors ${
+                    locale === "zh"
+                      ? "bg-white font-semibold text-[#161614] shadow-[0_1px_2px_rgba(22,22,20,0.05)]"
+                      : "text-[#6B6961] hover:text-[#161614]"
+                  }`}
+                >
+                  中
+                </button>
+                <button
+                  type="button"
+                  id="lang-toggle-en"
+                  onClick={() => setLocale("en")}
+                  className={`rounded-md px-2 py-0.5 transition-colors ${
+                    locale === "en"
+                      ? "bg-white font-semibold text-[#161614] shadow-[0_1px_2px_rgba(22,22,20,0.05)]"
+                      : "text-[#6B6961] hover:text-[#161614]"
+                  }`}
+                >
+                  EN
+                </button>
+              </div>
             </div>
           )}
         </div>
       </aside>
 
-      {/* Main Research Workspace Canvas */}
+      {/* Main Elastic Workbench Stage */}
       <main className="relative flex-1 min-w-0 h-screen overflow-y-auto">
         {children}
 
-        {/* Subtle Non-Intrusive Toast Notification */}
         {toastMsg && (
           <div className="fixed bottom-5 right-6 z-40 flex items-center gap-3 rounded-xl border border-[#DFDBD0] bg-[#161614] px-4 py-2.5 text-xs text-[#FAF8F4] shadow-lg">
             <span>{toastMsg.text}</span>
@@ -316,7 +382,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 onClick={() => setToastMsg(null)}
                 className="font-medium text-[#E8A58D] underline underline-offset-4"
               >
-                打开精读 →
+                {l("打开精读 →", "Open Read →")}
               </Link>
             )}
           </div>

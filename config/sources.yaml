@@ -1,38 +1,141 @@
 sources:
+  # Family 1: Academic Preprint Streams
   - id: arxiv_core
-    name: "arXiv Core (cs.LG, cs.AI, cs.CL)"
+    family: "preprints"
+    name: "arXiv 核心理论流 (cs.LG / AI / CL / NE / stat.ML)"
+    name_en: "arXiv Core Streams (cs.LG / AI / CL / NE / stat.ML)"
     lang: "en"
     kind: "arxiv"
     enabled: true
     url: "https://export.arxiv.org/api/query"
-    categories: ["cs.LG", "cs.AI", "cs.CL"]
+    categories: ["cs.LG", "cs.AI", "cs.CL", "cs.NE", "stat.ML"]
     query_terms:
       - "test-time training"
+      - "neural memory"
       - "linear attention"
-      - "world model"
-      - "continual learning"
-      - "reinforcement learning"
-      - "optimizer"
       - "latent reasoning"
+      - "recurrent depth"
+      - "second-order optimizer"
+      - "verifiable rewards"
+      - "world model"
+      - "loss of plasticity"
+      - "continual learning"
       - "self-improving"
+      - "open-endedness"
 
+  # Family 2: Peer-Reviewed Conference Forums
+  - id: openreview_venues
+    family: "conferences"
+    name: "OpenReview 顶会审稿流 (ICLR / NeurIPS / ICML)"
+    name_en: "OpenReview Venues (ICLR / NeurIPS / ICML)"
+    lang: "en"
+    kind: "openreview"
+    enabled: true
+    url: "https://api2.openreview.net/notes/search"
+    queries:
+      - "test-time memory"
+      - "linear attention delta"
+      - "latent space reasoning"
+      - "matrix orthogonal optimizer"
+      - "loss of plasticity continual"
+      - "world model latent"
+      - "self-improving agent"
+
+  # Family 3: Seed Forward-Citation Graph Radar
+  - id: s2_seed_citations
+    family: "citations"
+    name: "Semantic Scholar 奠基文献前向引用雷达"
+    name_en: "Semantic Scholar Seed Forward-Citation Radar"
+    lang: "en"
+    kind: "s2_citations"
+    enabled: true
+    url: "https://api.semanticscholar.org/graph/v1/paper"
+    seed_arxiv_ids:
+      - "2501.00663"
+      - "2407.04620"
+      - "2412.06464"
+      - "2502.16982"
+      - "2501.12948"
+      - "2306.13812"
+      - "2505.22954"
+
+  # Family 4: Community Daily & Multi-Week Paper Rankings + Research Code
   - id: hf_daily_papers
-    name: "HuggingFace Daily Papers"
+    family: "community_code"
+    name: "HuggingFace 每日与周度热门论文"
+    name_en: "HuggingFace Daily & Weekly Papers"
     lang: "en"
     kind: "huggingface"
     enabled: true
     url: "https://huggingface.co/api/daily_papers"
 
+  - id: github_research_repos
+    family: "community_code"
+    name: "GitHub 新兴底层研究代码库 (PyTorch / JAX)"
+    name_en: "GitHub Emerging Research Repositories"
+    lang: "en"
+    kind: "github_repos"
+    enabled: true
+    url: "https://api.github.com/search/repositories"
+    queries:
+      - "test-time-training language:Python"
+      - "muon optimizer language:Python"
+      - "grpo rlvr language:Python"
+      - "world-model jepa language:Python"
+      - "continual-backprop plasticity language:Python"
+
   - id: hacker_news
-    name: "Hacker News AI Research"
+    family: "community_code"
+    name: "Hacker News 前沿论文讨论"
+    name_en: "Hacker News Research Discussions"
     lang: "en"
     kind: "hn"
     enabled: true
     url: "https://hn.algolia.com/api/v1/search_by_date"
-    queries: ["arxiv.org", "Titans", "Muon optimizer", "world model", "continual learning", "ARC-AGI"]
+    queries: ["arxiv.org", "Titans", "Muon", "world model", "continual learning", "ARC-AGI"]
 
+  # Family 5: Frontier AI Lab & Researcher Primary Blogs
+  - id: deepmind_blog
+    family: "lab_blogs"
+    name: "Google DeepMind 官方研究博客"
+    name_en: "Google DeepMind Research Blog"
+    lang: "en"
+    kind: "rss"
+    enabled: true
+    url: "https://deepmind.google/blog/rss.xml"
+
+  - id: lilian_weng_blog
+    family: "lab_blogs"
+    name: "Lil'Log (Lilian Weng 深度综述)"
+    name_en: "Lil'Log (Lilian Weng)"
+    lang: "en"
+    kind: "rss"
+    enabled: true
+    url: "https://lilianweng.github.io/index.xml"
+
+  - id: interconnects_blog
+    family: "lab_blogs"
+    name: "Interconnects (强化学习与后训练专栏)"
+    name_en: "Interconnects (RL & Post-Training)"
+    lang: "en"
+    kind: "rss"
+    enabled: true
+    url: "https://www.interconnects.ai/feed"
+
+  - id: bair_blog
+    family: "lab_blogs"
+    name: "BAIR 伯克利人工智能研究博客"
+    name_en: "Berkeley AI Research (BAIR) Blog"
+    lang: "en"
+    kind: "rss"
+    enabled: true
+    url: "https://bair.berkeley.edu/blog/feed.xml"
+
+  # Family 6: Chinese Hardcore Mathematical & Research Derivations
   - id: kexue_fm
-    name: "科学空间 (Su Jianlin / kexue.fm)"
+    family: "zh_research"
+    name: "科学空间 (苏剑林数学与架构推导)"
+    name_en: "Scientific Spaces (Su Jianlin / kexue.fm)"
     lang: "zh"
     kind: "rss"
     enabled: true

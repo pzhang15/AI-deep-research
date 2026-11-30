@@ -6,13 +6,14 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from ai_deep_research.briefing import (
-    build_default_highlights,
     classify_era_bucket,
     format_published_ym,
     infer_moniker,
     infer_published_at,
-    infer_subtopic,
+    normalize_highlights_payload,
+    resolve_subtopic_entry,
     shorten_delta_label,
+    shorten_delta_label_en,
 )
 from ai_deep_research.models import (
     DeepReview,
@@ -43,31 +44,28 @@ def serialize_artifact(
     zh_mentions = _loads(a.zh_mentions_json, [])
     shackles = _loads(a.shackles_json, [])
     pub_dt = a.published_at or infer_published_at(a.arxiv_id)
-    era_index, era_short, era_label = classify_era_bucket(pub_dt, a.arxiv_id)
+    era_index, era_short, era_label_zh, era_label_en = classify_era_bucket(pub_dt, a.arxiv_id)
 
-    raw_highlights = _loads(a.highlights_json, {})
-    if not raw_highlights or not raw_highlights.get("executive_summary"):
-        raw_highlights = build_default_highlights(
-            title=a.title,
-            summary_text=a.summary_text,
-            tldr_zh=a.tldr_zh,
-            primary_pillar=a.primary_pillar,
-            shackles=shackles,
-            github_repo=a.github_repo,
-        )
+    clean_zh, clean_en, bi_highlights = normalize_highlights_payload(
+        a.highlights_json,
+        title=a.title,
+        summary_text=a.summary_text,
+        tldr_zh=a.tldr_zh,
+        tldr_en=getattr(a, "tldr_en", ""),
+        primary_pillar=a.primary_pillar,
+        shackles=shackles,
+        github_repo=a.github_repo,
+    )
 
     moniker = infer_moniker(a.title, a.short_moniker or "")
-    subtopic = infer_subtopic(a.title, a.summary_text, a.primary_pillar, a.subtopic or "")
-
-    clean_tldr = (a.tldr_zh or "").strip()
-    if clean_tldr.startswith("[P") and "]" in clean_tldr[:5]:
-        clean_tldr = clean_tldr.split("]", 1)[1].strip()
+    sub_entry = resolve_subtopic_entry(a.title, a.summary_text, a.primary_pillar, a.subtopic or "")
 
     payload: dict[str, Any] = {
         "id": a.id,
         "canonical_key": a.canonical_key,
         "artifact_type": a.artifact_type,
         "title": a.title,
+        "title_zh": getattr(a, "title_zh", "") or "",
         "short_moniker": moniker,
         "authors": a.authors,
         "primary_url": a.primary_url,
@@ -78,7 +76,9 @@ def serialize_artifact(
         "primary_pillar": a.primary_pillar,
         "secondary_pillars": _loads(a.secondary_pillars_json, []),
         "shackles": shackles,
-        "subtopic": subtopic,
+        "subtopic_id": sub_entry["id"],
+        "subtopic": sub_entry["zh"],
+        "subtopic_en": sub_entry["en"],
         "lineage_role": a.lineage_role or ("foundational" if a.is_seed_lineage else "extends"),
         "resonance_score": a.resonance_score,
         "rigor_score": a.rigor_score,
@@ -88,8 +88,10 @@ def serialize_artifact(
         "is_filtered_out": a.is_filtered_out,
         "filter_reason": a.filter_reason,
         "summary_text": a.summary_text,
-        "tldr_zh": clean_tldr,
-        "highlights": raw_highlights,
+        "tldr_zh": clean_zh,
+        "tldr_en": clean_en,
+        "highlights": bi_highlights["zh"],
+        "highlights_en": bi_highlights["en"],
         "en_mentions": en_mentions,
         "zh_mentions": zh_mentions,
         "enrichment": _loads(a.enrichment_json, {}),
@@ -99,7 +101,8 @@ def serialize_artifact(
         "published_ym": format_published_ym(pub_dt, a.arxiv_id),
         "era_index": era_index,
         "era_short": era_short,
-        "era_label": era_label,
+        "era_label": era_label_zh,
+        "era_label_en": era_label_en,
         "discovered_at": a.discovered_at.isoformat() if a.discovered_at else None,
     }
     if lineage_context is not None:
@@ -116,6 +119,9 @@ def serialize_review(r: DeepReview) -> dict[str, Any]:
         "deconstruction_md": r.deconstruction_md,
         "critique_md": r.critique_md,
         "synthesis_md": r.synthesis_md,
+        "deconstruction_en_md": getattr(r, "deconstruction_en_md", "") or r.deconstruction_md,
+        "critique_en_md": getattr(r, "critique_en_md", "") or r.critique_md,
+        "synthesis_en_md": getattr(r, "synthesis_en_md", "") or r.synthesis_md,
         "hypotheses": _loads(r.hypotheses_json, []),
         "extracted_equations": _loads(r.extracted_equations_json, []),
         "extracted_code": _loads(r.extracted_code_json, []),
@@ -125,15 +131,20 @@ def serialize_review(r: DeepReview) -> dict[str, Any]:
 
 
 def serialize_edge(e: LineageEdge) -> dict[str, Any]:
+    short_zh = shorten_delta_label(e.delta_summary, e.relation_type, e.mechanism_delta_short or "")
+    en_sum = getattr(e, "delta_summary_en", "") or ""
+    short_en = shorten_delta_label_en(
+        en_sum, e.relation_type, getattr(e, "mechanism_delta_short_en", "") or ""
+    )
     return {
         "id": e.id,
         "from_key": e.from_key,
         "to_key": e.to_key,
         "relation_type": e.relation_type,
-        "mechanism_delta_short": shorten_delta_label(
-            e.delta_summary, e.relation_type, e.mechanism_delta_short or ""
-        ),
+        "mechanism_delta_short": short_zh,
+        "mechanism_delta_short_en": short_en,
         "delta_summary": e.delta_summary,
+        "delta_summary_en": en_sum or short_en,
     }
 
 
@@ -141,6 +152,7 @@ def serialize_briefing(b: ResearchBriefing, citations_map: dict[str, dict[str, A
     cited_keys = _loads(b.cited_keys_json, [])
     return {
         "scope": b.scope,
+        "lang": getattr(b, "lang", "zh"),
         "period_label": b.period_label,
         "headline": b.headline,
         "executive_summary": b.executive_summary,
@@ -157,10 +169,14 @@ def serialize_hypothesis(h: ResearchHypothesis) -> dict[str, Any]:
         "id": h.id,
         "source_canonical_key": h.source_canonical_key,
         "title": h.title,
+        "title_en": getattr(h, "title_en", "") or h.title,
         "bridged_pillars": _loads(h.bridged_pillars_json, []),
         "core_claim": h.core_claim,
+        "core_claim_en": getattr(h, "core_claim_en", "") or h.core_claim,
         "toy_experiment_design": h.toy_experiment_design,
+        "toy_experiment_design_en": getattr(h, "toy_experiment_design_en", "") or h.toy_experiment_design,
         "falsification_criterion": h.falsification_criterion,
+        "falsification_criterion_en": getattr(h, "falsification_criterion_en", "") or h.falsification_criterion,
         "status": h.status,
         "researcher_notes": h.researcher_notes,
         "created_at": h.created_at.isoformat() if h.created_at else None,
@@ -185,15 +201,20 @@ def serialize_source_run(sr: SourceRun) -> dict[str, Any]:
 
 class AskQuestionRequest(BaseModel):
     question: str = Field(..., min_length=2, max_length=2000)
+    lang: str = "zh"
 
 
 class HypothesisCreateRequest(BaseModel):
     source_canonical_key: str = "manual"
     title: str = Field(..., min_length=3, max_length=500)
+    title_en: str = ""
     bridged_pillars: list[str] = Field(default_factory=list)
     core_claim: str = Field(..., min_length=5)
+    core_claim_en: str = ""
     toy_experiment_design: str = Field(..., min_length=5)
+    toy_experiment_design_en: str = ""
     falsification_criterion: str = Field(..., min_length=5)
+    falsification_criterion_en: str = ""
     status: str = "proposed"
     researcher_notes: str = ""
 

@@ -12,7 +12,7 @@ from ai_deep_research.briefing import (
     format_published_ym,
     infer_moniker,
     infer_published_at,
-    infer_subtopic,
+    resolve_subtopic_entry,
 )
 from ai_deep_research.db import session_scope
 from ai_deep_research.models import DeepReview, LineageEdge, ResearchBriefing, TechArtifact
@@ -28,11 +28,15 @@ def _build_lineage_lookup(
     node_brief: dict[str, dict[str, Any]] = {}
     for a in artifacts:
         pub_dt = a.published_at or infer_published_at(a.arxiv_id)
+        sub = resolve_subtopic_entry(a.title, a.summary_text, a.primary_pillar, a.subtopic or "")
         node_brief[a.canonical_key] = {
             "canonical_key": a.canonical_key,
             "short_moniker": infer_moniker(a.title, a.short_moniker or ""),
             "title": a.title,
+            "title_zh": getattr(a, "title_zh", "") or "",
             "primary_pillar": a.primary_pillar,
+            "subtopic": sub["zh"],
+            "subtopic_en": sub["en"],
             "published_ym": format_published_ym(pub_dt, a.arxiv_id),
             "has_review": a.id in reviewed_ids,
         }
@@ -42,32 +46,40 @@ def _build_lineage_lookup(
     }
     for e in edges:
         if e.to_key in ctx and e.from_key in node_brief:
-            ctx[e.to_key]["predecessors"].append(
-                {
-                    **serialize_edge(e),
-                    "node": node_brief[e.from_key],
-                }
-            )
+            ctx[e.to_key]["predecessors"].append({**serialize_edge(e), "node": node_brief[e.from_key]})
         if e.from_key in ctx and e.to_key in node_brief:
-            ctx[e.from_key]["successors"].append(
-                {
-                    **serialize_edge(e),
-                    "node": node_brief[e.to_key],
-                }
-            )
+            ctx[e.from_key]["successors"].append({**serialize_edge(e), "node": node_brief[e.to_key]})
     return ctx
 
 
 @router.get("/briefing")
-def get_research_briefing(scope: str = Query(default="global")):
-    """Return the synthesized AI Field Summary (领域动态综述) with grounded paper citations."""
+def get_research_briefing(
+    scope: str = Query(default="global"),
+    lang: str = Query(default="zh"),
+):
+    target_lang = "en" if lang == "en" else "zh"
     with session_scope() as session:
-        row = session.scalar(select(ResearchBriefing).where(ResearchBriefing.scope == scope))
+        row = session.scalar(
+            select(ResearchBriefing).where(
+                ResearchBriefing.scope == scope,
+                ResearchBriefing.lang == target_lang,
+            )
+        )
         if row is None:
             ensure_research_briefings(session)
-            row = session.scalar(select(ResearchBriefing).where(ResearchBriefing.scope == scope))
+            row = session.scalar(
+                select(ResearchBriefing).where(
+                    ResearchBriefing.scope == scope,
+                    ResearchBriefing.lang == target_lang,
+                )
+            )
         if row is None:
-            row = session.scalar(select(ResearchBriefing).where(ResearchBriefing.scope == "global"))
+            row = session.scalar(
+                select(ResearchBriefing).where(
+                    ResearchBriefing.scope == "global",
+                    ResearchBriefing.lang == target_lang,
+                )
+            )
         if row is None:
             raise HTTPException(status_code=404, detail="Briefing not available")
 
@@ -76,18 +88,22 @@ def get_research_briefing(scope: str = Query(default="global")):
         citations_map: dict[str, dict[str, Any]] = {}
         for a in all_kept:
             pub_dt = a.published_at or infer_published_at(a.arxiv_id)
+            sub = resolve_subtopic_entry(a.title, a.summary_text, a.primary_pillar, a.subtopic or "")
             citations_map[a.canonical_key] = {
                 "canonical_key": a.canonical_key,
                 "short_moniker": infer_moniker(a.title, a.short_moniker or ""),
                 "title": a.title,
+                "title_zh": getattr(a, "title_zh", "") or "",
                 "primary_pillar": a.primary_pillar,
-                "subtopic": infer_subtopic(a.title, a.summary_text, a.primary_pillar, a.subtopic or ""),
+                "subtopic": sub["zh"],
+                "subtopic_en": sub["en"],
                 "published_ym": format_published_ym(pub_dt, a.arxiv_id),
-                "tldr_zh": a.tldr_zh or a.summary_text[:180],
+                "tldr_zh": a.tldr_zh,
+                "tldr_en": getattr(a, "tldr_en", "") or a.summary_text[:180],
                 "has_review": a.id in reviewed_ids,
             }
 
-        available_scopes = list(session.scalars(select(ResearchBriefing.scope)).all())
+        available_scopes = sorted(set(session.scalars(select(ResearchBriefing.scope)).all()))
         return {
             "briefing": serialize_briefing(row, citations_map),
             "available_scopes": available_scopes,
@@ -95,10 +111,13 @@ def get_research_briefing(scope: str = Query(default="global")):
 
 
 @router.post("/briefing/refresh")
-def refresh_research_briefing(scope: str = Query(default="global")):
+def refresh_research_briefing(
+    scope: str = Query(default="global"),
+    lang: str = Query(default="zh"),
+):
     with session_scope() as session:
         ensure_research_briefings(session, refresh_dynamic=True)
-    return get_research_briefing(scope=scope)
+    return get_research_briefing(scope=scope, lang=lang)
 
 
 @router.get("/papers")
@@ -106,17 +125,15 @@ def list_papers(
     stream: str | None = Query(default=None),
     shackle: str | None = Query(default=None),
     subtopic: str | None = Query(default=None),
-    lens: str = Query(default="all"),  # all | deep_read | with_code | bookmarked | bilingual | foundational
-    sort: str = Query(default="chronological"),  # chronological | foundational | recent_discovery
+    lens: str = Query(default="all"),
+    sort: str = Query(default="chronological"),
     q: str | None = Query(default=None),
-    limit: int = Query(default=120, ge=1, le=300),
+    limit: int = Query(default=160, ge=1, le=400),
 ):
-    """Information-centric paper discovery feed (zero pipeline score sorting or SNR thresholds)."""
     with session_scope() as session:
         reviewed_ids = set(session.scalars(select(DeepReview.artifact_id)).all())
         rows = session.scalars(select(TechArtifact).where(TechArtifact.is_filtered_out.is_(False))).all()
         edges = session.scalars(select(LineageEdge)).all()
-
         lineage_lookup = _build_lineage_lookup(rows, edges, reviewed_ids)
 
         epoch_fallback = datetime(1970, 1, 1, tzinfo=timezone.utc)
@@ -134,13 +151,11 @@ def list_papers(
         elif sort == "recent_discovery":
             rows.sort(key=lambda a: (_disc_ts(a), _pub_ts(a)), reverse=True)
         else:
-            # Default: strictly chronological by publication date (newest frontier -> classic roots)
             rows.sort(key=lambda a: (_pub_ts(a), _disc_ts(a)), reverse=True)
 
         items: list[dict[str, Any]] = []
         subtopic_counts: dict[str, int] = {}
         shackle_counts: dict[str, int] = {}
-
         ql = q.strip().lower() if q else ""
 
         for a in rows:
@@ -149,7 +164,7 @@ def list_papers(
                 has_review=(a.id in reviewed_ids),
                 lineage_context=lineage_lookup.get(a.canonical_key, {"predecessors": [], "successors": []}),
             )
-            subtopic_counts[item["subtopic"]] = subtopic_counts.get(item["subtopic"], 0) + 1
+            subtopic_counts[item["subtopic_id"]] = subtopic_counts.get(item["subtopic_id"], 0) + 1
             for sh in item["shackles"]:
                 shackle_counts[sh] = shackle_counts.get(sh, 0) + 1
 
@@ -157,7 +172,7 @@ def list_papers(
                 continue
             if shackle and shackle != "all" and shackle not in item["shackles"]:
                 continue
-            if subtopic and subtopic != "all" and item["subtopic"] != subtopic:
+            if subtopic and subtopic != "all" and item["subtopic_id"] != subtopic and item["subtopic"] != subtopic:
                 continue
             if lens == "deep_read" and not item["has_review"]:
                 continue
@@ -172,11 +187,10 @@ def list_papers(
 
             if ql:
                 labs = " ".join(item.get("enrichment", {}).get("scholar", {}).get("labs", []) or [])
-                hl = item.get("highlights", {})
                 hay = (
-                    f"{item['title']} {item['short_moniker']} {item['subtopic']} "
-                    f"{item['authors']} {labs} {item['tldr_zh']} {hl.get('executive_summary', '')} "
-                    f"{hl.get('mechanism_delta', '')} {item['canonical_key']}"
+                    f"{item['title']} {item['title_zh']} {item['short_moniker']} "
+                    f"{item['subtopic']} {item['subtopic_en']} {item['authors']} {labs} "
+                    f"{item['tldr_zh']} {item['tldr_en']} {item['canonical_key']}"
                 ).lower()
                 if ql not in hay:
                     continue

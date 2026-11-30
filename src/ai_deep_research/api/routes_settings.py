@@ -21,7 +21,7 @@ router = APIRouter(prefix="/api/settings", tags=["settings"])
 DEFAULT_PREFERENCES: dict[str, Any] = {
     "locale": "zh",
     "theme": "light",  # light | dark | system
-    "title_display": "original",  # original | bilingual
+    "title_display": "bilingual",  # bilingual (distilled headline + citation) | original
     "default_inspector_open": True,
 }
 

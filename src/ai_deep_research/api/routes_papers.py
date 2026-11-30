@@ -131,10 +131,11 @@ def list_papers(
     stream: str | None = Query(default=None),
     shackle: str | None = Query(default=None),
     subtopic: str | None = Query(default=None),
+    tag: str | None = Query(default=None),
     lens: str = Query(default="all"),
     sort: str = Query(default="chronological"),
     q: str | None = Query(default=None),
-    limit: int = Query(default=160, ge=1, le=400),
+    limit: int = Query(default=220, ge=1, le=500),
 ):
     with session_scope() as session:
         reviewed_ids = set(
@@ -169,6 +170,7 @@ def list_papers(
         items: list[dict[str, Any]] = []
         subtopic_counts: dict[str, int] = {}
         shackle_counts: dict[str, int] = {}
+        tag_facets: dict[str, dict[str, Any]] = {}
         ql = q.strip().lower() if q else ""
 
         for a in rows:
@@ -181,6 +183,16 @@ def list_papers(
             subtopic_counts[item["subtopic_id"]] = subtopic_counts.get(item["subtopic_id"], 0) + 1
             for sh in item["shackles"]:
                 shackle_counts[sh] = shackle_counts.get(sh, 0) + 1
+            for st in item["semantic_tags"]:
+                tid = st["id"]
+                if tid not in tag_facets:
+                    tag_facets[tid] = {"id": tid, "zh": st["zh"], "en": st["en"], "is_custom": False, "count": 0}
+                tag_facets[tid]["count"] += 1
+            for ct in item["custom_tags"]:
+                cid = f"custom:{ct}"
+                if cid not in tag_facets:
+                    tag_facets[cid] = {"id": cid, "zh": ct, "en": ct, "is_custom": True, "count": 0}
+                tag_facets[cid]["count"] += 1
 
             if stream and stream != "all" and item["primary_pillar"] != stream:
                 continue
@@ -188,11 +200,17 @@ def list_papers(
                 continue
             if subtopic and subtopic != "all" and item["subtopic_id"] != subtopic and item["subtopic"] != subtopic:
                 continue
+            if tag and tag != "all":
+                all_tag_ids = {t["id"] for t in item["semantic_tags"]} | {f"custom:{c}" for c in item["custom_tags"]} | set(item["custom_tags"])
+                if tag not in all_tag_ids:
+                    continue
             if lens == "deep_read" and not item["has_review"]:
                 continue
             if lens == "with_code" and not item["github_repo"]:
                 continue
             if lens == "bookmarked" and not item["is_bookmarked"]:
+                continue
+            if lens == "with_notes" and item["note_count"] == 0:
                 continue
             if lens == "bilingual" and not item["is_bilingual"]:
                 continue
@@ -201,9 +219,12 @@ def list_papers(
 
             if ql:
                 labs = " ".join(item.get("enrichment", {}).get("scholar", {}).get("labs", []) or [])
+                tags_str = " ".join(
+                    [f"{t['zh']} {t['en']}" for t in item["semantic_tags"]] + item["custom_tags"]
+                )
                 hay = (
-                    f"{item['title']} {item['title_zh']} {item['short_moniker']} "
-                    f"{item['subtopic']} {item['subtopic_en']} {item['authors']} {labs} "
+                    f"{item['title']} {item['title_zh']} {item['headline_en']} {item['short_moniker']} "
+                    f"{item['subtopic']} {item['subtopic_en']} {item['authors']} {labs} {tags_str} "
                     f"{item['tldr_zh']} {item['tldr_en']} {item['canonical_key']}"
                 ).lower()
                 if ql not in hay:
@@ -213,12 +234,17 @@ def list_papers(
             if len(items) >= limit:
                 break
 
+        sorted_tags = sorted(
+            tag_facets.values(),
+            key=lambda x: (0 if x["is_custom"] else 1, -x["count"], x["id"]),
+        )
         return {
             "items": items,
             "total": len(items),
             "facets": {
                 "subtopics": subtopic_counts,
                 "shackles": shackle_counts,
+                "tags": sorted_tags,
                 "deep_read_count": len(reviewed_ids),
                 "bookmarked_count": sum(1 for r in rows if r.is_bookmarked),
             },
@@ -234,3 +260,21 @@ def toggle_paper_bookmark(canonical_key: str):
         art.is_bookmarked = not bool(art.is_bookmarked)
         session.flush()
         return {"canonical_key": art.canonical_key, "is_bookmarked": bool(art.is_bookmarked)}
+
+
+@router.post("/papers/{canonical_key:path}/tags")
+def update_paper_custom_tags(canonical_key: str, body: dict[str, Any]):
+    import json
+
+    raw_tags = body.get("custom_tags") if "custom_tags" in body else body.get("tags")
+    if not isinstance(raw_tags, list):
+        raise HTTPException(status_code=400, detail="custom_tags must be a list of strings")
+    cleaned = list(dict.fromkeys(str(t).strip()[:32] for t in raw_tags if str(t).strip()))
+
+    with session_scope() as session:
+        art = session.scalar(select(TechArtifact).where(TechArtifact.canonical_key == canonical_key))
+        if art is None:
+            raise HTTPException(status_code=404, detail=f"Paper '{canonical_key}' not found")
+        art.custom_tags_json = json.dumps(cleaned, ensure_ascii=False)
+        session.flush()
+        return {"canonical_key": art.canonical_key, "custom_tags": cleaned}

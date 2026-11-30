@@ -69,14 +69,14 @@ export function DisplayEquationBlock({
   };
 
   return (
-    <div className="my-3.5 overflow-hidden rounded-lg border border-[#E6E2D6] bg-white">
-      <div className="flex items-center justify-between border-b border-[#F0EDE4] bg-[#FAF8F4] px-3 py-1.5 text-[11px] font-mono text-[#7D7A71]">
+    <div className="my-3.5 overflow-hidden rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)]">
+      <div className="flex items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-panel)] px-3 py-1.5 text-[11px] font-mono text-[var(--ink-secondary)]">
         <span>{label || l("数学方程", "Equation")}</span>
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => setShowRaw((v) => !v)}
-            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-[#EFECE3] hover:text-[#161614] transition-colors"
+            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)] transition-colors"
           >
             {showRaw ? <Eye className="h-3 w-3" /> : <Code2 className="h-3 w-3" />}
             {showRaw ? l("渲染视图", "Rendered") : l("LaTeX 源码", "LaTeX")}
@@ -84,7 +84,7 @@ export function DisplayEquationBlock({
           <button
             type="button"
             onClick={handleCopy}
-            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-[#EFECE3] hover:text-[#161614] transition-colors"
+            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)] transition-colors"
           >
             {copied ? <Check className="h-3 w-3 text-[#366857]" /> : <Copy className="h-3 w-3" />}
             {copied ? l("已复制", "Copied") : l("复制", "Copy")}
@@ -97,7 +97,7 @@ export function DisplayEquationBlock({
         </pre>
       ) : (
         <div
-          className="overflow-x-auto px-4 py-3 text-[#161614]"
+          className="overflow-x-auto px-4 py-3 text-[var(--ink-primary)]"
           dangerouslySetInnerHTML={{ __html: html }}
         />
       )}

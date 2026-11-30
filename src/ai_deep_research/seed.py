@@ -18,6 +18,7 @@ from ai_deep_research.briefing import (
     normalize_highlights_payload,
     shorten_delta_label,
     shorten_delta_label_en,
+    synthesize_distilled_headlines,
 )
 from ai_deep_research.config import settings
 from ai_deep_research.models import DeepReview, LineageEdge, ResearchHypothesis, ResearchNote, TechArtifact
@@ -33,30 +34,57 @@ def _parse_dt(val: str | None, arxiv_id: str | None) -> datetime | None:
 
 
 SEED_TITLE_ZH: dict[str, str] = {
-    "arxiv:2407.04620": "测试期学习：具备高表达力神经网络隐状态的循环架构",
-    "arxiv:2501.00663": "Titans：在测试期学习长期神经记忆",
-    "arxiv:2412.06464": "门控增量网络：用 Delta 规则改进 Mamba2",
-    "arxiv:2312.00752": "Mamba：基于选择性状态空间的线性时间序列建模",
-    "arxiv:2412.06769": "Coconut：训练大语言模型在连续潜空间中推理",
-    "arxiv:2502.05171": "基于循环深度的潜空间推理测试期计算扩展",
-    "arxiv:2412.09871": "字节潜空间 Transformer：动态熵分块优于静态词元",
-    "arxiv:2502.11089": "原生稀疏注意力：硬件对齐且端到端可训练的稀疏注意力",
-    "arxiv:2201.02177": "顿悟现象：小规模算法数据集上超越过拟合的延迟泛化",
-    "arxiv:2502.16982": "Muon 优化器在大规模语言模型预训练中的可扩展性",
-    "arxiv:2409.11321": "SOAP：在 Shampoo 旋转特征基上运行稳定 Adam",
-    "arxiv:2203.03466": "张量程序 V：基于最大更新参数化的大网络零样本超参迁移",
-    "arxiv:2501.12948": "DeepSeek-R1：通过纯强化学习激发语言模型推理能力",
-    "arxiv:2503.14476": "DAPO：面向大规模推理模型的开源强化学习系统与熵控制",
-    "arxiv:2301.04104": "DreamerV3：通过通用潜空间世界模型掌握异构领域",
-    "arxiv:2301.08243": "I-JEPA：基于联合嵌入预测架构的抽象表征自监督学习",
-    "arxiv:2402.15391": "Genie：从无标注互联网视频学习生成式可交互环境",
-    "arxiv:2306.13812": "深度持续学习中的可塑性丧失与持续反向传播修复",
-    "arxiv:2210.14215": "基于算法蒸馏的上下文内强化学习",
-    "arxiv:2209.11208": "VeLO：通过大规模元演化训练通用可学习优化器",
-    "arxiv:2505.22954": "达尔文哥德尔机：自修改智能体的开放式演化",
-    "arxiv:2408.06292": "AI Scientist：迈向全流程自动化的开放科学发现",
-    "arxiv:2312.02096": "FunSearch：利用大模型程序进化搜索实现新数学发现",
-    "arxiv:1911.01547": "论智能的度量：技能获取效率与抽象推理语料库",
+    "arxiv:2407.04620": "TTT · 把隐藏状态升级为推理期梯度更新的快权重网络",
+    "arxiv:2501.00663": "Titans · 惊奇度动量与遗忘门驱动的测试期长期神经记忆",
+    "arxiv:2412.06464": "Gated DeltaNet · 融合门控衰减与 Delta 纠错擦写的线性记忆",
+    "arxiv:2312.00752": "Mamba · 输入依赖选择性状态空间的线性序列建模",
+    "arxiv:2412.06769": "Coconut · 绕过离散词表在连续隐状态空间直接推演思维链",
+    "arxiv:2502.05171": "Recurrent Depth · 权重共享循环深度扩展潜空间测试期算力",
+    "arxiv:2412.09871": "BLT · 用信息熵动态字节分块取代静态词表分词",
+    "arxiv:2502.11089": "NSA · 硬件对齐且端到端可训练的原生分层稀疏注意力",
+    "arxiv:2201.02177": "Grokking · 过拟合很久后突然涌现泛化的相变动力学",
+    "arxiv:2502.16982": "Muon · 矩阵谱正交化更新实现百亿参数高效稳定预训练",
+    "arxiv:2409.11321": "SOAP · 在二阶特征旋转基底上运行对角自适应更新",
+    "arxiv:2203.03466": "μP · 跨宽度规模零样本直接迁移最优学习率的参数化律",
+    "arxiv:2501.12948": "DeepSeek-R1 · 仅靠客观结果奖励自发涌现长推理与反思",
+    "arxiv:2503.14476": "DAPO · 解耦上下裁剪防止大规模推理强化学习熵坍缩",
+    "arxiv:2301.04104": "DreamerV3 · 单一潜空间世界模型跨异构环境通用控制",
+    "arxiv:2301.08243": "I-JEPA · 在抽象表征空间而非像素空间做自监督预测",
+    "arxiv:2402.15391": "Genie · 从无动作标注视频自监督涌现可交互生成式世界",
+    "arxiv:2306.13812": "Continual Backprop · 选择性重置休眠神经元修复持续学习可塑性丧失",
+    "arxiv:2210.14215": "Algorithm Distillation · 跨回合轨迹压缩实现上下文内强化学习",
+    "arxiv:2209.11208": "VeLO · 元演化训练通用神经网络优化器取代手工学习率调度",
+    "arxiv:2505.22954": "Darwin Gödel Machine · 代码自改写与种群归档驱动的自进化智能体",
+    "arxiv:2408.06292": "AI Scientist · 从构思、编码实验到撰稿审稿的端到端科研闭环",
+    "arxiv:2312.02096": "FunSearch · 大模型程序变异结合确定性评估发现全新数学构造",
+    "arxiv:1911.01547": "ARC · 以极少样本抽象程序归纳效率重新定义通用智能度量",
+}
+
+SEED_HEADLINE_EN: dict[str, str] = {
+    "arxiv:2407.04620": "TTT · Hidden States as Self-Supervised Fast-Weight Networks",
+    "arxiv:2501.00663": "Titans · Surprise-Momentum Neural Long-Term Memory at Test Time",
+    "arxiv:2412.06464": "Gated DeltaNet · Scalar Decay Meets Surgical Delta-Rule Memory",
+    "arxiv:2312.00752": "Mamba · Input-Selective Linear-Time State Space Sequence Modeling",
+    "arxiv:2412.06769": "Coconut · Multi-Branch Reasoning in Continuous Latent Space",
+    "arxiv:2502.05171": "Recurrent Depth · Test-Time Compute via Weight-Tied Latent Loops",
+    "arxiv:2412.09871": "Byte Latent Transformer · Entropy-Driven Dynamic Patching Over Tokens",
+    "arxiv:2502.11089": "Native Sparse Attention · Hardware-Aligned Trainable Hierarchical Sparsity",
+    "arxiv:2201.02177": "Grokking · Delayed Generalization Phase Transitions Past Overfitting",
+    "arxiv:2502.16982": "Muon · Newton-Schulz Orthogonalized Updates for Frontier LLM Scaling",
+    "arxiv:2409.11321": "SOAP · Running Adam in Shampoo's Eigenbasis for Fast Pretraining",
+    "arxiv:2203.03466": "μP · Zero-Shot Hyperparameter Transfer Across Model Widths",
+    "arxiv:2501.12948": "DeepSeek-R1 · Emergent Self-Verification via Pure Outcome RL",
+    "arxiv:2503.14476": "DAPO · Asymmetric Clipping Against Policy Entropy Collapse in RLVR",
+    "arxiv:2301.04104": "DreamerV3 · Mastering Diverse Domains via Latent World Imagination",
+    "arxiv:2301.08243": "I-JEPA · Self-Supervised Prediction in Abstract Representation Space",
+    "arxiv:2402.15391": "Genie · Action-Controllable Worlds Learned from Unlabeled Video",
+    "arxiv:2306.13812": "Continual Backprop · Curing Plasticity Loss via Selective Unit Reset",
+    "arxiv:2210.14215": "Algorithm Distillation · In-Context RL from Training Histories",
+    "arxiv:2209.11208": "VeLO · Meta-Evolved Learned Optimizers Without Schedule Tuning",
+    "arxiv:2505.22954": "Darwin Gödel Machine · Archive-Driven Self-Rewriting Coding Agents",
+    "arxiv:2408.06292": "The AI Scientist · End-to-End Automated Hypothesis, Code & Paper Loop",
+    "arxiv:2312.02096": "FunSearch · Mathematical Discovery via LLM Program Evolution",
+    "arxiv:1911.01547": "Measure of Intelligence · Skill-Acquisition Efficiency & ARC",
 }
 
 EDGE_EN_TRANSLATIONS: dict[tuple[str, str], tuple[str, str]] = {
@@ -471,6 +499,45 @@ EXEMPLAR_DEEP_READS: dict[str, dict[str, Any]] = {
         "equations": [],
         "code": [],
         "deconstruction_md": (
+            "## 问题本质：用指数遗忘门补齐精准联想擦写的动力学拼图\n\n"
+            "Mamba-2 的标量全局衰减 $\\alpha_t S_{t-1}$ 擅长快速清空一整段过期上下文，却无法单独针对某个特定键精确改写旧值；而经典 DeltaNet 的误差纠错项 $(v_t - S_{t-1} k_t) k_t^\\top$ 擅长定向擦写，却在面临突发话题切换时缺乏批量遗忘能力。**Gated DeltaNet** 将两种机制正交融合为统一矩阵状态更新律：\n\n"
+            "$$\n"
+            "S_t = S_{t-1} \\bigl( \\alpha_t (I - \\beta_t k_t k_t^\\top) \\bigr) + \\beta_t v_t k_t^\\top\n"
+            "$$\n\n"
+            "通过构造基于 WY 表示的分块硬件并行算法（Chunkwise Parallel Form），该非对称门控-纠错转移依然能在现代 GPU 张量核上以矩阵乘法高效并行训练。"
+        ),
+        "deconstruction_en_md": (
+            "## First Principles: Unifying Scalar Decay and Targeted Associative Erasure\n\n"
+            "Mamba-2's uniform decay $\\alpha_t S_{t-1}$ clears entire stale contexts rapidly but cannot surgically overwrite an individual key, whereas DeltaNet's Householder-like update $(v_t - S_{t-1} k_t) k_t^\\top$ performs targeted key-value edits yet struggles with abrupt topic shifts. **Gated DeltaNet** fuses both mechanisms orthogonally:\n\n"
+            "$$\n"
+            "S_t = S_{t-1} \\bigl( \\alpha_t (I - \\beta_t k_t k_t^\\top) \\bigr) + \\beta_t v_t k_t^\\top\n"
+            "$$\n\n"
+            "Using an extended WY representation for chunkwise parallelization, Gated DeltaNet preserves high Tensor Core utilization while strictly dominating both Mamba-2 and vanilla DeltaNet on needle-in-a-haystack associative recall."
+        ),
+        "critique_md": (
+            "## 关键实证与架构边界\n\n"
+            "- **联想召回与长文本双优**：在多查询联想召回（MQAR）、代码补全与长文档理解任务上全面超越同参数规模 Mamba-2 与纯 DeltaNet。\n"
+            "- **固定阶数矩阵状态仍存信息论上限**：尽管擦写效率大幅提升，状态容量仍受限于 $d_k \\times d_v$ 线性外积空间；对于需要精确逐字拷贝超长密文的极端场景，仍需与稀疏滑动窗口注意力混合部署。"
+        ),
+        "critique_en_md": (
+            "## Empirical Verdict & Capacity Boundaries\n\n"
+            "- **Dominates Pure Decay & Pure Delta**: Consistently outperforms iso-parameter Mamba-2 and DeltaNet across associative recall, code, and long-context benchmarks.\n"
+            "- **Fixed Matrix Rank Ceiling**: State capacity remains bounded by $O(d_k d_v)$; exact verbatim copying over very high-entropy spans still benefits from hybridizing with sparse sliding-window attention."
+        ),
+        "synthesis_md": (
+            "## 谱系定位与研究启示\n\n"
+            "Gated DeltaNet 标志着线性复杂度序列模型完成了「1960 年代 Widrow-Hoff 纠错律」与「现代选择性状态空间遗忘门」的工程合流，现已成为新一代混合线性架构（如 Qwen3-Next 等混合层设计）的标准循环记忆算子。"
+        ),
+        "synthesis_en_md": (
+            "## Lineage Position & Research Takeaways\n\n"
+            "Gated DeltaNet completes the synthesis of 1960s Widrow-Hoff associative error correction with modern hardware-aware state-space gating, establishing the default linear-memory block for modern hybrid architectures."
+        ),
+        "hypotheses": [],
+    },
+    "arxiv:2412.06769": {
+        "equations": [],
+        "code": [],
+        "deconstruction_md": (
             "## 问题本质：自然语言词表并非思维推演的最优基底\n\n"
             "显式思维链（CoT）迫使模型每走一步都把高维隐表示投影回离散词表采样——大量算力消耗在语法连接词上，且一旦采样选错分支就难以并行保留多种假设。**Coconut（连续思维链）** 在潜推理模式下直接将最后一层隐状态 $h_t \\in \\mathbb{R}^d$ 绕过词表解码器，原封不动送回下一时刻输入嵌入：\n\n"
             "$$\n"
@@ -754,7 +821,7 @@ def seed_lineage_data(session: Session, seed_path: Path | None = None) -> tuple[
 
     session.flush()
 
-    # Sanitize & backfill ALL papers in DB (cleaning any mixed-language radar entries in existing DBs!)
+    # Sanitize & backfill ALL papers in DB (cleaning any mixed-language radar entries & distilling headlines!)
     all_papers = session.scalars(select(TechArtifact)).all()
     for p in all_papers:
         if p.published_at is None and p.arxiv_id:
@@ -762,6 +829,18 @@ def seed_lineage_data(session: Session, seed_path: Path | None = None) -> tuple[
         if not p.short_moniker:
             p.short_moniker = infer_moniker(p.title)
         p.subtopic = infer_subtopic(p.title, p.summary_text, p.primary_pillar, p.subtopic)
+
+        zh_head, en_head = synthesize_distilled_headlines(
+            title=p.title,
+            summary_text=p.summary_text,
+            primary_pillar=p.primary_pillar,
+            short_moniker=p.short_moniker,
+            explicit_zh=SEED_TITLE_ZH.get(p.canonical_key, p.title_zh or ""),
+            explicit_en=SEED_HEADLINE_EN.get(p.canonical_key, getattr(p, "headline_en", "") or ""),
+        )
+        p.title_zh = zh_head
+        p.headline_en = en_head
+
         shackles = json.loads(p.shackles_json or "[]")
         clean_zh, clean_en, bi_hl = normalize_highlights_payload(
             p.highlights_json,

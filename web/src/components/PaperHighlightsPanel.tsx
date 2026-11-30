@@ -11,7 +11,9 @@ import {
   ExternalLink,
   GitFork,
   NotebookPen,
+  Plus,
   Sparkles,
+  Tag,
 } from "lucide-react";
 import { ArtifactItem, paperHref } from "@/lib/api";
 import { useWorkbench } from "@/lib/i18n";
@@ -19,19 +21,22 @@ import {
   getPillarMeta,
   RELATION_META,
   ROLE_META,
-  SHACKLE_META,
 } from "@/lib/pillars";
 
 interface PaperHighlightsPanelProps {
   paper: ArtifactItem | null;
   onSelectNeighbor: (canonicalKey: string) => void;
   onToggleBookmark: (canonicalKey: string) => void;
+  onClickTag?: (tagId: string) => void;
+  onUpdateCustomTags?: (canonicalKey: string, nextTags: string[]) => Promise<void>;
 }
 
 export function PaperHighlightsPanel({
   paper,
   onSelectNeighbor,
   onToggleBookmark,
+  onClickTag,
+  onUpdateCustomTags,
 }: PaperHighlightsPanelProps) {
   const {
     locale,
@@ -43,13 +48,14 @@ export function PaperHighlightsPanel({
     edgeShortDelta,
   } = useWorkbench();
   const [copied, setCopied] = useState(false);
+  const [newTagInput, setNewTagInput] = useState("");
 
   if (!paper) {
     return (
       <div className="card-elevated rounded-2xl p-7 text-center text-xs text-[var(--ink-secondary)]">
         {l(
-          "在左侧文献表中点击任意论文，即可在此速览 AI 提炼重点与族谱位置。",
-          "Select any paper from the list to inspect its AI-distilled highlights and lineage context."
+          "在左侧文献表格中点击任意一行，即可在此检视 AI 提炼重点、管理自定义标签与查看族谱位置。",
+          "Select any row in the papers table to inspect AI-distilled highlights, manage filter tags, and trace lineage."
         )}
       </div>
     );
@@ -61,6 +67,8 @@ export function PaperHighlightsPanel({
   const preds = paper.lineage_context?.predecessors || [];
   const succs = paper.lineage_context?.successors || [];
   const labs = paper.enrichment?.scholar?.labs || [];
+  const semTags = paper.semantic_tags || [];
+  const customTags = paper.custom_tags || [];
   const roleLabel =
     locale === "zh"
       ? ROLE_META[paper.lineage_role]?.zh || "核心文献"
@@ -70,6 +78,26 @@ export function PaperHighlightsPanel({
     navigator.clipboard.writeText(paper.canonical_key);
     setCopied(true);
     setTimeout(() => setCopied(false), 1400);
+  };
+
+  const handleAddCustomTag = async () => {
+    const val = newTagInput.trim();
+    if (!val || !onUpdateCustomTags) {
+      setNewTagInput("");
+      return;
+    }
+    if (!customTags.includes(val)) {
+      await onUpdateCustomTags(paper.canonical_key, [...customTags, val]);
+    }
+    setNewTagInput("");
+  };
+
+  const handleRemoveCustomTag = async (tg: string) => {
+    if (!onUpdateCustomTags) return;
+    await onUpdateCustomTags(
+      paper.canonical_key,
+      customTags.filter((x) => x !== tg)
+    );
   };
 
   return (
@@ -94,7 +122,7 @@ export function PaperHighlightsPanel({
           <button
             type="button"
             onClick={() => onToggleBookmark(paper.canonical_key)}
-            title={l("加入待读清单 (快捷键 B)", "Bookmark paper (Shortcut B)")}
+            title={l("收藏文献 (快捷键 B)", "Bookmark paper (Shortcut B)")}
             className={`rounded-md p-1.5 transition-colors ${
               paper.is_bookmarked
                 ? "bg-[var(--accent-terracotta)]/15 text-[var(--accent-terracotta)]"
@@ -138,18 +166,6 @@ export function PaperHighlightsPanel({
             <span className="rounded bg-[var(--bg-subtle)] px-2 py-0.5 font-medium text-[var(--ink-body)]">
               {roleLabel}
             </span>
-            {paper.shackles.map((sh) => {
-              const sm = SHACKLE_META[sh];
-              const lbl = sm ? (locale === "zh" ? sm.zh : sm.en) : sh;
-              return (
-                <span
-                  key={sh}
-                  className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5 text-[var(--ink-secondary)]"
-                >
-                  {lbl}
-                </span>
-              );
-            })}
             {paper.github_repo && (
               <a
                 href={`https://github.com/${paper.github_repo}`}
@@ -162,11 +178,14 @@ export function PaperHighlightsPanel({
             )}
           </div>
 
+          {/* Distilled Conceptual Headline + Original Citation Subtitle */}
           <h2 className="font-serif-editorial text-[17.5px] font-semibold leading-snug text-[var(--ink-primary)]">
             {paperTitle(paper)}
           </h2>
           {secondaryTitle && (
-            <div className="text-xs text-[var(--ink-secondary)]">{secondaryTitle}</div>
+            <div className="text-xs leading-snug text-[var(--ink-muted)]">
+              {secondaryTitle}
+            </div>
           )}
 
           {(labs.length > 0 || paper.authors) && (
@@ -175,6 +194,70 @@ export function PaperHighlightsPanel({
               {paper.authors}
             </p>
           )}
+        </div>
+
+        {/* Filter Tags & Custom Tag Editor */}
+        <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/40 p-3 space-y-2">
+          <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-[var(--ink-muted)]">
+            <Tag className="h-3 w-3" />
+            <span>{l("特征标签与自定义分类", "Filter & Custom Tags")}</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+            {semTags.map((st) => (
+              <button
+                key={st.id}
+                type="button"
+                onClick={() => onClickTag?.(st.id)}
+                className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5 text-[var(--ink-body)] hover:border-[var(--accent-terracotta)] hover:text-[var(--accent-terracotta)] transition-colors"
+              >
+                #{locale === "zh" ? st.zh : st.en}
+              </button>
+            ))}
+            {customTags.map((ct) => (
+              <span
+                key={ct}
+                className="inline-flex items-center gap-1 rounded-md border border-[var(--accent-terracotta)]/35 bg-[var(--accent-terracotta)]/12 px-2 py-0.5 text-[var(--accent-terracotta)] font-medium"
+              >
+                <button
+                  type="button"
+                  onClick={() => onClickTag?.(`custom:${ct}`)}
+                  className="hover:underline"
+                >
+                  #{ct}
+                </button>
+                {onUpdateCustomTags && (
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveCustomTag(ct)}
+                    className="opacity-75 hover:opacity-100"
+                    title={l("移除标签", "Remove tag")}
+                  >
+                    ×
+                  </button>
+                )}
+              </span>
+            ))}
+
+            {onUpdateCustomTags && (
+              <div className="inline-flex items-center gap-1 rounded-md border border-dashed border-[var(--border-strong)] px-2 py-0.5">
+                <Plus className="h-2.5 w-2.5 text-[var(--ink-muted)]" />
+                <input
+                  type="text"
+                  value={newTagInput}
+                  onChange={(e) => setNewTagInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === ",") {
+                      e.preventDefault();
+                      handleAddCustomTag();
+                    }
+                  }}
+                  onBlur={handleAddCustomTag}
+                  placeholder={l("添加标签…", "Add tag…")}
+                  className="w-18 bg-transparent text-[11px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none"
+                />
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Dedicated AI Executive Summary */}
@@ -254,9 +337,6 @@ export function PaperHighlightsPanel({
                         <span className="font-medium text-[var(--ink-primary)] group-hover:text-[var(--accent-terracotta)] truncate">
                           {edge.node?.short_moniker || edge.from_key}
                         </span>
-                        <span className="font-mono text-[10px] text-[var(--ink-muted)]">
-                          {edge.node?.published_ym}
-                        </span>
                       </div>
                       <p className="text-[11px] text-[var(--ink-secondary)] truncate">
                         Δ {edgeShortDelta(edge)}
@@ -285,9 +365,6 @@ export function PaperHighlightsPanel({
                         </span>
                         <span className="font-medium text-[var(--ink-primary)] group-hover:text-[var(--accent-terracotta)] truncate">
                           {edge.node?.short_moniker || edge.to_key}
-                        </span>
-                        <span className="font-mono text-[10px] text-[var(--ink-muted)]">
-                          {edge.node?.published_ym}
                         </span>
                       </div>
                       <p className="text-[11px] text-[var(--ink-secondary)] truncate">

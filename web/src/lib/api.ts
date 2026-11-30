@@ -75,12 +75,27 @@ export interface LineageEdgeItem {
   node?: LineageNodeBrief | null;
 }
 
+export interface PaperSemanticTag {
+  id: string;
+  zh: string;
+  en: string;
+}
+
+export interface PaperTagFacet {
+  id: string;
+  zh: string;
+  en: string;
+  is_custom: boolean;
+  count: number;
+}
+
 export interface ArtifactItem {
   id: number;
   canonical_key: string;
   artifact_type: string;
   title: string;
   title_zh: string;
+  headline_en?: string;
   short_moniker: string;
   authors: string;
   primary_url: string;
@@ -91,6 +106,8 @@ export interface ArtifactItem {
   primary_pillar: string;
   secondary_pillars: string[];
   shackles: string[];
+  semantic_tags?: PaperSemanticTag[];
+  custom_tags?: string[];
   subtopic_id: string;
   subtopic: string;
   subtopic_en: string;
@@ -167,6 +184,7 @@ export interface PapersFeedResponse {
   facets: {
     subtopics: Record<string, number>;
     shackles: Record<string, number>;
+    tags?: PaperTagFacet[];
     deep_read_count: number;
     bookmarked_count: number;
   };
@@ -420,6 +438,77 @@ export interface WorkbenchSettingsResponse {
     triage_model: string;
     deep_read_model: string;
   };
+}
+
+export interface OntologyEra {
+  index: number;
+  short_zh: string;
+  short_en: string;
+  subtitle_zh: string;
+  subtitle_en: string;
+}
+
+export interface OntologyLane {
+  id: string;
+  name_zh: string;
+  name_en: string;
+  desc_zh: string;
+  desc_en: string;
+  hex: string;
+}
+
+export interface OntologyLinkedPaper {
+  canonical_key: string;
+  short_moniker: string;
+  title: string;
+  title_zh: string;
+  headline_en?: string;
+  primary_pillar: string;
+  published_ym: string;
+  has_review: boolean;
+}
+
+export interface OntologyNode {
+  id: string;
+  lane: string;
+  era_index: number;
+  year_hint: string;
+  is_modern_synthesis: boolean;
+  name_zh: string;
+  name_en: string;
+  short_zh: string;
+  short_en: string;
+  subtitle_zh: string;
+  subtitle_en: string;
+  formula: string;
+  demystified_zh: string;
+  demystified_en: string;
+  role_zh: string;
+  role_en: string;
+  properties_zh: string[];
+  properties_en: string[];
+  why_important_zh: string;
+  why_important_en: string;
+  limitations_zh: string;
+  limitations_en: string;
+  paper_keys: string[];
+  linked_papers: OntologyLinkedPaper[];
+}
+
+export interface OntologyEdge {
+  id: number;
+  from_id: string;
+  to_id: string;
+  relation: "generalizes" | "recombines" | "fixes_bottleneck" | "dual_of";
+  delta_zh: string;
+  delta_en: string;
+}
+
+export interface KnowledgeOntologyResponse {
+  eras: OntologyEra[];
+  lanes: OntologyLane[];
+  nodes: OntologyNode[];
+  edges: OntologyEdge[];
 }
 
 export function paperHref(canonicalKey: string): string {

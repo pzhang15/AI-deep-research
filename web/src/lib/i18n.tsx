@@ -27,8 +27,8 @@ interface WorkbenchContextValue {
   setInspectorOpen: (open: boolean) => void;
   toggleInspector: () => void;
   l: (zh: string, en: string) => string;
-  paperTitle: (p: { title: string; title_zh?: string }) => string;
-  paperSecondaryTitle: (p: { title: string; title_zh?: string }) => string | null;
+  paperTitle: (p: { title: string; title_zh?: string; headline_en?: string }) => string;
+  paperSecondaryTitle: (p: { title: string; title_zh?: string; headline_en?: string }) => string | null;
   paperSubtopic: (p: { subtopic?: string; subtopic_en?: string }) => string;
   paperThesis: (p: { tldr_zh: string; tldr_en?: string; summary_text?: string }) => string;
   paperHighlights: (p: ArtifactItem) => PaperHighlights;
@@ -46,7 +46,7 @@ const WorkbenchContext = createContext<WorkbenchContextValue | null>(null);
 
 const STORAGE_LOCALE_KEY = "principia:locale";
 const STORAGE_THEME_KEY = "principia:theme";
-const STORAGE_TITLE_KEY = "principia:title_display";
+const STORAGE_TITLE_KEY = "principia:title_display_v5";
 const STORAGE_INSPECTOR_KEY = "principia:inspector_open";
 
 function applyDomTheme(mode: ThemeMode, animate = false): "light" | "dark" {
@@ -68,7 +68,7 @@ export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
   const [locale, setLocaleState] = useState<Locale>("zh");
   const [theme, setThemeState] = useState<ThemeMode>("light");
   const [resolvedTheme, setResolvedTheme] = useState<"light" | "dark">("light");
-  const [titleDisplay, setTitleDisplayState] = useState<TitleDisplay>("original");
+  const [titleDisplay, setTitleDisplayState] = useState<TitleDisplay>("bilingual");
   const [inspectorOpen, setInspectorOpenState] = useState<boolean>(true);
 
   useEffect(() => {
@@ -101,8 +101,8 @@ export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
           setThemeState(res.preferences.theme);
           setResolvedTheme(applyDomTheme(res.preferences.theme, false));
         }
-        if (!window.localStorage.getItem(STORAGE_TITLE_KEY)) {
-          setTitleDisplayState(res.preferences.title_display || "original");
+        if (!window.localStorage.getItem(STORAGE_TITLE_KEY) && res.preferences.title_display) {
+          setTitleDisplayState(res.preferences.title_display);
         }
       })
       .catch(() => {});
@@ -195,18 +195,25 @@ export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
   );
 
   const paperTitle = useCallback(
-    (p: { title: string; title_zh?: string }) => {
-      if (locale === "zh" && titleDisplay === "bilingual" && p.title_zh) {
-        return p.title_zh;
+    (p: { title: string; title_zh?: string; headline_en?: string }) => {
+      if (titleDisplay === "original") {
+        return p.title;
       }
-      return p.title;
+      if (locale === "zh") {
+        return p.title_zh || p.title;
+      }
+      return p.headline_en || p.title;
     },
     [locale, titleDisplay]
   );
 
   const paperSecondaryTitle = useCallback(
-    (p: { title: string; title_zh?: string }) => {
-      if (locale === "zh" && titleDisplay === "bilingual" && p.title_zh) {
+    (p: { title: string; title_zh?: string; headline_en?: string }) => {
+      if (titleDisplay === "original") {
+        return null;
+      }
+      const primary = locale === "zh" ? p.title_zh || p.title : p.headline_en || p.title;
+      if (primary && primary !== p.title) {
         return p.title;
       }
       return null;

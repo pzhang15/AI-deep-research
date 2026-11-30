@@ -261,6 +261,145 @@ def synthesize_pure_zh_thesis(
     return f"围绕「{subtopic_zh}」方向展开研究，重点探索{concept_str}相关的底层归纳偏置与训练/推理动力学改进{code_tail}"
 
 
+PAPER_TAG_CATALOG: list[dict[str, Any]] = [
+    {"id": "fast-weights", "zh": "快权重记忆", "en": "Fast-Weights", "kws": ["fast weight", "test-time", "ttt", "titans", "neural memory", "memorize at test"]},
+    {"id": "ssm-linear", "zh": "状态空间/线性注意力", "en": "SSM & Linear-Attn", "kws": ["state space", "state-space", "mamba", "linear attention", "deltanet", "delta rule", "gla"]},
+    {"id": "sparse-attn", "zh": "稀疏注意力", "en": "Sparse-Attn", "kws": ["sparse attention", "native sparse", "nsa", "kv-cache", "kv cache", "sliding window"]},
+    {"id": "latent-cot", "zh": "连续潜空间推理", "en": "Latent-Reasoning", "kws": ["latent reasoning", "continuous thought", "coconut", "latent space", "byte latent"]},
+    {"id": "recurrent-depth", "zh": "循环深度扩展", "en": "Recurrent-Depth", "kws": ["recurrent depth", "looped", "adaptive compute", "ponder", "halting"]},
+    {"id": "matrix-opt", "zh": "矩阵几何优化", "en": "Matrix-Optimizer", "kws": ["muon", "shampoo", "newton-schulz", "orthogonal", "second-order", "precondition", "soap"]},
+    {"id": "scaling-law", "zh": "尺度律与超参迁移", "en": "Scaling-Laws", "kws": ["maximal update", "mup", "zero-shot hyperparameter", "scaling law", "tensor programs"]},
+    {"id": "verifiable-rl", "zh": "可验证强化学习", "en": "Verifiable-RL", "kws": ["grpo", "rlvr", "verifiable reward", "deepseek-r1", "outcome reward", "pure rl", "dapo"]},
+    {"id": "entropy-explore", "zh": "策略熵与探索控制", "en": "Entropy-Control", "kws": ["entropy collapse", "clip-higher", "exploration", "pass@k", "kl divergence"]},
+    {"id": "world-model", "zh": "潜空间世界模型", "en": "World-Model", "kws": ["world model", "dreamer", "genie", "interactive environment", "video world", "imagination"]},
+    {"id": "jepa-repr", "zh": "预测表征学习", "en": "Predictive-Repr", "kws": ["jepa", "joint-embedding", "contrastive", "self-supervised representation"]},
+    {"id": "plasticity", "zh": "持续可塑性维持", "en": "Plasticity", "kws": ["plasticity", "continual backprop", "dormant", "effective rank", "non-stationary", "catastrophic forgetting"]},
+    {"id": "meta-icl", "zh": "元学习与上下文适应", "en": "Meta & ICL", "kws": ["meta-learning", "in-context", "algorithm distillation", "learned optimizer", "velo"]},
+    {"id": "self-evolving", "zh": "代码自改写进化", "en": "Self-Evolving", "kws": ["self-improving", "self-modifying", "gödel", "godel", "open-ended", "evolutionary", "funsearch"]},
+    {"id": "auto-science", "zh": "自动化科研发现", "en": "Auto-Discovery", "kws": ["ai scientist", "automated scientific", "hypothesis generation", "theorem proving"]},
+    {"id": "moe-routing", "zh": "混合专家与路由", "en": "MoE-Routing", "kws": ["mixture-of-experts", "mixture of experts", "moe", "routing", "router"]},
+    {"id": "grokking-theory", "zh": "泛化动力学理论", "en": "Generalization-Theory", "kws": ["grokking", "phase transition", "arc-agi", "measure of intelligence", "generalization beyond"]},
+]
+
+DEFAULT_PILLAR_TAG_ID: dict[str, str] = {
+    "P1_architecture_extensions": "ssm-linear",
+    "P2_training_dynamics_and_rl": "verifiable-rl",
+    "P3_agentic_training_and_world_models": "world-model",
+    "P4_continual_and_meta_learning": "plasticity",
+    "P5_rsi_and_open_endedness": "self-evolving",
+}
+
+
+def extract_semantic_tags(
+    title: str,
+    summary_text: str,
+    primary_pillar: str,
+    shackles: list[str] | None = None,
+) -> list[dict[str, str]]:
+    """Return 1–3 high-precision bilingual mechanism tags for faceted filtering."""
+    hay = f"{title} {summary_text}".lower()
+    matched: list[dict[str, str]] = []
+    for entry in PAPER_TAG_CATALOG:
+        if any(kw in hay for kw in entry["kws"]):
+            matched.append({"id": entry["id"], "zh": entry["zh"], "en": entry["en"]})
+            if len(matched) >= 3:
+                break
+
+    if not matched:
+        fallback_id = DEFAULT_PILLAR_TAG_ID.get(primary_pillar, "ssm-linear")
+        fb = next((x for x in PAPER_TAG_CATALOG if x["id"] == fallback_id), PAPER_TAG_CATALOG[0])
+        matched.append({"id": fb["id"], "zh": fb["zh"], "en": fb["en"]})
+    return matched
+
+
+HEADLINE_FOCUS_LEXICON_ZH: list[tuple[str, str]] = [
+    ("test-time", "测试期在线自适应与记忆更新"),
+    ("fast weight", "快权重动态记忆机制"),
+    ("linear attention", "线性复杂度注意力架构"),
+    ("sparse attention", "硬件对齐稀疏注意力路由"),
+    ("state space", "选择性状态空间序列建模"),
+    ("state-space", "状态空间序列与记忆路由"),
+    ("latent", "连续潜空间高密度推理"),
+    ("recurrent", "共享权重循环深度计算扩展"),
+    ("muon", "矩阵正交化大规模预训练优化"),
+    ("shampoo", "二阶矩阵预条件优化几何"),
+    ("optimizer", "新型训练优化动力学与收敛稳定"),
+    ("verifiable", "基于规则验证奖励的自涌现推理"),
+    ("grpo", "无价值网络组相对策略强化学习"),
+    ("reinforcement learning", "强化学习后训练探索与对齐"),
+    ("world model", "潜空间可交互世界模型构建"),
+    ("jepa", "联合嵌入空间预测表征学习"),
+    ("plasticity", "非平稳流持续学习可塑性修复"),
+    ("continual", "长周期持续学习抗遗忘与适应"),
+    ("meta-learning", "跨任务元学习归纳偏置"),
+    ("self-improving", "代码自改写与开放式进化智能体"),
+    ("open-ended", "开放式种群归档与持续进化搜索"),
+    ("mixture of experts", "稀疏混合专家条件计算路由"),
+    ("diffusion", "连续流匹配与生成式建模"),
+    ("benchmark", "系统能力边界评测与诊断分析"),
+]
+
+
+def synthesize_distilled_headlines(
+    *,
+    title: str,
+    summary_text: str,
+    primary_pillar: str,
+    short_moniker: str = "",
+    explicit_zh: str = "",
+    explicit_en: str = "",
+) -> tuple[str, str]:
+    """
+    Distill verbose raw academic titles into crisp, scannable conceptual headlines (ZH & EN)
+    while preserving academic monikers (e.g. 'Darwin Gödel Machine · 自改写代码与谱系归档驱动的自进化智能体').
+    """
+    clean_title = " ".join((title or "").split())
+    moniker = (short_moniker or infer_moniker(clean_title)).rstrip("…").strip()
+
+    # 1. Chinese Distilled Headline
+    if explicit_zh.strip() and is_pure_zh_prose(explicit_zh):
+        zh_head = explicit_zh.strip()
+    elif is_pure_zh_prose(clean_title):
+        zh_head = clean_title
+    else:
+        sub_entry = resolve_subtopic_entry(clean_title, summary_text, primary_pillar)
+        low = f"{clean_title} {summary_text}".lower()
+        matched_focus = next(
+            (phrase for pat, phrase in HEADLINE_FOCUS_LEXICON_ZH if pat in low),
+            f"{sub_entry['zh']}机制演进",
+        )
+        # Keep crisp ASCII method prefix if short & iconic (e.g., Titans, Muon, Mamba, DGM)
+        has_colon_method = ":" in clean_title and len(clean_title.split(":", 1)[0].split()) <= 4
+        if has_colon_method and len(moniker) <= 24:
+            zh_head = f"{moniker} · {matched_focus}"
+        elif len(moniker) <= 16 and not moniker.lower().startswith(("the ", "a ", "on ", "towards ")):
+            zh_head = f"{moniker} · {matched_focus}"
+        else:
+            zh_head = f"{sub_entry['zh']} · {matched_focus}"
+
+    # 2. English Distilled Headline (condenses verbose 14+ word subtitles into punchy conceptual headline)
+    if explicit_en.strip():
+        en_head = explicit_en.strip()
+    elif has_cjk(clean_title):
+        sub_entry = resolve_subtopic_entry(clean_title, summary_text, primary_pillar)
+        en_head = f"{sub_entry['en']} · Chinese Mathematical Derivation"
+    elif ":" in clean_title:
+        left, right = [p.strip() for p in clean_title.split(":", 1)]
+        right_words = right.split()
+        if len(right_words) > 8:
+            trimmed = " ".join(right_words[:8]).rstrip(",;:-")
+            en_head = f"{left} · {trimmed}"
+        else:
+            en_head = f"{left} · {right}"
+    elif len(clean_title.split()) > 11:
+        words = clean_title.split()
+        en_head = " ".join(words[:10]).rstrip(",;:-")
+    else:
+        en_head = clean_title
+
+    return zh_head, en_head
+
+
 def build_bilingual_highlights(
     *,
     title: str,

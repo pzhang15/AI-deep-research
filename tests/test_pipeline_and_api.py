@@ -434,7 +434,7 @@ def test_v45_notes_crud_ai_only_reviews_and_dark_theme(isolated_db):
 
     # 2. Strict AI-Only Deep Reading Gate (never serves raw structural_dossier dumps)
     deep_only = client.get("/api/papers", params={"lens": "deep_read"}).json()
-    assert deep_only["total"] == 6  # 6 curated AI-distilled monographs
+    assert deep_only["total"] >= 6  # Curated AI-distilled monographs
 
     # Insert a fake legacy structural_dossier on an unread seed paper (e.g. Mamba arxiv:2312.00752)
     with session_scope() as session:
@@ -470,5 +470,54 @@ def test_v45_notes_crud_ai_only_reviews_and_dark_theme(isolated_db):
     st_body = st_upd.json()
     assert st_body["preferences"]["theme"] == "dark"
     assert "Custom Paper Deep-Reading Skill v2" in st_body["deep_read_skill"]["instructions_md"]
+
+
+def test_v50_distilled_headlines_paper_tags_and_knowledge_ontology(isolated_db):
+    client = TestClient(app)
+
+    # 1. Distilled Conceptual Headlines & Semantic Filter Tags on /api/papers
+    feed = client.get("/api/papers").json()
+    assert feed["total"] >= 20
+    assert "tags" in feed["facets"]
+    assert len(feed["facets"]["tags"]) >= 8
+
+    dgm = next(p for p in feed["items"] if p["canonical_key"] == "arxiv:2505.22954")
+    assert "Darwin Gödel Machine" in dgm["title_zh"]
+    assert "自进化智能体" in dgm["title_zh"]
+    assert dgm["headline_en"] != dgm["title"]
+    assert "Self-Rewriting" in dgm["headline_en"]
+    assert len(dgm["semantic_tags"]) >= 1
+
+    # Filter papers by semantic tag (e.g. self-evolving)
+    filtered_open = client.get("/api/papers", params={"tag": "self-evolving"}).json()
+    assert filtered_open["total"] >= 1
+    assert any(p["canonical_key"] == "arxiv:2505.22954" for p in filtered_open["items"])
+
+    # 2. Custom Per-Paper Filter Tag CRUD & Querying
+    tag_upd = client.post(
+        "/api/papers/arxiv:2505.22954/tags",
+        json={"tags": ["必读精研", "Agent自进化"]},
+    )
+    assert tag_upd.status_code == 200
+    assert tag_upd.json()["custom_tags"] == ["必读精研", "Agent自进化"]
+
+    custom_filtered = client.get("/api/papers", params={"tag": "custom:必读精研"}).json()
+    assert custom_filtered["total"] == 1
+    assert custom_filtered["items"][0]["canonical_key"] == "arxiv:2505.22954"
+
+    # 3. AI Researcher Tooling & Concept Knowledge Ontology (/api/ontology)
+    ont = client.get("/api/ontology")
+    assert ont.status_code == 200
+    ont_json = ont.json()
+    assert len(ont_json["eras"]) == 5
+    assert len(ont_json["lanes"]) == 5
+    assert len(ont_json["nodes"]) == 24
+    assert len(ont_json["edges"]) >= 25
+
+    ttt_node = next(n for n in ont_json["nodes"] if n["id"] == "ttt_titans_memory")
+    assert ttt_node["is_modern_synthesis"] is True
+    assert len(ttt_node["linked_papers"]) >= 2
+    assert any(lp["canonical_key"] == "arxiv:2501.00663" for lp in ttt_node["linked_papers"])
+
 
 

@@ -32,6 +32,7 @@ class TechArtifact(Base):
     artifact_type: Mapped[str] = mapped_column(String(32), default="paper", nullable=False)  # paper|repo|blog
     title: Mapped[str] = mapped_column(String(512), nullable=False)
     title_zh: Mapped[str] = mapped_column(String(512), default="", nullable=False)
+    headline_en: Mapped[str] = mapped_column(String(512), default="", nullable=False)
     short_moniker: Mapped[str] = mapped_column(String(128), default="", nullable=False)
     authors: Mapped[str] = mapped_column(Text, default="", nullable=False)
     primary_url: Mapped[str] = mapped_column(String(1024), nullable=False)
@@ -44,6 +45,7 @@ class TechArtifact(Base):
     primary_pillar: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
     secondary_pillars_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
     shackles_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    custom_tags_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
     subtopic: Mapped[str] = mapped_column(String(128), default="", nullable=False)
     lineage_role: Mapped[str] = mapped_column(String(32), default="extends", nullable=False)
 

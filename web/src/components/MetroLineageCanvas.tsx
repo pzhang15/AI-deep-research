@@ -66,6 +66,8 @@ export function MetroLineageCanvas({
     locale,
     resolvedTheme,
     l,
+    paperTitle,
+    paperSecondaryTitle,
     paperSubtopic,
     paperThesis,
     edgeShortDelta,
@@ -969,15 +971,22 @@ export function MetroLineageCanvas({
 
         {/* Floating Quick-Peek Card on Node Hover */}
         {hoveredNode && !isPanning && (
-          <div className="pointer-events-auto absolute left-4 bottom-4 z-20 max-w-sm rounded-xl border border-[#DFDBD0] bg-white/96 p-3.5 shadow-lg backdrop-blur-xs space-y-2 text-xs">
-            <div className="flex items-center justify-between gap-2 text-[11px] text-[#7D7A71]">
+          <div className="pointer-events-auto absolute left-4 bottom-4 z-20 max-w-sm rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)]/96 p-3.5 shadow-lg backdrop-blur-xs space-y-2 text-xs">
+            <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--ink-secondary)]">
               <span className="font-mono">{hoveredNode.published_ym}</span>
               <span>{paperSubtopic(hoveredNode)}</span>
             </div>
-            <div className="font-serif-editorial text-[14px] font-semibold leading-snug text-[#161614]">
-              {hoveredNode.title}
+            <div>
+              <div className="font-serif-editorial text-[14px] font-semibold leading-snug text-[var(--ink-primary)]">
+                {paperTitle(hoveredNode)}
+              </div>
+              {paperSecondaryTitle(hoveredNode) && (
+                <div className="mt-0.5 text-[11px] text-[var(--ink-muted)] line-clamp-1">
+                  {paperSecondaryTitle(hoveredNode)}
+                </div>
+              )}
             </div>
-            <p className="text-[11.5px] leading-relaxed text-[#52504A] line-clamp-2">
+            <p className="text-[11.5px] leading-relaxed text-[var(--ink-body)] line-clamp-2">
               {paperThesis(hoveredNode)}
             </p>
             <div className="flex items-center gap-2 pt-0.5 text-[11px]">
@@ -985,7 +994,7 @@ export function MetroLineageCanvas({
                 <button
                   type="button"
                   onClick={() => onSetCompare(hoveredNode.canonical_key)}
-                  className="inline-flex items-center gap-1 rounded-md border border-[#DFDBD0] bg-[#FAF8F4] px-2 py-0.5 font-medium text-[#3B5B7E] hover:border-[#3B5B7E]"
+                  className="inline-flex items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-panel)] px-2 py-0.5 font-medium text-[#3B5B7E] hover:border-[#3B5B7E]"
                 >
                   <GitCompare className="h-3 w-3" />
                   <span>{l("与当前焦点对比", "Compare")}</span>
@@ -993,7 +1002,7 @@ export function MetroLineageCanvas({
               )}
               <Link
                 href={paperHref(hoveredNode.canonical_key)}
-                className="font-medium text-[#B85A3A] hover:underline"
+                className="font-medium text-[var(--accent-terracotta)] hover:underline"
               >
                 {l("进入深度精读 →", "Deep Read →")}
               </Link>

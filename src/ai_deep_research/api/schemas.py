@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 from ai_deep_research.briefing import (
     classify_era_bucket,
+    extract_semantic_tags,
     format_published_ym,
     infer_moniker,
     infer_published_at,
@@ -14,6 +15,7 @@ from ai_deep_research.briefing import (
     resolve_subtopic_entry,
     shorten_delta_label,
     shorten_delta_label_en,
+    synthesize_distilled_headlines,
 )
 from ai_deep_research.models import (
     DeepReview,
@@ -45,6 +47,7 @@ def serialize_artifact(
     en_mentions = _loads(a.en_mentions_json, [])
     zh_mentions = _loads(a.zh_mentions_json, [])
     shackles = _loads(a.shackles_json, [])
+    custom_tags = [str(t).strip() for t in _loads(getattr(a, "custom_tags_json", "[]"), []) if str(t).strip()]
     pub_dt = a.published_at or infer_published_at(a.arxiv_id)
     era_index, era_short, era_label_zh, era_label_en = classify_era_bucket(pub_dt, a.arxiv_id)
 
@@ -61,13 +64,23 @@ def serialize_artifact(
 
     moniker = infer_moniker(a.title, a.short_moniker or "")
     sub_entry = resolve_subtopic_entry(a.title, a.summary_text, a.primary_pillar, a.subtopic or "")
+    zh_head, en_head = synthesize_distilled_headlines(
+        title=a.title,
+        summary_text=a.summary_text,
+        primary_pillar=a.primary_pillar,
+        short_moniker=moniker,
+        explicit_zh=getattr(a, "title_zh", "") or "",
+        explicit_en=getattr(a, "headline_en", "") or "",
+    )
+    semantic_tags = extract_semantic_tags(a.title, a.summary_text, a.primary_pillar, shackles)
 
     payload: dict[str, Any] = {
         "id": a.id,
         "canonical_key": a.canonical_key,
         "artifact_type": a.artifact_type,
         "title": a.title,
-        "title_zh": getattr(a, "title_zh", "") or "",
+        "title_zh": zh_head,
+        "headline_en": en_head,
         "short_moniker": moniker,
         "authors": a.authors,
         "primary_url": a.primary_url,
@@ -78,6 +91,8 @@ def serialize_artifact(
         "primary_pillar": a.primary_pillar,
         "secondary_pillars": _loads(a.secondary_pillars_json, []),
         "shackles": shackles,
+        "semantic_tags": semantic_tags,
+        "custom_tags": custom_tags,
         "subtopic_id": sub_entry["id"],
         "subtopic": sub_entry["zh"],
         "subtopic_en": sub_entry["en"],

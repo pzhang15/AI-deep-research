@@ -8,6 +8,7 @@ import {
   BookOpen,
   GitFork,
   Loader2,
+  Network,
   RefreshCw,
   Search,
   Settings,
@@ -62,7 +63,11 @@ export function CommandPalette({
     if (!q) return papers.slice(0, 8);
     return papers
       .filter((p) => {
-        const hay = `${p.short_moniker} ${p.title} ${p.title_zh} ${p.subtopic} ${p.subtopic_en} ${p.authors} ${p.canonical_key} ${p.tldr_zh} ${p.tldr_en}`.toLowerCase();
+        const tagText = [
+          ...(p.semantic_tags || []).map((t) => `${t.zh} ${t.en}`),
+          ...(p.custom_tags || []),
+        ].join(" ");
+        const hay = `${p.short_moniker} ${p.title} ${p.title_zh} ${p.headline_en || ""} ${p.subtopic} ${p.subtopic_en} ${p.authors} ${p.canonical_key} ${p.tldr_zh} ${p.tldr_en} ${tagText}`.toLowerCase();
         return hay.includes(q);
       })
       .slice(0, 9);
@@ -296,10 +301,22 @@ export function CommandPalette({
                   onClose();
                   router.push("/lineage");
                 }}
-                className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-[#3A3935] hover:bg-white transition-colors"
+                className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-[var(--ink-body)] hover:bg-[var(--bg-surface)] transition-colors"
               >
-                <GitFork className="h-3.5 w-3.5 text-[#7D7A71]" />
+                <GitFork className="h-3.5 w-3.5 text-[var(--ink-secondary)]" />
                 <span>{l("打开交互式演化族谱", "Open Interactive Lineage")}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  router.push("/ontology");
+                }}
+                className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-[var(--ink-body)] hover:bg-[var(--bg-surface)] transition-colors"
+              >
+                <Network className="h-3.5 w-3.5 text-[var(--accent-terracotta)]" />
+                <span>{l("打开 AI 方法论与工具知识本体", "Open AI Knowledge Ontology")}</span>
               </button>
 
               <button

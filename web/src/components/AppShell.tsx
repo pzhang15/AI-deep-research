@@ -10,6 +10,7 @@ import {
   Library,
   Loader2,
   Moon,
+  Network,
   NotebookPen,
   PanelLeftClose,
   PanelLeftOpen,
@@ -138,6 +139,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     { href: "/", label: l("周度态势", "Weekly Pulse"), icon: BarChart3 },
     { href: "/papers", label: l("文献工作台", "Papers"), icon: Library, badge: stats?.total_kept },
     { href: "/lineage", label: l("演化族谱", "Lineage"), icon: GitFork, badge: stats?.lineage_edge_count },
+    { href: "/ontology", label: l("方法论本体", "Ontology"), icon: Network, badge: 24 },
     { href: "/reads", label: l("深度精读", "Deep Reads"), icon: BookOpen, badge: stats?.reviewed_count },
     { href: "/notes", label: l("研究笔记", "Notes"), icon: NotebookPen, badge: stats?.note_count },
   ];

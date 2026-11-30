@@ -72,6 +72,8 @@ def init_db(database_url: str | None = None) -> Engine:
             for col_name, ddl in [
                 ("enrichment_json", "TEXT NOT NULL DEFAULT '{}'"),
                 ("title_zh", "VARCHAR(512) NOT NULL DEFAULT ''"),
+                ("headline_en", "VARCHAR(512) NOT NULL DEFAULT ''"),
+                ("custom_tags_json", "TEXT NOT NULL DEFAULT '[]'"),
                 ("short_moniker", "VARCHAR(128) NOT NULL DEFAULT ''"),
                 ("is_bookmarked", "BOOLEAN NOT NULL DEFAULT 0"),
                 ("subtopic", "VARCHAR(128) NOT NULL DEFAULT ''"),

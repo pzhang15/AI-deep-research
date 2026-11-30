@@ -23,7 +23,7 @@ class Base(DeclarativeBase):
 
 
 class TechArtifact(Base):
-    """Core technical entity (paper, repo, or research blog) tracked by the observatory."""
+    """Core research paper or technical work curated for the researcher workspace."""
 
     __tablename__ = "tech_artifacts"
 
@@ -31,29 +31,35 @@ class TechArtifact(Base):
     canonical_key: Mapped[str] = mapped_column(String(255), unique=True, index=True, nullable=False)
     artifact_type: Mapped[str] = mapped_column(String(32), default="paper", nullable=False)  # paper|repo|blog
     title: Mapped[str] = mapped_column(String(512), nullable=False)
+    short_moniker: Mapped[str] = mapped_column(String(128), default="", nullable=False)
     authors: Mapped[str] = mapped_column(Text, default="", nullable=False)
     primary_url: Mapped[str] = mapped_column(String(1024), nullable=False)
     arxiv_id: Mapped[str | None] = mapped_column(String(64), index=True, nullable=True)
     github_repo: Mapped[str | None] = mapped_column(String(255), nullable=True)
     is_seed_lineage: Mapped[bool] = mapped_column(Boolean, default=False, index=True, nullable=False)
+    is_bookmarked: Mapped[bool] = mapped_column(Boolean, default=False, index=True, nullable=False)
 
-    # 5-Pillar classification & scoring
+    # Research stream & semantic grouping (internal scores remain pipeline-only admission gates)
     primary_pillar: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
     secondary_pillars_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
     shackles_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    subtopic: Mapped[str] = mapped_column(String(128), default="", nullable=False)
+    lineage_role: Mapped[str] = mapped_column(String(32), default="extends", nullable=False)  # foundational|extends|unifies|challenges|bridges
+
     resonance_score: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     rigor_score: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     paradigm_score: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     total_score: Mapped[float] = mapped_column(Float, default=0.0, index=True, nullable=False)
     tier: Mapped[str] = mapped_column(String(32), default="radar", index=True, nullable=False)  # seed|deep_dive|radar|archive
 
-    # Anti-inference / anti-wrapper filter audit
+    # Anti-inference / anti-wrapper filter audit (pipeline gate)
     is_filtered_out: Mapped[bool] = mapped_column(Boolean, default=False, index=True, nullable=False)
     filter_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
 
-    # Bilingual summaries & cross-lingual community signals
+    # Bilingual summaries, structured Paper Highlights (重点), & community signals
     summary_text: Mapped[str] = mapped_column(Text, default="", nullable=False)
     tldr_zh: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    highlights_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
     en_mentions_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
     zh_mentions_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
 
@@ -63,7 +69,7 @@ class TechArtifact(Base):
     # Embedding stored as JSON list locally (pgvector vector column in Cloud SQL migrations)
     embedding_json: Mapped[str | None] = mapped_column(Text, nullable=True)
 
-    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True, nullable=True)
     discovered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
 
@@ -76,7 +82,7 @@ class TechArtifact(Base):
 
 
 class DeepReview(Base):
-    """3-Pass source-level deconstruction, critique, and cross-pillar synthesis report."""
+    """Source-level Deep Reading essay (细读): first-principles, math-code grounding, critique & synthesis."""
 
     __tablename__ = "deep_reviews"
 
@@ -100,7 +106,7 @@ class DeepReview(Base):
 
 
 class LineageEdge(Base):
-    """Directed technical evolution edge between two canonical_key artifacts."""
+    """Directed intellectual evolution edge between two canonical_key papers."""
 
     __tablename__ = "lineage_edges"
     __table_args__ = (UniqueConstraint("from_key", "to_key", "relation_type", name="uq_lineage_edge"),)
@@ -109,8 +115,25 @@ class LineageEdge(Base):
     from_key: Mapped[str] = mapped_column(String(255), index=True, nullable=False)
     to_key: Mapped[str] = mapped_column(String(255), index=True, nullable=False)
     relation_type: Mapped[str] = mapped_column(String(32), default="extends", nullable=False)  # extends|unifies|challenges|transfers_to
+    mechanism_delta_short: Mapped[str] = mapped_column(String(160), default="", nullable=False)
     delta_summary: Mapped[str] = mapped_column(Text, default="", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class ResearchBriefing(Base):
+    """Synthesized AI Field Summary (宏观领域综述) across active papers in a research scope."""
+
+    __tablename__ = "research_briefings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    scope: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)  # global | P1..P5
+    period_label: Mapped[str] = mapped_column(String(128), default="近期学术演进综述", nullable=False)
+    headline: Mapped[str] = mapped_column(String(512), nullable=False)
+    executive_summary: Mapped[str] = mapped_column(Text, nullable=False)
+    threads_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    tensions_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    cited_keys_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
 
 
 class ResearchHypothesis(Base):
@@ -132,7 +155,7 @@ class ResearchHypothesis(Base):
 
 
 class SourceRun(Base):
-    """Health & telemetry log for bilingual radar ingestion sources (/ops monitoring)."""
+    """Health & telemetry log for bilingual radar ingestion sources."""
 
     __tablename__ = "source_runs"
 

@@ -48,14 +48,20 @@ def get_artifact_detail(canonical_key: str):
         related_keys.discard(art.canonical_key)
         related_map: dict[str, dict] = {}
         if related_keys:
+            from ai_deep_research.briefing import format_published_ym, infer_moniker, infer_published_at
+
             rel_rows = session.scalars(
                 select(TechArtifact).where(TechArtifact.canonical_key.in_(related_keys))
             ).all()
             for r in rel_rows:
+                r_dt = r.published_at or infer_published_at(r.arxiv_id)
                 related_map[r.canonical_key] = {
                     "canonical_key": r.canonical_key,
+                    "short_moniker": infer_moniker(r.title, r.short_moniker or ""),
                     "title": r.title,
                     "primary_pillar": r.primary_pillar,
+                    "subtopic": r.subtopic,
+                    "published_ym": format_published_ym(r_dt, r.arxiv_id),
                     "is_seed_lineage": r.is_seed_lineage,
                 }
 

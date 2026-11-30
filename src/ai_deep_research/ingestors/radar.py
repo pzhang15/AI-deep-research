@@ -280,11 +280,10 @@ def _ingest_hn(client: httpx.Client, limit: int = 8) -> list[RawCandidate]:
 def _build_tldr_zh(candidate: RawCandidate, primary_pillar: str) -> str:
     if candidate.tldr_zh:
         return candidate.tldr_zh
-    pillar_short = primary_pillar.split("_", 1)[0]
-    snippet = candidate.summary_text[:220].strip()
+    snippet = candidate.summary_text[:240].strip()
     if snippet:
-        return f"[{pillar_short}] {snippet}{'...' if len(candidate.summary_text) > 220 else ''}"
-    return f"[{pillar_short}] {candidate.title}"
+        return f"{snippet}{'…' if len(candidate.summary_text) > 240 else ''}"
+    return candidate.title
 
 
 def _merge_mentions(existing_json: str, incoming: list[dict[str, Any]]) -> str:
@@ -390,10 +389,28 @@ def run_radar_ingestion(session: Session, *, max_arxiv: int = 15) -> dict[str, A
             kept_count += 1
 
         if existing is None:
+            from ai_deep_research.briefing import (
+                build_default_highlights,
+                infer_moniker,
+                infer_published_at,
+                infer_subtopic,
+            )
+
+            tldr_clean = _build_tldr_zh(cand, cls.primary_pillar)
+            pub_dt = infer_published_at(cand.arxiv_id, cand.published_at)
+            highlights = build_default_highlights(
+                title=cand.title,
+                summary_text=cand.summary_text,
+                tldr_zh=tldr_clean,
+                primary_pillar=cls.primary_pillar,
+                shackles=cls.shackles,
+                github_repo=cand.github_repo,
+            )
             artifact = TechArtifact(
                 canonical_key=cand.canonical_key,
                 artifact_type=cand.artifact_type,
                 title=cand.title,
+                short_moniker=infer_moniker(cand.title),
                 authors=cand.authors,
                 primary_url=cand.primary_url,
                 arxiv_id=cand.arxiv_id,
@@ -402,6 +419,8 @@ def run_radar_ingestion(session: Session, *, max_arxiv: int = 15) -> dict[str, A
                 primary_pillar=cls.primary_pillar,
                 secondary_pillars_json=json.dumps(cls.secondary_pillars, ensure_ascii=False),
                 shackles_json=json.dumps(cls.shackles, ensure_ascii=False),
+                subtopic=infer_subtopic(cand.title, cand.summary_text, cls.primary_pillar),
+                lineage_role="extends",
                 paradigm_score=cls.paradigm_score,
                 rigor_score=cls.rigor_score,
                 resonance_score=cls.resonance_score,
@@ -410,10 +429,11 @@ def run_radar_ingestion(session: Session, *, max_arxiv: int = 15) -> dict[str, A
                 is_filtered_out=cls.is_filtered_out,
                 filter_reason=cls.filter_reason,
                 summary_text=cand.summary_text,
-                tldr_zh=_build_tldr_zh(cand, cls.primary_pillar),
+                tldr_zh=tldr_clean,
+                highlights_json=json.dumps(highlights, ensure_ascii=False),
                 en_mentions_json=json.dumps(en_m, ensure_ascii=False),
                 zh_mentions_json=json.dumps(zh_m, ensure_ascii=False),
-                published_at=cand.published_at,
+                published_at=pub_dt,
                 discovered_at=datetime.now(timezone.utc),
             )
             session.add(artifact)
@@ -445,9 +465,11 @@ def run_radar_ingestion(session: Session, *, max_arxiv: int = 15) -> dict[str, A
         )
 
     session.flush()
+    from ai_deep_research.briefing import ensure_research_briefings
     from ai_deep_research.ingestors.bilingual import align_bilingual_mentions
 
     bilingual_stats = align_bilingual_mentions(session)
+    ensure_research_briefings(session)
     return {
         "sources_scanned": len(run_stats),
         "unique_candidates": len(merged),

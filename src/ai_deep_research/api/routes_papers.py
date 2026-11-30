@@ -1,0 +1,208 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, Query
+from sqlalchemy import select
+
+from ai_deep_research.api.schemas import serialize_artifact, serialize_briefing, serialize_edge
+from ai_deep_research.briefing import (
+    ensure_research_briefings,
+    format_published_ym,
+    infer_moniker,
+    infer_published_at,
+    infer_subtopic,
+)
+from ai_deep_research.db import session_scope
+from ai_deep_research.models import DeepReview, LineageEdge, ResearchBriefing, TechArtifact
+
+router = APIRouter(prefix="/api", tags=["researcher_workspace"])
+
+
+def _build_lineage_lookup(
+    artifacts: list[TechArtifact],
+    edges: list[LineageEdge],
+    reviewed_ids: set[int],
+) -> dict[str, dict[str, list[dict[str, Any]]]]:
+    node_brief: dict[str, dict[str, Any]] = {}
+    for a in artifacts:
+        pub_dt = a.published_at or infer_published_at(a.arxiv_id)
+        node_brief[a.canonical_key] = {
+            "canonical_key": a.canonical_key,
+            "short_moniker": infer_moniker(a.title, a.short_moniker or ""),
+            "title": a.title,
+            "primary_pillar": a.primary_pillar,
+            "published_ym": format_published_ym(pub_dt, a.arxiv_id),
+            "has_review": a.id in reviewed_ids,
+        }
+
+    ctx: dict[str, dict[str, list[dict[str, Any]]]] = {
+        a.canonical_key: {"predecessors": [], "successors": []} for a in artifacts
+    }
+    for e in edges:
+        if e.to_key in ctx and e.from_key in node_brief:
+            ctx[e.to_key]["predecessors"].append(
+                {
+                    **serialize_edge(e),
+                    "node": node_brief[e.from_key],
+                }
+            )
+        if e.from_key in ctx and e.to_key in node_brief:
+            ctx[e.from_key]["successors"].append(
+                {
+                    **serialize_edge(e),
+                    "node": node_brief[e.to_key],
+                }
+            )
+    return ctx
+
+
+@router.get("/briefing")
+def get_research_briefing(scope: str = Query(default="global")):
+    """Return the synthesized AI Field Summary (领域动态综述) with grounded paper citations."""
+    with session_scope() as session:
+        row = session.scalar(select(ResearchBriefing).where(ResearchBriefing.scope == scope))
+        if row is None:
+            ensure_research_briefings(session)
+            row = session.scalar(select(ResearchBriefing).where(ResearchBriefing.scope == scope))
+        if row is None:
+            row = session.scalar(select(ResearchBriefing).where(ResearchBriefing.scope == "global"))
+        if row is None:
+            raise HTTPException(status_code=404, detail="Briefing not available")
+
+        reviewed_ids = set(session.scalars(select(DeepReview.artifact_id)).all())
+        all_kept = session.scalars(select(TechArtifact).where(TechArtifact.is_filtered_out.is_(False))).all()
+        citations_map: dict[str, dict[str, Any]] = {}
+        for a in all_kept:
+            pub_dt = a.published_at or infer_published_at(a.arxiv_id)
+            citations_map[a.canonical_key] = {
+                "canonical_key": a.canonical_key,
+                "short_moniker": infer_moniker(a.title, a.short_moniker or ""),
+                "title": a.title,
+                "primary_pillar": a.primary_pillar,
+                "subtopic": infer_subtopic(a.title, a.summary_text, a.primary_pillar, a.subtopic or ""),
+                "published_ym": format_published_ym(pub_dt, a.arxiv_id),
+                "tldr_zh": a.tldr_zh or a.summary_text[:180],
+                "has_review": a.id in reviewed_ids,
+            }
+
+        available_scopes = list(session.scalars(select(ResearchBriefing.scope)).all())
+        return {
+            "briefing": serialize_briefing(row, citations_map),
+            "available_scopes": available_scopes,
+        }
+
+
+@router.post("/briefing/refresh")
+def refresh_research_briefing(scope: str = Query(default="global")):
+    with session_scope() as session:
+        ensure_research_briefings(session, refresh_dynamic=True)
+    return get_research_briefing(scope=scope)
+
+
+@router.get("/papers")
+def list_papers(
+    stream: str | None = Query(default=None),
+    shackle: str | None = Query(default=None),
+    subtopic: str | None = Query(default=None),
+    lens: str = Query(default="all"),  # all | deep_read | with_code | bookmarked | bilingual | foundational
+    sort: str = Query(default="chronological"),  # chronological | foundational | recent_discovery
+    q: str | None = Query(default=None),
+    limit: int = Query(default=120, ge=1, le=300),
+):
+    """Information-centric paper discovery feed (zero pipeline score sorting or SNR thresholds)."""
+    with session_scope() as session:
+        reviewed_ids = set(session.scalars(select(DeepReview.artifact_id)).all())
+        rows = session.scalars(select(TechArtifact).where(TechArtifact.is_filtered_out.is_(False))).all()
+        edges = session.scalars(select(LineageEdge)).all()
+
+        lineage_lookup = _build_lineage_lookup(rows, edges, reviewed_ids)
+
+        epoch_fallback = datetime(1970, 1, 1, tzinfo=timezone.utc)
+
+        def _pub_ts(a: TechArtifact) -> datetime:
+            dt = a.published_at or infer_published_at(a.arxiv_id) or a.discovered_at or epoch_fallback
+            return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+        def _disc_ts(a: TechArtifact) -> datetime:
+            dt = a.discovered_at or epoch_fallback
+            return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+        if sort == "foundational":
+            rows.sort(key=lambda a: (_pub_ts(a), a.canonical_key))
+        elif sort == "recent_discovery":
+            rows.sort(key=lambda a: (_disc_ts(a), _pub_ts(a)), reverse=True)
+        else:
+            # Default: strictly chronological by publication date (newest frontier -> classic roots)
+            rows.sort(key=lambda a: (_pub_ts(a), _disc_ts(a)), reverse=True)
+
+        items: list[dict[str, Any]] = []
+        subtopic_counts: dict[str, int] = {}
+        shackle_counts: dict[str, int] = {}
+
+        ql = q.strip().lower() if q else ""
+
+        for a in rows:
+            item = serialize_artifact(
+                a,
+                has_review=(a.id in reviewed_ids),
+                lineage_context=lineage_lookup.get(a.canonical_key, {"predecessors": [], "successors": []}),
+            )
+            subtopic_counts[item["subtopic"]] = subtopic_counts.get(item["subtopic"], 0) + 1
+            for sh in item["shackles"]:
+                shackle_counts[sh] = shackle_counts.get(sh, 0) + 1
+
+            if stream and stream != "all" and item["primary_pillar"] != stream:
+                continue
+            if shackle and shackle != "all" and shackle not in item["shackles"]:
+                continue
+            if subtopic and subtopic != "all" and item["subtopic"] != subtopic:
+                continue
+            if lens == "deep_read" and not item["has_review"]:
+                continue
+            if lens == "with_code" and not item["github_repo"]:
+                continue
+            if lens == "bookmarked" and not item["is_bookmarked"]:
+                continue
+            if lens == "bilingual" and not item["is_bilingual"]:
+                continue
+            if lens == "foundational" and item["lineage_role"] != "foundational":
+                continue
+
+            if ql:
+                labs = " ".join(item.get("enrichment", {}).get("scholar", {}).get("labs", []) or [])
+                hl = item.get("highlights", {})
+                hay = (
+                    f"{item['title']} {item['short_moniker']} {item['subtopic']} "
+                    f"{item['authors']} {labs} {item['tldr_zh']} {hl.get('executive_summary', '')} "
+                    f"{hl.get('mechanism_delta', '')} {item['canonical_key']}"
+                ).lower()
+                if ql not in hay:
+                    continue
+
+            items.append(item)
+            if len(items) >= limit:
+                break
+
+        return {
+            "items": items,
+            "total": len(items),
+            "facets": {
+                "subtopics": subtopic_counts,
+                "shackles": shackle_counts,
+                "deep_read_count": len(reviewed_ids),
+                "bookmarked_count": sum(1 for r in rows if r.is_bookmarked),
+            },
+        }
+
+
+@router.post("/papers/{canonical_key:path}/bookmark")
+def toggle_paper_bookmark(canonical_key: str):
+    with session_scope() as session:
+        art = session.scalar(select(TechArtifact).where(TechArtifact.canonical_key == canonical_key))
+        if art is None:
+            raise HTTPException(status_code=404, detail=f"Paper '{canonical_key}' not found")
+        art.is_bookmarked = not bool(art.is_bookmarked)
+        session.flush()
+        return {"canonical_key": art.canonical_key, "is_bookmarked": bool(art.is_bookmarked)}

@@ -7,6 +7,13 @@ from typing import Any, Callable
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ai_deep_research.briefing import (
+    build_default_highlights,
+    ensure_research_briefings,
+    infer_moniker,
+    infer_published_at,
+    infer_subtopic,
+)
 from ai_deep_research.extractors.github import extract_github_training_code
 from ai_deep_research.extractors.latex import LatexBundle, extract_arxiv_latex
 from ai_deep_research.ingestors.radar import extract_arxiv_id, fetch_arxiv_metadata
@@ -21,47 +28,43 @@ logger = logging.getLogger(__name__)
 ProgressCallback = Callable[[str, str], None]
 
 
-def _render_structural_pass1(
+def _render_editorial_deconstruction(
     artifact: TechArtifact,
     bundle: LatexBundle,
     code_snippets: list[dict[str, Any]],
 ) -> str:
     lines = [
-        f"# Pass 1 · 第一性原理与源码级数学拆解：{artifact.title}",
+        "## 第一性原理与核心命题",
         "",
-        f"- **Canonical Key**: `{artifact.canonical_key}` | **主支柱**: `{artifact.primary_pillar}`",
-        f"- **提取模式**: `{bundle.extraction_mode}`（解析 `.tex` 文件数：`{bundle.file_count}`，提取公式：`{len(bundle.equations)}`，消融/实验表：`{len(bundle.tables)}`）",
-        "",
-        "## 1. 核心第一性原理抽象",
         artifact.tldr_zh or artifact.summary_text,
         "",
-        "### 原始摘要 (Abstract)",
+        "### 原文摘要对照",
         f"> {artifact.summary_text}",
         "",
     ]
     if bundle.sections:
-        lines.append("## 2. 论文结构骨架（从 `.tex` 提取）")
+        lines.append("## 论文论证脉络（解析自原始 `.tex` 结构）")
         for idx, sec in enumerate(bundle.sections[:12], start=1):
             lines.append(f"{idx}. {sec}")
         lines.append("")
 
     if bundle.equations:
-        lines.append("## 3. 核心数学机制与原始 LaTeX 公式（直接提取自 arXiv e-print）")
+        lines.append("## 核心数学方程推导")
         for idx, eq in enumerate(bundle.equations[:8], start=1):
             lbl = f" · `{eq['label']}`" if eq.get("label") else ""
-            lines.append(f"### 公式 {idx}（`{eq['env']}`{lbl}）")
+            lines.append(f"### 方程 {idx}{lbl}")
             lines.append("")
             lines.append("$$")
             lines.append(eq["latex"])
             lines.append("$$")
             lines.append("")
     else:
-        lines.append("## 3. 核心数学机制")
-        lines.append("_未能从 e-print 提取到标准 `equation`/`align` 环境，当前基于摘要模式进行结构化拆解。_")
+        lines.append("## 核心数学机制")
+        lines.append("_该文未在标准 LaTeX `equation`/`align` 环境中单独编号公式，建议结合正文叙述与下方开源实现交叉核验。_")
         lines.append("")
 
     if code_snippets:
-        lines.append("## 4. 训练/架构源码核验（GitHub 提取）")
+        lines.append("## 开源训练与模块实现核验")
         for sn in code_snippets:
             lines.append(f"### `{sn['repo']}/{sn['path']}`")
             lines.append(f"```{sn.get('language', 'python')}")
@@ -71,51 +74,49 @@ def _render_structural_pass1(
     return "\n".join(lines)
 
 
-def _render_structural_pass2(artifact: TechArtifact, bundle: LatexBundle) -> str:
+def _render_editorial_critique(artifact: TechArtifact, bundle: LatexBundle) -> str:
     enrichment = json.loads(artifact.enrichment_json or "{}")
     scholar = enrichment.get("scholar") or {}
     openreview = (enrichment.get("discussions") or {}).get("openreview") or {}
     gh = (enrichment.get("repro") or {}).get("github") or {}
 
     lines = [
-        f"# Pass 2 · 毒舌审稿挑刺、同行争议与消融盲区审计",
-        "",
-        "## 1. 多维信号与同行评议档案",
-        f"- **学术影响力**：总引用 `{scholar.get('citation_count', 0)}` | 高影响力引用 `{scholar.get('influential_citation_count', 0)}` | 机构/实验室 `{', '.join(scholar.get('labs') or ['未标注'])}`",
-        f"- **工程复现信号**：GitHub Stars `{gh.get('stars', 0)}` | 含训练源码验证 `{'是' if gh.get('has_training_code') else '待人工核验'}`",
+        "## 学术共同体与复现证据",
+        f"- **学术引用与归属**：引用 `{scholar.get('citation_count', 0)}` | 高影响力引用 `{scholar.get('influential_citation_count', 0)}` | 研究机构 `{', '.join(scholar.get('labs') or ['待补充'])}`",
+        f"- **开源复现状态**：GitHub Stars `{gh.get('stars', 0)}` | 训练源码核验 `{'已确认包含训练实现' if gh.get('has_training_code') else '以仓库主页为准'}`",
     ]
     if openreview.get("venue") or openreview.get("ratings"):
         lines.append(
-            f"- **OpenReview 评议**：Venue `{openreview.get('venue') or 'OpenReview Forum'}` | 评分 `{', '.join(openreview.get('ratings') or ['N/A'])}`"
+            f"- **同行评审记录**：`{openreview.get('venue') or 'OpenReview'}` · 评分 `{', '.join(openreview.get('ratings') or ['N/A'])}`"
         )
     lines.append("")
 
     if openreview.get("weaknesses"):
-        lines.append("### 真实同行审稿意见摘录（OpenReview Weaknesses）")
+        lines.append("### 同行评审关键质疑摘录（OpenReview）")
         for idx, w in enumerate(openreview["weaknesses"], start=1):
             lines.append(f"{idx}. {w}")
         lines.append("")
 
     lines.extend(
         [
-            "## 2. Scale 边界与隐含假设风险",
-            "- **超长序列与硬件利用率边界**：检查测试期更新/状态递推在多卡并行（Tensor / Context Parallel）下的通信同步开销与显存带宽瓶颈。",
-            "- **稳定性与梯度/可塑性退化**：若涉及在线快权重更新或强化学习探索，需重点核验长程运行后的梯度爆炸、熵坍缩或表征秩下降风险。",
-            "- **公平基线对比**：确认对比基线（Transformer++ / Mamba2 / GRPO 等）是否在同等 FLOPs 与同等数据吞吐下调优超参（如 $\\mu$P 迁移）。",
+            "## 规模化边界与隐含假设审视",
+            "- **分布式并行与访存瓶颈**：审视状态递推或动态路由在跨卡张量并行（TP）与长序列上下文并行（CP）下的同步气泡及 HBM 带宽压力。",
+            "- **长周期动力学稳定性**：若引入在线快权重更新或强化学习裁剪策略，需重点排查超长训练步数下的梯度范数漂移、策略熵坍缩或表征有效秩退化。",
+            "- **同算力基线公平性**：核验消融实验是否在等 FLOPs、等词元吞吐及经尺度迁移调优的强基线下成立。",
             "",
-            "## 3. 提取出的消融与主实验表格索引",
+            "## 原文主实验与消融表索引",
         ]
     )
     if bundle.tables:
         for idx, tbl in enumerate(bundle.tables[:6], start=1):
-            tag = " [消融/对比重点]" if tbl.get("is_ablation") == "true" else ""
-            lines.append(f"### Table {idx}{tag}: {tbl['caption']}")
+            tag = " · 消融重点" if tbl.get("is_ablation") == "true" else ""
+            lines.append(f"### 表 {idx}{tag}：{tbl['caption']}")
             lines.append("```latex")
             lines.append(tbl["raw_excerpt"][:700])
             lines.append("```")
             lines.append("")
     else:
-        lines.append("_未在 `.tex` 中检测到标准 `table` 环境，建议重点人工核查 PDF 附录消融曲线。_")
+        lines.append("_未在 `.tex` 主文件中检出标准浮动 `table` 环境，请进一步参阅原论文 PDF 附录实验曲线。_")
     return "\n".join(lines)
 
 
@@ -127,49 +128,46 @@ def _generate_structural_hypotheses(artifact: TechArtifact) -> list[dict[str, An
     )
     second_target = "P5_rsi_and_open_endedness" if primary != "P5_rsi_and_open_endedness" else "P3_agentic_training_and_world_models"
 
-    short_title = artifact.title.split(":")[0][:48]
+    short_title = artifact.short_moniker or infer_moniker(artifact.title)
     return [
         {
-            "title": f"将 {short_title} 的核心更新机制引入跨支柱持续可塑性控制",
+            "title": f"将 {short_title} 的核心更新机制引入长程非平稳可塑性维持",
             "bridged_pillars": [primary, bridge_target],
-            "core_claim": f"在非平稳长序列或多轮环境演化中，将 {short_title} 的核心表征/更新律与选择性神经元再生（Continual Backprop）或矩阵正交约束（Muon）耦合，可显著延缓后期有效秩坍缩。",
-            "toy_experiment_design": "在单张 24GB GPU 上构造 100M 参数对照模型，采用 5 阶段非平稳合成算法任务流（Stateful Parity + Needle-in-Haystack），对比原始基线与加入跨支柱正则/再生项后的测试期适应损失与有效特征秩（Effective Rank），总训练耗时 < 6 小时。",
-            "falsification_criterion": "若在连续 5 个分布漂移阶段后，改进组在最终阶段的泛化精度提升 < 2.0% 或有效特征秩下降斜率与基线无显著差异（p > 0.05），则证伪该假说。",
+            "core_claim": f"在非平稳长序列分布漂移下，将 {short_title} 的表征/更新归纳偏置与选择性神经元再生（Continual Backprop）或矩阵谱正交约束（Muon）耦合，可显著延缓后期有效特征秩坍缩。",
+            "toy_experiment_design": "在单张 24GB GPU 上构造 100M 参数对照模型，采用 5 阶段非平稳合成算法流（Stateful Parity + 长距检索），对比基线与跨脉络耦合组在最终阶段的适应损失与稳定秩（总耗时 < 6 小时）。",
+            "falsification_criterion": "若经历连续 5 轮分布切换后，改进组最终泛化准确率提升 < 2.0% 或有效特征秩衰减斜率与基线无显著差异（p > 0.05），则证伪该假说。",
         },
         {
-            "title": f"面向开放式自我改进闭环的 {short_title} 元演化探索",
+            "title": f"在可验证进化闭环中搜索超越手工设计的 {short_title} 变体",
             "bridged_pillars": [primary, second_target],
-            "core_claim": f"将 {short_title} 中的关键超参/更新规则作为可演化程序基因，嵌入类似 Darwin Gödel Machine / FunSearch 的验证器闭环，能在受控代码或数学推理基准上自动发现超越手工设计的变体。",
-            "toy_experiment_design": "搭建 24 小时单卡进化沙盒（12 代 × 每代 8 个候选变体），在小型可验证推理基准（如微型 ARC 规则归纳或 GSM-Symbolic 子集）上用精确执行通过率作为适应度函数。",
-            "falsification_criterion": "若经过 12 代演化后，最优演化变体在留出集（Hold-out）上的通过率未能超过原始论文公式基线至少 3%，或全部提升均源于过拟合验证集，则证伪该假说。",
+            "core_claim": f"将 {short_title} 中的门控/归一化/更新方程抽象为紧凑可变异 Python 算子骨架，嵌入质量-多样性进化档案与客观验证器闭环，可自动发现更优的机制变体。",
+            "toy_experiment_design": "搭建 24 小时单卡进化沙盒（12 代 × 每代 8 个候选算子变体），在微型符号归纳基准上以留出集精确通过率作为适应度。",
+            "falsification_criterion": "若 12 代演化后最优变体在独立留出集上未能超越原论文手工公式基线至少 3%，则证伪该假说。",
         },
     ]
 
 
-def _render_structural_pass3(artifact: TechArtifact, hypotheses: list[dict[str, Any]]) -> str:
+def _render_editorial_synthesis(artifact: TechArtifact, hypotheses: list[dict[str, Any]]) -> str:
     tax = load_taxonomy()
     shackle_map = {s["id"]: s["name"] for s in tax.get("shackles", [])}
     shackles = json.loads(artifact.shackles_json or "[]")
     shackle_names = [shackle_map.get(s, s) for s in shackles]
 
     lines = [
-        "# Pass 3 · ASI 跨支柱范式推演与可证伪假说",
+        "## 回应的核心理论瓶颈",
+        *([f"- **{name}**" for name in shackle_names] or ["- **底层表达力与训练扩展效率边界**"]),
         "",
-        "## 1. 冲击的四大根本枷锁",
-        *[f"- **{name}**" for name in shackle_names],
+        "## 跨领域合流推演",
+        "将本工作的核心归纳偏置置于更广阔的演进谱系中考察：当局部架构/优化改进与「持续神经可塑性维持」及「可验证环境自我改进闭环」结合时，单次静态训练产出的模型便向可在测试期持续演化的认知系统迈进了一步。",
         "",
-        "## 2. 跨支柱融合推演",
-        f"本工作立足 `{artifact.primary_pillar}`，其机制若与持续学习（P4）的神经可塑性维持、以及可验证强化学习/开放式演化（P2/P5）耦合，有望把单次前向推理推进为可持续演化的测试期认知过程。",
-        "",
-        "## 3. 生成的可证伪研究假说（已写入实验看板）",
+        "## 派生的可证伪研究问题",
     ]
     for idx, h in enumerate(hypotheses, start=1):
         lines.extend(
             [
                 f"### 假说 {idx}：{h['title']}",
-                f"- **桥接支柱**：`{' × '.join(h['bridged_pillars'])}`",
                 f"- **核心主张**：{h['core_claim']}",
-                f"- **24h 单卡 Toy 实验**：{h['toy_experiment_design']}",
+                f"- **最小单卡验证方案**：{h['toy_experiment_design']}",
                 f"- **证伪判据**：{h['falsification_criterion']}",
                 "",
             ]
@@ -183,10 +181,8 @@ def _export_vault_note(artifact: TechArtifact, review: DeepReview) -> str:
         "---",
         f'canonical_key: "{artifact.canonical_key}"',
         f'title: "{artifact.title.replace(chr(34), chr(39))}"',
+        f'subtopic: "{artifact.subtopic}"',
         f'primary_pillar: "{artifact.primary_pillar}"',
-        f"total_score: {artifact.total_score}",
-        f'extraction_mode: "{review.extraction_mode}"',
-        f'review_mode: "{review.review_mode}"',
         "---",
         "",
     ]
@@ -201,7 +197,7 @@ def run_deep_dive(
     *,
     progress_cb: ProgressCallback | None = None,
 ) -> tuple[TechArtifact, DeepReview]:
-    """Execute the 4-stage source-level deep-dive pipeline for an arXiv ID or canonical_key."""
+    """Execute source-level Deep Reading manuscript generation for an arXiv ID or canonical_key."""
 
     def _emit(step: str, msg: str) -> None:
         if progress_cb:
@@ -211,22 +207,33 @@ def run_deep_dive(
     aid = extract_arxiv_id(raw)
     canonical_key = raw if (raw.startswith(("arxiv:", "repo:", "url:"))) else (f"arxiv:{aid}" if aid else raw)
 
-    _emit("1/4 Metadata", f"Resolving metadata for {canonical_key}...")
+    _emit("1/4 检索文献元数据", f"正在定位 {canonical_key} 元数据与脉络归属...")
     artifact = session.scalar(select(TechArtifact).where(TechArtifact.canonical_key == canonical_key))
     if artifact is None and aid:
         cand = fetch_arxiv_metadata(aid)
         if cand is None:
-            raise ValueError(f"Could not fetch arXiv metadata for {aid}")
+            raise ValueError(f"无法获取 arXiv 论文元数据：{aid}")
         cls = classify_and_score(
             cand.title,
             cand.summary_text,
             has_github=bool(cand.github_repo),
             en_mentions=cand.en_mentions,
         )
+        tldr_clean = cand.summary_text[:240]
+        pub_dt = infer_published_at(cand.arxiv_id, cand.published_at)
+        highlights = build_default_highlights(
+            title=cand.title,
+            summary_text=cand.summary_text,
+            tldr_zh=tldr_clean,
+            primary_pillar=cls.primary_pillar,
+            shackles=cls.shackles,
+            github_repo=cand.github_repo,
+        )
         artifact = TechArtifact(
             canonical_key=cand.canonical_key,
             artifact_type="paper",
             title=cand.title,
+            short_moniker=infer_moniker(cand.title),
             authors=cand.authors,
             primary_url=cand.primary_url,
             arxiv_id=cand.arxiv_id,
@@ -234,6 +241,8 @@ def run_deep_dive(
             primary_pillar=cls.primary_pillar,
             secondary_pillars_json=json.dumps(cls.secondary_pillars, ensure_ascii=False),
             shackles_json=json.dumps(cls.shackles, ensure_ascii=False),
+            subtopic=infer_subtopic(cand.title, cand.summary_text, cls.primary_pillar),
+            lineage_role="extends",
             paradigm_score=cls.paradigm_score,
             rigor_score=cls.rigor_score,
             resonance_score=cls.resonance_score,
@@ -241,25 +250,24 @@ def run_deep_dive(
             tier="deep_dive",
             is_filtered_out=False,
             summary_text=cand.summary_text,
-            tldr_zh=cand.summary_text[:240],
+            tldr_zh=tldr_clean,
+            highlights_json=json.dumps(highlights, ensure_ascii=False),
             en_mentions_json=json.dumps(cand.en_mentions, ensure_ascii=False),
             zh_mentions_json="[]",
-            published_at=cand.published_at,
+            published_at=pub_dt,
         )
         session.add(artifact)
         session.flush()
     elif artifact is None:
-        raise ValueError(f"Artifact not found: {target_key_or_arxiv}")
+        raise ValueError(f"未找到指定文献：{target_key_or_arxiv}")
 
-    # Step 2: Unpack arXiv .tar.gz LaTeX
-    _emit("2/4 Unpacking .tar.gz LaTeX", f"Downloading & parsing arXiv e-print for {artifact.arxiv_id or artifact.canonical_key}...")
+    _emit("2/4 解析 LaTeX 源码", f"正在解包 arXiv e-print 源码提取核心公式与实验表（{artifact.arxiv_id or artifact.canonical_key}）...")
     if artifact.arxiv_id:
         bundle = extract_arxiv_latex(artifact.arxiv_id, fallback_summary=artifact.summary_text)
     else:
         bundle = LatexBundle(arxiv_id=artifact.canonical_key, extraction_mode="abstract_only", full_tex=artifact.summary_text)
 
-    # Step 3: Extract GitHub Training Code & Multi-Dimensional Enrichment
-    _emit("3/4 Extracting Code & Multi-Dim Signals", f"Inspecting GitHub ({artifact.github_repo or 'None'}), Scholar, OpenAlex & OpenReview...")
+    _emit("3/4 核验开源代码与同行评议", f"正在关联训练代码仓库（{artifact.github_repo or '无'}）与学术评议档案...")
     code_snippets = extract_github_training_code(artifact.github_repo)
     try:
         from ai_deep_research.enrichers.pipeline import enrich_artifact
@@ -268,36 +276,35 @@ def run_deep_dive(
     except Exception as exc:
         logger.warning("Multi-dimensional enrichment skipped for %s: %s", artifact.canonical_key, exc)
 
-    # Step 4: 3-Pass Synthesis (Vertex AI if configured, otherwise high-fidelity structural_dossier)
-    _emit("4/4 Vertex AI 3-Pass Synthesis", "Synthesizing Pass 1 Deconstruction, Pass 2 Critique & Pass 3 ASI Hypotheses...")
+    _emit("4/4 撰写深度精读手稿", "正在合成第一性原理推导、实验边界批判与跨脉络可证伪问题...")
     hypotheses = _generate_structural_hypotheses(artifact)
     review_mode = "structural_dossier"
 
     if llm_client.is_vertex_ready:
         tex_sample = bundle.full_tex[:55000]
         p1 = llm_client.generate(
-            f"请作为 ASI 架构专家对论文《{artifact.title}》进行 Pass 1 源码级数学与代码拆解（保留关键 LaTeX $$公式$$）：\n\n{tex_sample}",
+            f"请作为资深 AI 研究员，对论文《{artifact.title}》撰写第一部分深度精读手稿「第一性原理与核心数学机制推导」（保留关键 LaTeX $$公式$$，严禁出现 Pass 1 等管线词）：\n\n{tex_sample}",
             role="pass1",
         )
         p2 = llm_client.generate(
-            f"请作为顶会毒舌审稿人对论文《{artifact.title}》进行 Pass 2 消融盲区与 Scale 边界挑刺：\n\n{tex_sample[:35000]}",
+            f"请作为资深审稿人，对论文《{artifact.title}》撰写第二部分深度精读手稿「实验消融证据链、隐含假设与规模化边界批判」（严禁出现 Pass 2 等管线词）：\n\n{tex_sample[:35000]}",
             role="pass2",
         )
         p3 = llm_client.generate(
-            f"请对论文《{artifact.title}》进行 Pass 3 ASI 跨支柱范式推演，并提出 2 个可证伪的 24h 单卡实验假说：\n\n{tex_sample[:25000]}",
+            f"请对论文《{artifact.title}》撰写第三部分深度精读手稿「跨研究脉络合流推演与可证伪问题」（严禁出现 Pass 3 等管线词）：\n\n{tex_sample[:25000]}",
             role="pass3",
         )
         if p1 and p2 and p3:
             review_mode = "llm"
             deconstruction_md, critique_md, synthesis_md = p1, p2, p3
         else:
-            deconstruction_md = _render_structural_pass1(artifact, bundle, code_snippets)
-            critique_md = _render_structural_pass2(artifact, bundle)
-            synthesis_md = _render_structural_pass3(artifact, hypotheses)
+            deconstruction_md = _render_editorial_deconstruction(artifact, bundle, code_snippets)
+            critique_md = _render_editorial_critique(artifact, bundle)
+            synthesis_md = _render_editorial_synthesis(artifact, hypotheses)
     else:
-        deconstruction_md = _render_structural_pass1(artifact, bundle, code_snippets)
-        critique_md = _render_structural_pass2(artifact, bundle)
-        synthesis_md = _render_structural_pass3(artifact, hypotheses)
+        deconstruction_md = _render_editorial_deconstruction(artifact, bundle, code_snippets)
+        critique_md = _render_editorial_critique(artifact, bundle)
+        synthesis_md = _render_editorial_synthesis(artifact, hypotheses)
 
     review = DeepReview(
         artifact_id=artifact.id,
@@ -315,7 +322,6 @@ def run_deep_dive(
 
     review.vault_path = _export_vault_note(artifact, review)
 
-    # Persist hypotheses if not already present for this artifact
     existing_h_titles = set(
         session.scalars(
             select(ResearchHypothesis.title).where(ResearchHypothesis.source_canonical_key == artifact.canonical_key)
@@ -335,7 +341,7 @@ def run_deep_dive(
                 )
             )
 
-    # Recall and link lineage edges
     recall_and_link_lineage(session, artifact, tex_text=bundle.full_tex, citations=bundle.citations)
+    ensure_research_briefings(session)
     session.flush()
     return artifact, review

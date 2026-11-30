@@ -3,6 +3,7 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ai_deep_research.briefing import infer_moniker, infer_published_at
 from ai_deep_research.models import LineageEdge, TechArtifact
 
 
@@ -19,8 +20,10 @@ def recall_and_link_lineage(
         select(TechArtifact).where(TechArtifact.canonical_key != artifact.canonical_key)
     ).all()
 
+    art_dt = artifact.published_at or infer_published_at(artifact.arxiv_id)
+    art_moniker = artifact.short_moniker or infer_moniker(artifact.title)
+
     created: list[LineageEdge] = []
-    # Match by arXiv ID, distinctive short alias, or title keywords
     aliases: dict[str, list[str]] = {
         "arxiv:2407.04620": ["test-time training", "ttt-linear", "ttt-mlp", "2407.04620"],
         "arxiv:2501.00663": ["titans", "2501.00663", "neural long-term memory"],
@@ -50,6 +53,12 @@ def recall_and_link_lineage(
         if not any(k in corpus for k in keys):
             continue
 
+        # Respect chronological order: never link a newer paper as ancestor of an older paper
+        cand_dt = cand.published_at or infer_published_at(cand.arxiv_id)
+        if art_dt and cand_dt and cand_dt > art_dt:
+            continue
+
+        cand_moniker = cand.short_moniker or infer_moniker(cand.title)
         rel = "extends" if cand.primary_pillar == artifact.primary_pillar else "transfers_to"
         exists = session.scalar(
             select(LineageEdge).where(
@@ -60,11 +69,15 @@ def recall_and_link_lineage(
         )
         if exists is not None:
             continue
+
+        sub = artifact.subtopic or "新机制演进"
+        short_delta = f"在 {cand_moniker} 基础上推进{sub}"[:32]
         edge = LineageEdge(
             from_key=cand.canonical_key,
             to_key=artifact.canonical_key,
             relation_type=rel,
-            delta_summary=f"《{artifact.title[:60]}》在 {artifact.primary_pillar.split('_')[0]} 方向引用并演化了《{cand.title[:50]}》的核心机制。",
+            mechanism_delta_short=short_delta,
+            delta_summary=f"{art_moniker} 承接 {cand_moniker} 的问题设定，在「{sub}」方向进一步拓展机制设计与实验边界。",
         )
         session.add(edge)
         created.append(edge)

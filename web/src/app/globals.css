@@ -1,17 +1,19 @@
 @import "tailwindcss";
 @import "katex/dist/katex.min.css";
-@import "@xyflow/react/dist/style.css";
 @import "highlight.js/styles/github-dark-dimmed.css";
 
 :root {
-  --bg-canvas: #faf9f5;
-  --bg-sidebar: #f3f1ea;
+  --bg-canvas: #faf8f4;
+  --bg-subtle: #f3efe6;
   --bg-surface: #ffffff;
-  --ink-primary: #141413;
-  --ink-secondary: #575652;
-  --ink-muted: #8a8880;
-  --border-hairline: #e6e3d8;
-  --accent-clay: #c96442;
+  --bg-hover: #f6f3ec;
+  --ink-primary: #161614;
+  --ink-body: #2e2d2a;
+  --ink-secondary: #6b6961;
+  --ink-muted: #96938a;
+  --border-hairline: #e6e2d6;
+  --border-strong: #d5d0c3;
+  --accent-terracotta: #b85a3a;
 }
 
 body {
@@ -19,12 +21,13 @@ body {
   color: var(--ink-primary);
   font-family: "Inter", "Noto Sans SC", -apple-system, BlinkMacSystemFont, sans-serif;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
 }
 
 .font-serif-editorial {
-  font-family: "Source Serif 4", Georgia, "Noto Serif SC", Cambria, serif;
-  letter-spacing: -0.012em;
+  font-family: "Source Serif 4", "Noto Serif SC", Georgia, Cambria, serif;
+  letter-spacing: -0.014em;
 }
 
 code,
@@ -34,50 +37,63 @@ pre,
   font-variant-numeric: tabular-nums;
 }
 
-/* Mature GFM + KaTeX + Highlight.js Document Workspace Typography */
+.card-elevated {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  box-shadow:
+    0 1px 2px rgba(22, 22, 20, 0.028),
+    0 8px 24px -10px rgba(22, 22, 20, 0.035);
+}
+
+/* Refined Academic Monograph Typography (Deep Reading Studio) */
 .markdown-body {
-  color: #242422;
-  font-size: 0.935rem;
-  line-height: 1.78;
+  color: var(--ink-body);
+  font-size: 0.955rem;
+  line-height: 1.84;
 }
 
 .markdown-body h1 {
-  font-family: "Source Serif 4", Georgia, "Noto Serif SC", serif;
-  font-size: 1.4rem;
+  font-family: "Source Serif 4", "Noto Serif SC", Georgia, serif;
+  font-size: 1.42rem;
   font-weight: 600;
   letter-spacing: -0.018em;
   margin-top: 0.25rem;
   margin-bottom: 1rem;
-  color: #141413;
+  color: var(--ink-primary);
 }
 
 .markdown-body h2 {
-  font-family: "Source Serif 4", Georgia, "Noto Serif SC", serif;
-  font-size: 1.12rem;
+  font-family: "Source Serif 4", "Noto Serif SC", Georgia, serif;
+  font-size: 1.18rem;
   font-weight: 600;
-  margin-top: 1.85rem;
-  margin-bottom: 0.7rem;
-  padding-bottom: 0.35rem;
-  border-bottom: 1px solid #e6e3d8;
-  color: #141413;
+  letter-spacing: -0.012em;
+  margin-top: 2.1rem;
+  margin-bottom: 0.8rem;
+  padding-bottom: 0.4rem;
+  border-bottom: 1px solid var(--border-hairline);
+  color: var(--ink-primary);
+}
+
+.markdown-body h2:first-child {
+  margin-top: 0.1rem;
 }
 
 .markdown-body h3 {
-  font-size: 0.95rem;
+  font-size: 0.98rem;
   font-weight: 600;
-  margin-top: 1.35rem;
-  margin-bottom: 0.45rem;
-  color: #141413;
+  margin-top: 1.45rem;
+  margin-bottom: 0.5rem;
+  color: var(--ink-primary);
 }
 
 .markdown-body p {
-  margin-bottom: 0.9rem;
+  margin-bottom: 1rem;
 }
 
 .markdown-body ul,
 .markdown-body ol {
-  margin-left: 1.3rem;
-  margin-bottom: 0.95rem;
+  margin-left: 1.35rem;
+  margin-bottom: 1.05rem;
 }
 
 .markdown-body ul {
@@ -89,47 +105,58 @@ pre,
 }
 
 .markdown-body li {
-  margin-bottom: 0.25rem;
+  margin-bottom: 0.35rem;
+}
+
+.markdown-body strong {
+  color: var(--ink-primary);
+  font-weight: 600;
 }
 
 .markdown-body blockquote {
-  border-left: 2px solid #c96442;
-  background: #f3f1ea;
-  padding: 0.65rem 1rem;
-  border-radius: 0 0.375rem 0.375rem 0;
-  margin: 1rem 0;
-  color: #4f4e4a;
-  font-size: 0.89rem;
+  border-left: 2px solid var(--accent-terracotta);
+  background: var(--bg-subtle);
+  padding: 0.75rem 1.1rem;
+  border-radius: 0 0.4rem 0.4rem 0;
+  margin: 1.15rem 0;
+  color: #4a4843;
+  font-size: 0.9rem;
+  line-height: 1.72;
 }
 
 .markdown-body table {
   width: 100%;
   border-collapse: collapse;
-  margin: 1.1rem 0;
-  font-size: 0.82rem;
+  margin: 1.25rem 0;
+  font-size: 0.84rem;
   background: #ffffff;
-  border: 1px solid #e6e3d8;
+  border: 1px solid var(--border-hairline);
   border-radius: 0.5rem;
   overflow: hidden;
 }
 
 .markdown-body th {
-  background: #f3f1ea;
+  background: var(--bg-subtle);
   font-weight: 600;
   text-align: left;
-  padding: 0.55rem 0.75rem;
-  border-bottom: 1px solid #e6e3d8;
-  color: #141413;
+  padding: 0.6rem 0.85rem;
+  border-bottom: 1px solid var(--border-hairline);
+  color: var(--ink-primary);
 }
 
 .markdown-body td {
-  padding: 0.5rem 0.75rem;
-  border-bottom: 1px solid #efece4;
-  color: #363532;
+  padding: 0.58rem 0.85rem;
+  border-bottom: 1px solid #efece3;
+  color: #383733;
+  vertical-align: top;
+}
+
+.markdown-body tr:last-child td {
+  border-bottom: none;
 }
 
 .markdown-body :not(pre) > code {
-  background: #efece4;
+  background: #efece3;
   color: #1f1e1c;
   padding: 0.12rem 0.38rem;
   border-radius: 0.25rem;
@@ -137,26 +164,42 @@ pre,
 }
 
 .markdown-body pre {
-  margin: 1rem 0;
-  border-radius: 0.5rem;
+  margin: 1.1rem 0;
+  border-radius: 0.55rem;
   border: 1px solid #2b2b29;
-  background: #191918 !important;
+  background: #1b1b19 !important;
   overflow-x: auto;
 }
 
 .markdown-body pre code.hljs {
   background: transparent !important;
-  padding: 0.95rem 1.1rem;
-  font-size: 0.79rem;
-  line-height: 1.65;
+  padding: 1rem 1.15rem;
+  font-size: 0.8rem;
+  line-height: 1.68;
 }
 
 .katex-display {
   overflow-x: auto;
   overflow-y: hidden;
-  padding: 0.65rem 0.85rem;
-  margin: 0.9rem 0;
-  background: #ffffff;
-  border: 1px solid #e6e3d8;
+  padding: 0.8rem 1rem;
+  margin: 1rem 0;
+  background: #fdfcf9;
+  border: 1px solid var(--border-hairline);
   border-radius: 0.5rem;
+}
+
+/* Subtle custom scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(107, 105, 97, 0.22);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(107, 105, 97, 0.38);
 }

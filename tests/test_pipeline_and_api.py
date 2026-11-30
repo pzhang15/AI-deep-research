@@ -232,3 +232,49 @@ def test_bilingual_alignment_and_mcp_server(isolated_db):
     assert call_resp["result"]["isError"] is False
     assert call_resp["result"]["structuredContent"]["count"] >= 1
 
+
+def test_researcher_workspace_briefing_papers_and_lineage_spine(isolated_db):
+    client = TestClient(app)
+
+    # 1. AI Research Briefing with hydrated citations
+    briefing_res = client.get("/api/briefing", params={"scope": "global"})
+    assert briefing_res.status_code == 200
+    b_data = briefing_res.json()["briefing"]
+    assert len(b_data["threads"]) >= 3
+    assert "arxiv:2501.00663" in b_data["citations"]
+    assert b_data["citations"]["arxiv:2501.00663"]["short_moniker"] == "Titans"
+
+    # 2. Information-centric /api/papers feed (chronological order, structured highlights, lineage context)
+    feed = client.get("/api/papers").json()
+    assert feed["total"] >= 20
+    first_paper = feed["items"][0]
+    last_paper = feed["items"][-1]
+    assert first_paper["published_at"] >= last_paper["published_at"]
+    assert "executive_summary" in first_paper["highlights"]
+    assert "bottleneck" in first_paper["highlights"]
+    assert "mechanism_delta" in first_paper["highlights"]
+    assert "empirical_verdict" in first_paper["highlights"]
+    assert "lineage_context" in first_paper
+
+    # Verify exemplar Deep Reads are available out of the box
+    deep_only = client.get("/api/papers", params={"lens": "deep_read"}).json()
+    assert deep_only["total"] >= 3
+
+    # 3. Bookmark toggle
+    bm1 = client.post("/api/papers/arxiv:2501.00663/bookmark")
+    assert bm1.status_code == 200
+    assert bm1.json()["is_bookmarked"] is True
+    bm_feed = client.get("/api/papers", params={"lens": "bookmarked"}).json()
+    assert any(p["canonical_key"] == "arxiv:2501.00663" for p in bm_feed["items"])
+
+    # 4. Temporal Lineage Atlas & Ego-Centric Spine
+    atlas = client.get("/api/lineage", params={"focus_key": "arxiv:2501.00663"}).json()
+    assert len(atlas["eras"]) == 6
+    ego = atlas["ego"]
+    assert ego is not None
+    assert ego["focus_key"] == "arxiv:2501.00663"
+    assert "arxiv:2407.04620" in ego["ancestor_keys"]
+    assert len(ego["spine"]) >= 3
+    assert all(e["mechanism_delta_short"] for e in atlas["edges"])
+
+

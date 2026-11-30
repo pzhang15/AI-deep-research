@@ -2,18 +2,18 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Check, Loader2, Plus, X } from "lucide-react";
-import { apiFetch, HypothesisItem } from "@/lib/api";
+import { BookOpen, Check, GitFork, Loader2, Plus, X } from "lucide-react";
+import { apiFetch, HypothesisItem, paperHref } from "@/lib/api";
 import { getPillarMeta, PILLARS } from "@/lib/pillars";
 
 const STATUS_LABELS: Record<HypothesisItem["status"], string> = {
   proposed: "候选 Proposed",
-  queued: "待测 Queued",
-  validated: "已验证 Validated",
+  queued: "待验证 Queued",
+  validated: "已证实 Validated",
   falsified: "已证伪 Falsified",
 };
 
-export default function HypothesesPage() {
+export default function HypothesesNotebookPage() {
   const [items, setItems] = useState<HypothesisItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [pillarA, setPillarA] = useState("all");
@@ -37,7 +37,9 @@ export default function HypothesesPage() {
       const qs = new URLSearchParams();
       if (pillarA !== "all") qs.set("pillar_a", pillarA);
       if (statusFilter !== "all") qs.set("status", statusFilter);
-      const res = await apiFetch<{ items: HypothesisItem[] }>(`/api/hypotheses?${qs.toString()}`);
+      const res = await apiFetch<{ items: HypothesisItem[] }>(
+        `/api/hypotheses?${qs.toString()}`
+      );
       setItems(res.items);
       const drafts: Record<number, string> = {};
       res.items.forEach((h) => {
@@ -88,147 +90,174 @@ export default function HypothesesPage() {
   };
 
   return (
-    <div className="mx-auto max-w-5xl px-6 py-7 space-y-8">
-      <header className="flex flex-col gap-3 border-b border-[#E8E5DC] pb-6 sm:flex-row sm:items-baseline sm:justify-between">
+    <div className="mx-auto max-w-5xl px-5 sm:px-8 py-6 sm:py-8 space-y-8">
+      <header className="flex flex-col gap-3 border-b border-[#E6E2D6] pb-5 sm:flex-row sm:items-baseline sm:justify-between">
         <div>
-          <h1 className="font-serif-editorial text-2xl sm:text-[28px] font-semibold text-[#141413]">
-            跨支柱可证伪假说
+          <h1 className="font-serif-editorial text-2xl sm:text-[28px] font-semibold text-[#161614]">
+            研究假说与实验笔记本 · Research Notebook
           </h1>
-          <p className="mt-1 text-sm text-[#575652]">
-            每条假说均绑定 24 小时单卡最小验证方案与明确证伪判据。
+          <p className="mt-1 text-[13.5px] text-[#5A5852]">
+            从深度精读推演沉淀的可证伪跨领域研究问题，每条均附最小单卡对照设计与明确证伪判据。
           </p>
         </div>
         <button
           type="button"
           onClick={() => setCreating((v) => !v)}
-          className="inline-flex items-center gap-1.5 self-start rounded-md bg-[#141413] px-3.5 py-1.5 text-xs font-medium text-[#FAF9F5] hover:bg-[#C96442] transition-colors"
+          className="inline-flex items-center gap-1.5 self-start rounded-xl bg-[#161614] px-3.5 py-2 text-xs font-medium text-[#FAF8F4] hover:bg-[#B85A3A] transition-colors"
         >
           {creating ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
-          {creating ? "取消" : "新建假说"}
+          {creating ? "收起表单" : "记录新假说"}
         </button>
       </header>
 
       {creating && (
         <form
           onSubmit={submitNew}
-          className="rounded-xl border border-[#E2DFD5] bg-white p-5 space-y-3 text-xs"
+          className="card-elevated rounded-2xl p-6 space-y-3.5 text-xs"
         >
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <input
               required
-              placeholder="假说标题"
+              placeholder="研究假说命题标题"
               value={newForm.title}
               onChange={(e) => setNewForm({ ...newForm, title: e.target.value })}
-              className="sm:col-span-2 rounded-lg border border-[#DCD8CC] px-3 py-2"
+              className="sm:col-span-2 rounded-lg border border-[#DFDBD0] bg-[#FAF8F4] px-3 py-2 focus:border-[#B85A3A] focus:bg-white focus:outline-none"
             />
             <input
-              placeholder="关联论文 (如 arxiv:2501.00663)"
+              placeholder="源文献标识 (如 arxiv:2501.00663)"
               value={newForm.source_canonical_key}
-              onChange={(e) => setNewForm({ ...newForm, source_canonical_key: e.target.value })}
-              className="rounded-lg border border-[#DCD8CC] px-3 py-2 font-mono"
+              onChange={(e) =>
+                setNewForm({ ...newForm, source_canonical_key: e.target.value })
+              }
+              className="rounded-lg border border-[#DFDBD0] bg-[#FAF8F4] px-3 py-2 font-mono focus:border-[#B85A3A] focus:bg-white focus:outline-none"
             />
           </div>
           <textarea
             required
             rows={2}
-            placeholder="核心可证伪主张"
+            placeholder="核心可证伪主张（理论直觉与预期因果效应）"
             value={newForm.core_claim}
             onChange={(e) => setNewForm({ ...newForm, core_claim: e.target.value })}
-            className="w-full rounded-lg border border-[#DCD8CC] px-3 py-2"
+            className="w-full rounded-lg border border-[#DFDBD0] bg-[#FAF8F4] px-3 py-2 focus:border-[#B85A3A] focus:bg-white focus:outline-none"
           />
           <textarea
             required
             rows={2}
-            placeholder="24h 单卡验证方案"
+            placeholder="24 小时单卡最小验证方案（对照基线、数据集与观测指标）"
             value={newForm.toy_experiment_design}
-            onChange={(e) => setNewForm({ ...newForm, toy_experiment_design: e.target.value })}
-            className="w-full rounded-lg border border-[#DCD8CC] px-3 py-2"
+            onChange={(e) =>
+              setNewForm({ ...newForm, toy_experiment_design: e.target.value })
+            }
+            className="w-full rounded-lg border border-[#DFDBD0] bg-[#FAF8F4] px-3 py-2 focus:border-[#B85A3A] focus:bg-white focus:outline-none"
           />
           <textarea
             required
             rows={2}
-            placeholder="证伪判据"
+            placeholder="证伪判据（观察到何种定量结果即果断推翻该假说）"
             value={newForm.falsification_criterion}
-            onChange={(e) => setNewForm({ ...newForm, falsification_criterion: e.target.value })}
-            className="w-full rounded-lg border border-[#DCD8CC] px-3 py-2"
+            onChange={(e) =>
+              setNewForm({ ...newForm, falsification_criterion: e.target.value })
+            }
+            className="w-full rounded-lg border border-[#DFDBD0] bg-[#FAF8F4] px-3 py-2 focus:border-[#B85A3A] focus:bg-white focus:outline-none"
           />
           <div className="flex justify-end">
-            <button type="submit" className="rounded-md bg-[#C96442] px-4 py-1.5 font-medium text-white">
-              保存假说
+            <button
+              type="submit"
+              className="rounded-lg bg-[#B85A3A] px-4 py-2 font-medium text-white hover:opacity-90"
+            >
+              存入笔记本
             </button>
           </div>
         </form>
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
-        <div className="inline-flex rounded-lg bg-[#EFECE4] p-0.5">
-          {(["all", "proposed", "queued", "validated", "falsified"] as const).map((st) => (
-            <button
-              key={st}
-              type="button"
-              onClick={() => setStatusFilter(st)}
-              className={`rounded-md px-3 py-1.5 transition-colors ${
-                statusFilter === st
-                  ? "bg-white font-medium text-[#141413]"
-                  : "text-[#6E6C66] hover:text-[#141413]"
-              }`}
-            >
-              {st === "all" ? "全部状态" : STATUS_LABELS[st]}
-            </button>
-          ))}
+        <div className="inline-flex rounded-lg bg-[#EFECE3] p-0.5">
+          {(["all", "proposed", "queued", "validated", "falsified"] as const).map(
+            (st) => (
+              <button
+                key={st}
+                type="button"
+                onClick={() => setStatusFilter(st)}
+                className={`rounded-md px-3 py-1.5 transition-colors ${
+                  statusFilter === st
+                    ? "bg-white font-medium text-[#161614] shadow-[0_1px_2px_rgba(22,22,20,0.04)]"
+                    : "text-[#6B6961] hover:text-[#161614]"
+                }`}
+              >
+                {st === "all" ? "全部状态" : STATUS_LABELS[st]}
+              </button>
+            )
+          )}
         </div>
 
         <select
           value={pillarA}
           onChange={(e) => setPillarA(e.target.value)}
-          className="rounded-lg border border-[#E2DFD5] bg-white px-3 py-1.5 text-xs text-[#2C2B29]"
+          className="rounded-lg border border-[#DFDBD0] bg-white px-3 py-1.5 text-xs text-[#2E2D2A]"
         >
-          <option value="all">全部涉及支柱</option>
+          <option value="all">全部研究脉络</option>
           {PILLARS.map((p) => (
             <option key={p.id} value={p.id}>
-              {p.short} {p.nameZh}
+              {p.nameZh}
             </option>
           ))}
         </select>
       </div>
 
       {loading ? (
-        <div className="flex items-center gap-2 py-16 text-sm text-[#7A7870]">
+        <div className="flex items-center gap-2 py-16 text-sm text-[#7D7A71]">
           <Loader2 className="h-4 w-4 animate-spin" />
-          正在加载假说...
+          正在读取假说记录...
+        </div>
+      ) : items.length === 0 ? (
+        <div className="card-elevated rounded-2xl p-14 text-center text-xs text-[#8A877E]">
+          当前筛选下暂无假说记录。
         </div>
       ) : (
-        <div className="divide-y divide-[#E8E5DC]">
+        <div className="space-y-4">
           {items.map((h) => (
-            <article key={h.id} className="py-6 first:pt-2 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#7A7870]">
-                <div className="flex items-center gap-2 font-mono">
-                  <span className="text-[#141413] font-medium">
+            <article
+              key={h.id}
+              className="card-elevated rounded-2xl p-6 space-y-4"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#6B6961]">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="rounded bg-[#F3EFE6] px-2 py-0.5 font-medium text-[#2E2D2A]">
                     {h.bridged_pillars.map((p) => getPillarMeta(p).short).join(" × ")}
                   </span>
                   {h.source_canonical_key !== "manual" && (
-                    <>
-                      <span>·</span>
+                    <span className="flex items-center gap-2 font-mono text-[11px]">
                       <Link
-                        href={`/artifact/${encodeURIComponent(h.source_canonical_key)}`}
-                        className="underline decoration-[#D5D1C6] underline-offset-4 hover:text-[#C96442]"
+                        href={paperHref(h.source_canonical_key)}
+                        className="inline-flex items-center gap-1 text-[#4A4843] hover:text-[#B85A3A]"
                       >
+                        <BookOpen className="h-3 w-3" />
                         {h.source_canonical_key}
                       </Link>
-                    </>
+                      <Link
+                        href={`/lineage?focus=${encodeURIComponent(h.source_canonical_key)}`}
+                        className="inline-flex items-center gap-1 text-[#8A877E] hover:text-[#161614]"
+                      >
+                        <GitFork className="h-3 w-3" />
+                        族谱
+                      </Link>
+                    </span>
                   )}
                 </div>
 
                 <div className="flex items-center gap-1">
-                  {(["proposed", "queued", "validated", "falsified"] as const).map((st) => (
+                  {(
+                    ["proposed", "queued", "validated", "falsified"] as const
+                  ).map((st) => (
                     <button
                       key={st}
                       type="button"
                       onClick={() => updateStatus(h.id, st)}
-                      className={`rounded px-2 py-0.5 font-mono text-[11px] transition-colors ${
+                      className={`rounded px-2 py-0.5 font-mono text-[10.5px] transition-colors ${
                         h.status === st
-                          ? "bg-[#141413] text-[#FAF9F5]"
-                          : "text-[#8A8880] hover:text-[#141413]"
+                          ? "bg-[#161614] text-[#FAF8F4]"
+                          : "text-[#8A877E] hover:text-[#161614]"
                       }`}
                     >
                       {st}
@@ -237,22 +266,24 @@ export default function HypothesesPage() {
                 </div>
               </div>
 
-              <h2 className="font-serif-editorial text-lg font-medium text-[#141413]">
+              <h2 className="font-serif-editorial text-lg font-semibold text-[#161614]">
                 {h.title}
               </h2>
 
-              <p className="text-[14px] leading-relaxed text-[#2F2F2C]">{h.core_claim}</p>
+              <p className="text-[14px] leading-[1.75] text-[#2E2D2A]">
+                {h.core_claim}
+              </p>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 pt-1 text-xs leading-relaxed">
-                <div className="rounded-lg bg-[#F3F1EA] p-3.5 text-[#4A4945]">
-                  <div className="font-mono text-[10px] uppercase tracking-wider text-[#8A8880] mb-1">
-                    24h Single-GPU Experiment
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 text-xs leading-relaxed">
+                <div className="rounded-xl bg-[#F5F2EA] p-4 text-[#43423D]">
+                  <div className="font-mono text-[10px] uppercase tracking-wider text-[#7D7A71] mb-1">
+                    最小单卡对照设计 · Experiment
                   </div>
                   {h.toy_experiment_design}
                 </div>
-                <div className="rounded-lg border border-[#EAD8D0] bg-[#FAF3F0] p-3.5 text-[#6E3826]">
-                  <div className="font-mono text-[10px] uppercase tracking-wider text-[#C96442] mb-1">
-                    Falsification Criterion
+                <div className="rounded-xl border border-[#E8D5CB] bg-[#FBF4F0] p-4 text-[#6E3826]">
+                  <div className="font-mono text-[10px] uppercase tracking-wider text-[#B85A3A] mb-1">
+                    明确证伪判据 · Falsification
                   </div>
                   {h.falsification_criterion}
                 </div>
@@ -262,17 +293,21 @@ export default function HypothesesPage() {
                 <input
                   type="text"
                   value={notesDraft[h.id] ?? ""}
-                  onChange={(e) => setNotesDraft({ ...notesDraft, [h.id]: e.target.value })}
-                  placeholder="实验记录与结论备注..."
-                  className="flex-1 rounded-lg border border-[#E2DFD5] bg-white px-3 py-1.5 text-xs text-[#141413] placeholder:text-[#9C9A92] focus:border-[#C96442] focus:outline-none"
+                  onChange={(e) =>
+                    setNotesDraft({ ...notesDraft, [h.id]: e.target.value })
+                  }
+                  placeholder="实验观测手记或文献对照批注..."
+                  className="flex-1 rounded-lg border border-[#DFDBD0] bg-[#FAF8F4] px-3 py-1.5 text-xs text-[#161614] placeholder:text-[#9A978E] focus:border-[#B85A3A] focus:bg-white focus:outline-none"
                 />
                 <button
                   type="button"
                   onClick={() => saveNotes(h.id)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-[#D5D1C6] bg-white px-3 py-1.5 text-xs text-[#2C2B29] hover:border-[#141413]"
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#D5D0C3] bg-white px-3 py-1.5 text-xs text-[#2E2D2A] hover:border-[#161614]"
                 >
-                  {savedId === h.id ? <Check className="h-3.5 w-3.5 text-[#3B6E5C]" /> : null}
-                  {savedId === h.id ? "已保存" : "保存备注"}
+                  {savedId === h.id ? (
+                    <Check className="h-3.5 w-3.5 text-[#366857]" />
+                  ) : null}
+                  {savedId === h.id ? "已保存" : "保存手记"}
                 </button>
               </div>
             </article>

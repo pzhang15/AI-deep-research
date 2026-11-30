@@ -42,19 +42,53 @@ export interface EnrichmentData {
   };
 }
 
+export interface PaperHighlights {
+  executive_summary: string;
+  bottleneck: string;
+  mechanism_delta: string;
+  empirical_verdict: string;
+  reading_worth?: string;
+}
+
+export interface LineageNodeBrief {
+  canonical_key: string;
+  short_moniker: string;
+  title: string;
+  primary_pillar: string;
+  subtopic?: string;
+  published_ym?: string;
+  has_review?: boolean;
+  is_seed_lineage?: boolean;
+}
+
+export interface LineageEdgeItem {
+  id: number;
+  from_key: string;
+  to_key: string;
+  relation_type: "extends" | "unifies" | "challenges" | "transfers_to" | string;
+  mechanism_delta_short: string;
+  delta_summary: string;
+  is_cross_pillar?: boolean;
+  node?: LineageNodeBrief | null;
+}
+
 export interface ArtifactItem {
   id: number;
   canonical_key: string;
   artifact_type: string;
   title: string;
+  short_moniker: string;
   authors: string;
   primary_url: string;
   arxiv_id: string | null;
   github_repo: string | null;
   is_seed_lineage: boolean;
+  is_bookmarked: boolean;
   primary_pillar: string;
   secondary_pillars: string[];
   shackles: string[];
+  subtopic: string;
+  lineage_role: string;
   resonance_score: number;
   rigor_score: number;
   paradigm_score: number;
@@ -64,13 +98,64 @@ export interface ArtifactItem {
   filter_reason: string | null;
   summary_text: string;
   tldr_zh: string;
+  highlights: PaperHighlights;
   en_mentions: Mention[];
   zh_mentions: Mention[];
   enrichment?: EnrichmentData;
   is_bilingual: boolean;
   has_review: boolean;
   published_at: string | null;
+  published_ym: string;
+  era_index: number;
+  era_short: string;
+  era_label: string;
   discovered_at: string | null;
+  lineage_context?: {
+    predecessors: LineageEdgeItem[];
+    successors: LineageEdgeItem[];
+  };
+}
+
+export interface BriefingCitation {
+  canonical_key: string;
+  short_moniker: string;
+  title: string;
+  primary_pillar: string;
+  subtopic: string;
+  published_ym: string;
+  tldr_zh: string;
+  has_review: boolean;
+}
+
+export interface ResearchBriefingData {
+  scope: string;
+  period_label: string;
+  headline: string;
+  executive_summary: string;
+  threads: Array<{
+    title: string;
+    synthesis: string;
+    cited_keys: string[];
+  }>;
+  tensions: Array<{
+    tension: string;
+    detail: string;
+    cited_keys: string[];
+  }>;
+  cited_keys: string[];
+  citations: Record<string, BriefingCitation>;
+  updated_at: string | null;
+}
+
+export interface PapersFeedResponse {
+  items: ArtifactItem[];
+  total: number;
+  facets: {
+    subtopics: Record<string, number>;
+    shackles: Record<string, number>;
+    deep_read_count: number;
+    bookmarked_count: number;
+  };
 }
 
 export interface RecentDossierItem {
@@ -82,15 +167,6 @@ export interface RecentDossierItem {
   equation_count: number;
   code_count: number;
   reviewed_at: string | null;
-}
-
-export interface PillarTelemetry {
-  count: number;
-  reviewed: number;
-  high_snr: number;
-  max_score: number;
-  avg_score: number;
-  top_scores: number[];
 }
 
 export interface RadarStats {
@@ -105,7 +181,6 @@ export interface RadarStats {
   lineage_edge_count?: number;
   hypothesis_count?: number;
   pillar_counts: Record<string, number>;
-  pillar_telemetry?: Record<string, PillarTelemetry>;
   recent_dossiers?: RecentDossierItem[];
 }
 
@@ -144,21 +219,6 @@ export interface DeepReviewData {
   reviewed_at: string | null;
 }
 
-export interface LineageEdgeItem {
-  id: number;
-  from_key: string;
-  to_key: string;
-  relation_type: "extends" | "unifies" | "challenges" | "transfers_to" | string;
-  delta_summary: string;
-  is_cross_pillar?: boolean;
-  node?: {
-    canonical_key: string;
-    title: string;
-    primary_pillar: string;
-    is_seed_lineage: boolean;
-  } | null;
-}
-
 export interface HypothesisItem {
   id: number;
   source_canonical_key: string;
@@ -185,6 +245,29 @@ export interface ArtifactDetailResponse {
   vertex_ready: boolean;
 }
 
+export interface EraColumn {
+  index: number;
+  short: string;
+  label: string;
+}
+
+export interface LineageAtlasResponse {
+  eras: EraColumn[];
+  nodes: ArtifactItem[];
+  edges: LineageEdgeItem[];
+  ego?: {
+    focus_key: string;
+    ancestor_keys: string[];
+    descendant_keys: string[];
+    active_edge_ids: number[];
+    spine: Array<{
+      role: "ancestor" | "focus" | "descendant";
+      node: ArtifactItem;
+      incoming_deltas: LineageEdgeItem[];
+    }>;
+  } | null;
+}
+
 export interface SourceHealthItem {
   source_id: string;
   name: string;
@@ -200,6 +283,10 @@ export interface SourceHealthItem {
     error_message: string | null;
     ran_at: string | null;
   } | null;
+}
+
+export function paperHref(canonicalKey: string): string {
+  return `/papers/${encodeURIComponent(canonicalKey)}`;
 }
 
 export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {

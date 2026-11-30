@@ -2,6 +2,10 @@ seeds:
   # Pillar 1: Architecture Extensions & Expressivity
   - canonical_key: "arxiv:2407.04620"
     arxiv_id: "2407.04620"
+    short_moniker: "TTT"
+    published_at: "2024-07-05T00:00:00Z"
+    subtopic: "测试期记忆与快权重"
+    lineage_role: "foundational"
     title: "Learning to (Learn at Test Time): RNNs with Expressive Hidden States (TTT)"
     primary_pillar: "P1_architecture_extensions"
     secondary_pillars: ["P4_continual_and_meta_learning"]
@@ -13,10 +17,20 @@ seeds:
     rigor_score: 92
     resonance_score: 94
     summary_text: "Replaces fixed-size RNN hidden states with a trainable neural network updated via self-supervised gradient descent during inference (TTT-Linear and TTT-MLP)."
-    tldr_zh: "将循环隐状态升级为测试期可梯度更新的微型神经网络（TTT-Linear/MLP），打破推理期静态权重枷锁，实现线性复杂度下的超长上下文记忆。"
+    tldr_zh: "将循环隐状态升格为测试期可梯度更新的微型神经网络（TTT-Linear/MLP），在线将长上下文压缩进快权重。"
+    highlights:
+      executive_summary: "TTT 重新审视循环模型的隐状态本质：不再用固定向量被动累积历史，而是把隐状态定义为一个本身拥有权重矩阵 W_t 的机器学习模型，每读入一个新词元便执行一步自监督梯度下降。"
+      bottleneck: "线性注意力与传统 SSM 虽具 O(1) 推理复杂度，但固定维度的矩阵状态在超长序列下表达容量受限，无法像自注意力那样持续吸纳高复杂度新规律。"
+      mechanism_delta: "以自监督重构损失 ℓ(W; x_t) = ‖f(θ_K x_t; W) - θ_V x_t‖² 的在线梯度步替代手写的线性状态递推，并设计 mini-batch TTT 与对偶形式兼顾硬件张量核利用率。"
+      empirical_verdict: "在 32K+ 长文本语言建模上困惑度随上下文持续单调下降，克服了 Mamba 在超长上下文后段的平台期；但 TTT-MLP 的非线性内部步对内核融合与显存带宽提出更高要求。"
+      reading_worth: "测试期快权重（Fast Weights）复兴的现代奠基之作，必读其对偶形式（Dual Form）分块并行推导。"
 
   - canonical_key: "arxiv:2501.00663"
     arxiv_id: "2501.00663"
+    short_moniker: "Titans"
+    published_at: "2025-01-02T00:00:00Z"
+    subtopic: "测试期记忆与快权重"
+    lineage_role: "unifies"
     title: "Titans: Learning to Memorize at Test Time"
     primary_pillar: "P1_architecture_extensions"
     secondary_pillars: ["P4_continual_and_meta_learning"]
@@ -28,25 +42,45 @@ seeds:
     rigor_score: 93
     resonance_score: 95
     summary_text: "Introduces a deep neural long-term memory module updated at test time via surprise-driven momentum and adaptive weight decay, paired with short-term attention (MAC/MAG/MAL)."
-    tldr_zh: "Google Research 提出基于“惊奇度（梯度动量）+ 自适应遗忘”的深层神经长期记忆模块，与短期注意力协同（MAC/MAG/MAL），在 2M+ 上下文中超越 Transformer。"
+    tldr_zh: "提出基于「惊奇度梯度动量 + 自适应权重衰减」的深层神经长期记忆模块，与短期精确注意力构成三元记忆协同架构。"
+    highlights:
+      executive_summary: "Titans 仿照人类工作记忆与长期海马体记忆的分工，将精确滑动窗口注意力（短期工作记忆）、测试期在线梯度更新的深层 MLP（长期情景记忆）与固定先验词元（持久程序记忆）融为一体。"
+      bottleneck: "纯 TTT 仅依赖瞬时单步梯度，容易受局部异常词元干扰且缺乏可控遗忘机制，在百万级词元跨度上既容易记忆过满又缺乏精确局部指代能力。"
+      mechanism_delta: "在测试期权重更新律中引入「过去惊奇度动量 S_t」与「输入依赖的自适应遗忘门 α_t」，实现记忆容量饱和时的平滑擦除，并系统对比 MAC/MAG/MAL 三种耦合拓扑。"
+      empirical_verdict: "在 BABILong 2M 超长上下文大海捞针与推理基准上超越全注意力基线与 GPT-4；深层记忆（L_M ≥ 2）显著优于线性记忆，代价是块间动量状态同步开销。"
+      reading_worth: "连接状态空间门控衰减与测试期梯度记忆的集大成论文，重点研读其惊奇度更新方程与三种混合架构消融。"
 
   - canonical_key: "arxiv:2412.06464"
     arxiv_id: "2412.06464"
+    short_moniker: "Gated DeltaNet"
+    published_at: "2024-12-09T00:00:00Z"
+    subtopic: "状态空间与线性注意力"
+    lineage_role: "unifies"
     title: "Gated Delta Networks: Improving Mamba2 with Delta Rule"
     primary_pillar: "P1_architecture_extensions"
     secondary_pillars: []
     primary_url: "https://arxiv.org/abs/2412.06464"
     github_repo: "NVlabs/GatedDeltaNet"
-    authors: "Songlin Yang, Jan Kautz, Ali Hatamizadeh"
+    authors: "Songlin Yang, Jan Kautz, Ali Hatamizadeh (NVIDIA)"
     shackles: ["static_weights"]
     paradigm_score: 90
     rigor_score: 93
     resonance_score: 88
     summary_text: "Unifies Mamba2's gating decay with DeltaNet's Householder-like precise memory overwrite rule, enabling hardware-efficient chunkwise parallel training."
-    tldr_zh: "融合 Mamba2 的门控衰减与 Delta Rule 的精准键值覆写更新，在保持硬件友好分块并行的同时显著提升状态追踪与联想记忆精度。"
+    tldr_zh: "融合 Mamba2 标量门控整块遗忘与 Delta Rule 精准键值覆写，兼顾硬件友好分块并行与高精度状态追踪。"
+    highlights:
+      executive_summary: "Gated DeltaNet 揭示了门控衰减（Mamba2）与增量纠错规则（DeltaNet）的严格互补性：前者擅长快速清空过时上下文，后者擅长对特定键槽执行精准外科手术式键值更新。"
+      bottleneck: "Mamba2 采用均匀标量衰减 α_t 冲刷整个状态矩阵，擦除单个旧信息时会连带损伤其他仍在有效期内的历史记忆；而纯 DeltaNet 缺乏快速全局重置能力。"
+      mechanism_delta: "将状态转移矩阵构造为 α_t(I - β_t k_t k_t^T) 的乘积形式，并利用 WY 表示推导硬件对齐的分块并行（Chunkwise Parallel）扫描算子。"
+      empirical_verdict: "在合成状态追踪、长文本检索与常识推理上全面优于独立 Mamba2 与 DeltaNet，训练吞吐接近 FlashAttention 级别。"
+      reading_worth: "现代线性序列建模工程与数学优雅结合的典范，适合深读其 WY 分块矩阵化推导。"
 
   - canonical_key: "arxiv:2312.00752"
     arxiv_id: "2312.00752"
+    short_moniker: "Mamba"
+    published_at: "2023-12-01T00:00:00Z"
+    subtopic: "状态空间与线性注意力"
+    lineage_role: "foundational"
     title: "Mamba: Linear-Time Sequence Modeling with Selective State Spaces"
     primary_pillar: "P1_architecture_extensions"
     secondary_pillars: []
@@ -58,25 +92,45 @@ seeds:
     rigor_score: 94
     resonance_score: 98
     summary_text: "Makes SSM parameters input-dependent (selective scan) to filter information dynamically in linear time."
-    tldr_zh: "通过输入依赖的选择性状态空间（Selective SSM）与硬件感知扫描算法，打破线性序列模型无法按内容过滤信息的瓶颈。"
+    tldr_zh: "让状态空间参数随当前输入动态变化（Selective SSM），配合硬件感知并行关联扫描，打破线性序列模型表达瓶颈。"
+    highlights:
+      executive_summary: "Mamba 指出了早期线性时间序列模型（S4 等）失败的症结——线性时不变（LTI）特性使其无法根据内容选择性记住关键信息或忽略无关填充，并通过输入依赖参数化彻底解决该问题。"
+      bottleneck: "时不变状态空间虽然能用 FFT 极速卷积训练，但在选择性复制（Selective Copying）与归纳头（Induction Heads）任务上天然失效。"
+      mechanism_delta: "令步长 Δ_t 与投影矩阵 B_t, C_t 成为输入 x_t 的函数，放弃卷积转而在 SRAM 中实现零中间状态落盘的硬件感知并行前缀扫描（Parallel Associative Scan）。"
+      empirical_verdict: "首次证明无注意力架构在语言、基因组与音频预训练 Scaling 曲线上可匹敌同规模强力 Transformer++，推理吞吐提升 5 倍。"
+      reading_worth: "掀起了 2024–2025 后 Transformer 序列架构浪潮的源头文献。"
 
   - canonical_key: "arxiv:2412.06769"
     arxiv_id: "2412.06769"
+    short_moniker: "Coconut"
+    published_at: "2024-12-09T00:00:00Z"
+    subtopic: "隐空间循环深度与无词表"
+    lineage_role: "foundational"
     title: "Training Large Language Models to Reason in a Continuous Latent Space (Coconut)"
     primary_pillar: "P1_architecture_extensions"
     secondary_pillars: ["P2_training_dynamics_and_rl"]
     primary_url: "https://arxiv.org/abs/2412.06769"
     github_repo: "facebookresearch/coconut"
-    authors: "Shibo Hao, Sainbayar Sukhbaatar, DiJia Su, Xian Li, Zhiting Hu, Jason Weston, Yuandong Tian"
+    authors: "Shibo Hao, Sainbayar Sukhbaatar, DiJia Su, Xian Li, Zhiting Hu, Jason Weston, Yuandong Tian (Meta FAIR)"
     shackles: ["fixed_compute_depth"]
     paradigm_score: 93
     rigor_score: 89
     resonance_score: 92
     summary_text: "Feeds the last hidden state directly back as the next input embedding, allowing breadth-first continuous latent reasoning without discrete language token bottlenecks."
-    tldr_zh: "将隐状态直接回传为下一步输入，让 LLM 在连续隐空间中进行类似 BFS 的并行推理，摆脱离散自然语言 CoT 的表达带宽限制。"
+    tldr_zh: "将最后一层隐状态直接回传为下一步输入嵌入，使模型在连续潜空间中并行保持多重候选路径推理。"
+    highlights:
+      executive_summary: "人类语言是为高效交流而非底层内部计算演化的。Coconut 解除自回归词表采样约束，在连续思维模式（Latent Mode）下直接传递高维连续状态向量（Continuous Thought）。"
+      bottleneck: "显式自然语言 CoT 大量算力浪费在语法连接词上，且一旦过早采样出错误的离散推理词元便难以回溯分支。"
+      mechanism_delta: "通过标记符 `<bot>` 与 `<eot>` 切换语言模式与潜空间模式，采用多阶段课程逐步将显式语言步骤替换为连续隐向量回传，自然涌现类似广度优先搜索（BFS）的多分支叠加态。"
+      empirical_verdict: "在需要大量回溯的逻辑图规划（ProsQA / ProntoQA）上以显著更少生成步数大幅超越显式 CoT；但在缺乏课程引导从零训练时优化难度较高。"
+      reading_worth: "探索连续潜空间思维（Latent CoT）最具启发性的代表作。"
 
   - canonical_key: "arxiv:2502.05171"
     arxiv_id: "2502.05171"
+    short_moniker: "Recurrent Depth"
+    published_at: "2025-02-07T00:00:00Z"
+    subtopic: "隐空间循环深度与无词表"
+    lineage_role: "extends"
     title: "Scaling up Test-Time Compute with Latent Reasoning: A Recurrent Depth Approach"
     primary_pillar: "P1_architecture_extensions"
     secondary_pillars: ["P2_training_dynamics_and_rl"]
@@ -88,40 +142,70 @@ seeds:
     rigor_score: 90
     resonance_score: 89
     summary_text: "Pretrains a recurrent-depth Transformer that loops a shared block arbitrary times at test time, decoupling reasoning compute from parameter count."
-    tldr_zh: "通过循环深度（Recurrent Depth）预训练架构，使模型在测试期可动态迭代隐空间思考步数，解耦参数规模与推理深度。"
+    tldr_zh: "预训练原生支持任意次数循环迭代的共享核心块架构，彻底解耦模型参数量与测试期隐空间思考深度。"
+    highlights:
+      executive_summary: "不同于依赖强化学习拉长输出词元序列的测试期扩展，本文从预训练架构底层出发，构造「编码器 Prelude → 可循环任意 r 步的共享核心块 Core → 解码器 Coda」的循环深度语言模型。"
+      bottleneck: "Coconut 等微调期潜推理方法步数较短且依赖分步监督课程，难以在预训练全量自然语料上原生扩展至数十步隐空间迭代。"
+      mechanism_delta: "每次循环将随机初始化潜状态与原始输入嵌入持续锚定注入（Input Injection），在随机采样循环步数 r 下预训练，并通过截断反向传播稳定深层不动点收敛。"
+      empirical_verdict: "3.5B 参数模型在测试期循环展开至 32 步时表现出接近 50B 稠密模型的推理能力，同时自然支持按词元自适应早停与零开销连续状态KV共享。"
+      reading_worth: "连接 Universal Transformer 经典构想与现代 Test-Time Scaling 的必读架构论文。"
 
   - canonical_key: "arxiv:2412.09871"
     arxiv_id: "2412.09871"
+    short_moniker: "BLT"
+    published_at: "2024-12-13T00:00:00Z"
+    subtopic: "隐空间循环深度与无词表"
+    lineage_role: "challenges"
     title: "Byte Latent Transformer: Patches Scale Better Than Tokens (BLT)"
     primary_pillar: "P1_architecture_extensions"
     secondary_pillars: []
     primary_url: "https://arxiv.org/abs/2412.09871"
     github_repo: "facebookresearch/blt"
-    authors: "Artidoro Pagnoni, Ram Pasunuru, Pedro Rodriguez, John Nguyen, Benjamin Muller, Margaret Li, Chunting Zhou, Lili Yu, Jason Weston, Luke Zettlemoyer, Gargi Ghosh, Mike Lewis, Ari Holtzman, Srinivasan Iyer"
+    authors: "Artidoro Pagnoni, Ram Pasunuru, Pedro Rodriguez, John Nguyen, Benjamin Muller, Margaret Li, Chunting Zhou, Lili Yu, Jason Weston, Luke Zettlemoyer (Meta FAIR)"
     shackles: ["fixed_compute_depth"]
     paradigm_score: 91
     rigor_score: 92
     resonance_score: 90
     summary_text: "Eliminates static tokenizers by dynamically grouping raw bytes into entropy-based patches, allocating more compute to high-entropy regions."
-    tldr_zh: "彻底移除静态分词器，依据字节预测熵动态切分 Patch 并自适应分配算力，在同等算力下展现更优的 Scaling 曲线。"
+    tldr_zh: "废除静态 BPE 分词器，依据下一字节预测熵动态切分变长 Patch，将主干算力精准投向高信息密度决策点。"
+    highlights:
+      executive_summary: "BLT 直接挑战了统治大模型十年的静态分词器（BPE）设定，首次在 8B 规模与数万亿字节语料上证明纯字节级架构可以在推理效率与预训练精度上同时追平并反超词元级 Llama 3。"
+      bottleneck: "静态词表导致所有词元不论难易（确定性后缀 vs. 关键逻辑转折）均消耗同量主干 FLOPs，且损害字符级拼写、多语种公平性与噪声鲁棒性。"
+      mechanism_delta: "用轻量字节熵模型识别信息突变点（熵阈值越界处切分 Patch），仅在变长 Patch 级别运行昂贵的全局潜空间 Transformer，首尾配轻量局部交叉注意力编解码器。"
+      empirical_verdict: "支持在固定参数下通过调节平均 Patch 大小平滑换取更高推理精度，开启了「模型规模与单步推理算力协同扩展」的新维度。"
+      reading_worth: "思考端到端无分词（Tokenizer-Free）多模态统一建模时的重要基石。"
 
   - canonical_key: "arxiv:2502.11089"
     arxiv_id: "2502.11089"
+    short_moniker: "NSA"
+    published_at: "2025-02-16T00:00:00Z"
+    subtopic: "状态空间与线性注意力"
+    lineage_role: "extends"
     title: "Native Sparse Attention: Hardware-Aligned and Natively Trainable Sparse Attention (NSA)"
     primary_pillar: "P1_architecture_extensions"
     secondary_pillars: ["P2_training_dynamics_and_rl"]
     primary_url: "https://arxiv.org/abs/2502.11089"
     github_repo: "deepseek-ai/DeepSeek-V3"
-    authors: "Jingyang Yuan, Huazuo Gao, Damai Dai, Junyu Luo, Liang Zhao, Zhengyan Zhang, Zhenda Xie, Y. X. Wei, Lean Wang, Zhiping Xiao, Yuqing Wang, Chong Ruan, Ming Zhang, Wenfeng Liang, Wangding Zeng (DeepSeek)"
+    authors: "Jingyang Yuan, Huazuo Gao, Damai Dai, Junyu Luo, Liang Zhao, Zhengyan Zhang, Zhenda Xie, Y. X. Wei, Lean Wang, Wenfeng Liang (DeepSeek)"
     shackles: ["fixed_compute_depth"]
     paradigm_score: 91
     rigor_score: 95
     resonance_score: 94
     summary_text: "Combines coarse-grained token compression, fine-grained block selection, and sliding-window branches into an end-to-end trainable sparse attention mechanism."
-    tldr_zh: "DeepSeek 提出端到端原生可训练稀疏注意力（压缩+选择+滑窗三分支），打破稀疏注意力只能推理期近似而无法原生预训练的局限。"
+    tldr_zh: "设计压缩全局语义、精选关键块与局部滑窗三路并行的硬件对齐原生可训练稀疏注意力。"
+    highlights:
+      executive_summary: "过去稀疏注意力多停留在推理期后验剪枝，不仅无法加速预训练，且常因训练-推理解耦导致能力退化。NSA 通过算术强度对齐的分块设计实现了从预训练第一天起端到端可微的稀疏注意力。"
+      bottleneck: "细粒度零散键值稀疏虽然理论 FLOPs 低，但在现代 Tensor Core 与 HBM 访存架构下实际延迟反而高于稠密 FlashAttention，且离散 top-k 阻断预训练梯度。"
+      mechanism_delta: "按连续块组织 GQA 共享键值读取以贴合 SRAM 算术强度，融合粗粒度块压缩（捕获全局大意）、重要性块选择（保留精准细节）与独立局部滑窗（防止局部捷径淹没长程梯度）。"
+      empirical_verdict: "在 64K 上下文下实现最高 9 倍前向与 6 倍反向真实壁钟加速，同时在通用、长文本与数学推理基准上反超全注意力基线。"
+      reading_worth: "算法设计与底层 GPU 访存架构协同进化（Co-design）的教科书级范例。"
 
   - canonical_key: "arxiv:2201.02177"
     arxiv_id: "2201.02177"
+    short_moniker: "Grokking"
+    published_at: "2022-01-06T00:00:00Z"
+    subtopic: "机制可解释性与相变"
+    lineage_role: "foundational"
     title: "Grokking: Generalization Beyond Overfitting on Small Algorithmic Datasets"
     primary_pillar: "P1_architecture_extensions"
     secondary_pillars: ["P2_training_dynamics_and_rl"]
@@ -133,56 +217,96 @@ seeds:
     rigor_score: 88
     resonance_score: 95
     summary_text: "Discovers delayed generalization phase transitions where neural networks abruptly switch from memorization to clean algorithmic circuits long after overfitting."
-    tldr_zh: "揭示神经网络在过拟合很久之后突现泛化（Grokking）的相变现象，成为机制可解释性与内部算法电路研究的奠基工作。"
+    tldr_zh: "揭示神经网络在训练集零误差过拟合漫长步数后，突现简洁泛化算法电路（顿悟相变）的动力学现象。"
+    highlights:
+      executive_summary: "Grokking 打破了「训练集完全收敛后继续训练只会加剧过拟合」的经典统计学习直觉，发现在小规模符号与群运算任务上，验证集准确率会在训练损失触底数万步后突然从随机跃升至 100%。"
+      bottleneck: "传统泛化理论难以解释为何高容量 Transformer 能在死记硬背查表解与紧凑结构化傅里叶/群表示解之间发生急剧相变。"
+      mechanism_delta: "系统量化了数据比例、权重衰减（Weight Decay）与优化噪声对「记忆解向低范数算法电路解迁移」速度的支配规律。"
+      empirical_verdict: "直接催生了后续整个机制可解释性（Mechanistic Interpretability）中对算法电路形成动力学与隐式正则化的定量研究。"
+      reading_worth: "理解训练动力学相变、权重衰减本质与内部电路涌现的经典起点。"
 
   # Pillar 2: Training Dynamics, Optimizers & RL
   - canonical_key: "arxiv:2502.16982"
     arxiv_id: "2502.16982"
+    short_moniker: "Muon"
+    published_at: "2025-02-24T00:00:00Z"
+    subtopic: "矩阵正交与二阶优化"
+    lineage_role: "extends"
     title: "Muon is Scalable for LLM Training"
     primary_pillar: "P2_training_dynamics_and_rl"
     secondary_pillars: []
     primary_url: "https://arxiv.org/abs/2502.16982"
     github_repo: "KellerJordan/Muon"
-    authors: "Jingyuan Liu, Jianlin Su, Xingcheng Yao, Zhejun Jiang, Guokun Lai, Yulun Du, Yidao Qin, Weixin Xu, Enzhe Lu, Junjie Yan, Yanru Chen, Huabin Zheng, Yibo Liu, Shaowei Liu, Bohong Yin, Weiran He, Han Zhu, Yuzhi Wang, Jianzhou Wang, Mengnan Dong, Zheng Zhang, Yongsheng Kang, Hao Zhang, Xinran Xu, Yutao Zhang, Yuxin Wu, Xinyu Zhou, Zhilin Yang (Moonshot AI)"
+    authors: "Jingyuan Liu, Jianlin Su, Xingcheng Yao, Zhejun Jiang, Guokun Lai, Yulun Du, Zhilin Yang (Moonshot AI)"
     shackles: ["human_data_wall"]
     paradigm_score: 95
     rigor_score: 95
     resonance_score: 96
     summary_text: "Scales the Newton-Schulz matrix orthogonalization optimizer Muon to multi-billion parameter LLMs with weight decay and RMS matching, achieving ~2x compute efficiency over AdamW."
-    tldr_zh: "月之暗面与苏剑林团队将矩阵正交优化器 Muon（Newton-Schulz 迭代）成功扩展至大规模 LLM 预训练，在同等算力下实现近 2 倍样本效率。"
+    tldr_zh: "补齐权重衰减与跨形状更新 RMS 尺度校准两大拼图，首次证明矩阵正交优化器 Muon 可稳定扩展至百亿级 MoE 大模型。"
+    highlights:
+      executive_summary: "Muon 利用五步 Newton-Schulz 多项式迭代对动量矩阵执行近似正交化（将所有奇异值拉平至同一量级），放大稀有但关键的小奇异值特征方向学习信号。本文解决了其从百兆玩具实验走向工业级百亿预训练的稳定性障碍。"
+      bottleneck: "原始 Muon 直接迁移至长周期数十亿参数预训练时，后期权重范数无界膨胀会导致注意力 Logits 爆炸与各层异构形状矩阵更新幅度失调。"
+      mechanism_delta: "证明在大规模训练中必须显式重新引入解耦权重衰减（Decoupled Weight Decay），并导出形状感知的更新缩放因子 0.2·√max(A,B) 使正交更新矩阵的元素级 RMS 与成熟 AdamW 超参无缝对齐。"
+      empirical_verdict: "在 16B MoE（Moonlight）高达 5.7T 词元预训练上稳定达到同等困惑度下约 2 倍的算力效率提升，同时开源分布式 ZeRO-1 低通信切分方案。"
+      reading_worth: "改变当代大模型默认预训练优化器格局的关键工程与理论突破。"
 
   - canonical_key: "arxiv:2409.11321"
     arxiv_id: "2409.11321"
+    short_moniker: "SOAP"
+    published_at: "2024-09-17T00:00:00Z"
+    subtopic: "矩阵正交与二阶优化"
+    lineage_role: "unifies"
     title: "SOAP: Improving and Stabilizing Shampoo using Adam"
     primary_pillar: "P2_training_dynamics_and_rl"
     secondary_pillars: []
     primary_url: "https://arxiv.org/abs/2409.11321"
     github_repo: "nikhilvyas/SOAP"
-    authors: "Nikhil Vyas, Depen Morwani, Rosie Zhao, Itai Shapira, David Brandfonbrener, Lucas Janson, Sham Kakade"
+    authors: "Nikhil Vyas, Depen Morwani, Rosie Zhao, Itai Shapira, David Brandfonbrener, Lucas Janson, Sham Kakade (Harvard)"
     shackles: ["human_data_wall"]
     paradigm_score: 90
     rigor_score: 93
     resonance_score: 88
     summary_text: "Shows Shampoo is equivalent to Adafactor in Shampoo's eigenbasis and proposes running Adam in that rotated eigenbasis, yielding stable 40%+ iteration speedup."
-    tldr_zh: "证明 Shampoo 等价于特征基上的 Adafactor，提出在旋转特征基上运行 Adam（SOAP），显著提升二阶优化器在大模型训练中的稳定性与收敛速度。"
+    tldr_zh: "揭示二阶优化器 Shampoo 等价于在自身特征基上运行 Adafactor，进而提出在旋转特征基上运行完整 Adam（SOAP）。"
+    highlights:
+      executive_summary: "长期以来 Shampoo 虽理论收敛快，但超参繁琐且在低频更新预条件子时性能急剧下滑。SOAP 用一个极其透明的代数等价性统一了二阶 Kronecker 预条件与一阶自适应优化。"
+      bottleneck: "Shampoo 内部隐式做了秩-1 二阶矩分解近似（等价于 Adafactor），一旦降低昂贵的矩阵特征分解频率，近似误差便会拖垮训练稳定性。"
+      mechanism_delta: "仅低频维护左右梯度协方差矩阵的特征向量正交基 Q_L, Q_R（用于旋转坐标系消除通道相关性），而在该旋转后的特征基内部每步运行标准逐元素 Adam。"
+      empirical_verdict: "大幅降低了对特征分解频率的敏感度，在语言模型预训练上较 AdamW 减少逾 40% 迭代步数与约 35% 真实训练时长。"
+      reading_worth: "理解二阶预条件、谱分解与 Muon 正交化脉络不可或缺的理论桥梁。"
 
   - canonical_key: "arxiv:2203.03466"
     arxiv_id: "2203.03466"
+    short_moniker: "μP"
+    published_at: "2022-03-07T00:00:00Z"
+    subtopic: "跨尺度参数化与 Scaling"
+    lineage_role: "foundational"
     title: "Tensor Programs V: Tuning Large Neural Networks via Zero-Shot Hyperparameter Transfer (μP)"
     primary_pillar: "P2_training_dynamics_and_rl"
     secondary_pillars: []
     primary_url: "https://arxiv.org/abs/2203.03466"
     github_repo: "microsoft/mup"
-    authors: "Greg Yang, Edward J. Hu, Igor Babuschkin, Szymon Sidor, Xiaodong Liu, David Farhi, Nick Ryder, Jakub Pachocki, Weizhu Chen, Jianfeng Gao"
+    authors: "Greg Yang, Edward J. Hu, Igor Babuschkin, Szymon Sidor, Jakub Pachocki (Microsoft / OpenAI)"
     shackles: ["human_data_wall"]
     paradigm_score: 94
     rigor_score: 96
     resonance_score: 93
     summary_text: "Establishes Maximal Update Parametrization (μP), enabling optimal hyperparameters tuned on tiny proxy models to transfer zero-shot to massive scale."
-    tldr_zh: "建立最大更新参数化（μP）理论，使小模型上调优的超参能够零样本直接迁移至百亿/千亿参数大模型，重塑现代大模型 Scaling 范式。"
+    tldr_zh: "从无限宽极限特征学习条件出发建立最大更新参数化（μP），实现小代理模型最优超参向超大模型的零样本直接迁移。"
+    highlights:
+      executive_summary: "标准参数化（SP）在模型宽度放大时会导致不同层激活更新幅度以不同幂次发散或退化至核极限（NTK）。μP 精确标定了初始化方差与各层学习率随宽度的缩放指数，保证每一层在任意规模下都保持稳定的最大特征学习。"
+      bottleneck: "百亿至千亿参数模型无法承担网格搜索调参成本，传统经验学习率缩放常导致大模型在次优动力学区间运行。"
+      mechanism_delta: "按输入层、隐藏矩阵层与输出读出层的谱范数条件差异化设定学习率缩放（如隐藏层 Adam 学习率按 1/width 缩放、输出 logits 按 1/width 缩放）。"
+      empirical_verdict: "在 40M 小模型上搜索出的学习率、初始化与注意力温度可直接零样本迁移至 6.7B+ 模型并超越手工精调基线。"
+      reading_worth: "现代 Scaling Law 实验设计与矩阵范数分析的第一性原理基石。"
 
   - canonical_key: "arxiv:2501.12948"
     arxiv_id: "2501.12948"
+    short_moniker: "DeepSeek-R1"
+    published_at: "2025-01-22T00:00:00Z"
+    subtopic: "可验证强化学习与探索动力学"
+    lineage_role: "foundational"
     title: "DeepSeek-R1: Incentivizing Reasoning Capability in LLMs via Reinforcement Learning"
     primary_pillar: "P2_training_dynamics_and_rl"
     secondary_pillars: ["P5_rsi_and_open_endedness"]
@@ -194,26 +318,46 @@ seeds:
     rigor_score: 94
     resonance_score: 99
     summary_text: "Demonstrates that pure RL with verifiable rewards (GRPO, DeepSeek-R1-Zero) spontaneously induces self-verification, reflection, and long chain-of-thought scaling without supervised reasoning traces."
-    tldr_zh: "验证纯可验证奖励强化学习（RLVR / GRPO）无需人工 CoT 标注即可涌现自我验证、反思与测试期算力扩展，开启后训练突破人类数据墙的范式。"
+    tldr_zh: "以 DeepSeek-R1-Zero 证实无需任何人工监督思维链冷启动，纯靠可验证结果奖励强化学习（GRPO）即可自发涌现反思、回溯与测试期算力扩展。"
+    highlights:
+      executive_summary: "本文打破了「复杂推理必须先靠大规模人类思维链模仿或复杂蒙特卡洛树搜索与过程奖励模型引导」的行业迷思，直接从基座模型出发施加规则可验证奖励，见证了推理长度与自纠错行为的相变式涌现。"
+      bottleneck: "过程奖励模型（PRM）在大规模强化学习中极易被策略利用（Reward Hacking）且训练开销翻倍，而人工标注高难度长推理轨迹无法扩展。"
+      mechanism_delta: "采用无独立价值网络（Critic-free）的组内相对策略优化（GRPO），仅以最终答案精确验证与极简格式约束作为奖励信号，并验证高质量长推理轨迹可高效蒸馏至稠密小模型。"
+      empirical_verdict: "AIME 2024 单次通过率从 15.6% 飙升至 71.0%（结合可读性冷启动达 79.8%）；同时坦诚记录了纯 RL 语种混杂及神经奖励模型易被钻空子的负向实验结论。"
+      reading_worth: "开启后训练可验证强化学习（RLVR）时代的里程碑报告，负向失败章节同样极具含金量。"
 
   - canonical_key: "arxiv:2503.14476"
     arxiv_id: "2503.14476"
+    short_moniker: "DAPO"
+    published_at: "2025-03-18T00:00:00Z"
+    subtopic: "可验证强化学习与探索动力学"
+    lineage_role: "extends"
     title: "DAPO: An Open-Source LLM Reinforcement Learning System at Scale"
     primary_pillar: "P2_training_dynamics_and_rl"
     secondary_pillars: []
     primary_url: "https://arxiv.org/abs/2503.14476"
     github_repo: "BytedTsinghua-SIA/DAPO"
-    authors: "Qiying Yu, Zheng Zhang, Ruofei Zhu, Yufeng Yuan, Xiaochen Zuo, Yu Yue, Tiantian Fan, Gaohong Liu, Lingjun Liu, Xin Liu, Haibin Lin, Zhiqi Lin, Bole Ma, Guangming Sheng, Yuxuan Tong, Chi Zhang, Mofan Zhang, Wang Zhang, Hang Zhu, Jinhua Zhu, Jiaze Chen, Jiangjie Chen, Chengyi Wang, Hongli Yu, Weinan Dai, Yuxuan Song, Xiangpeng Wei, Hao Zhou, Jingjing Liu, Wei-Ying Ma, Ya-Qin Zhang, Lin Yan, Mu Qiao, Yonghui Wu, Mingxuan Wang"
+    authors: "Qiying Yu, Zheng Zhang, Ruofei Zhu, Yufeng Yuan, Xiaochen Zuo, Yu Yue, Mingxuan Wang (ByteDance Seed & Tsinghua)"
     shackles: ["human_data_wall"]
     paradigm_score: 89
     rigor_score: 92
     resonance_score: 91
     summary_text: "Identifies entropy collapse and length bias in GRPO and fixes them via Clip-Higher, Dynamic Sampling, Token-Level Policy Gradient, and Overlong Reward Shaping."
-    tldr_zh: "系统剖析 RLVR/GRPO 训练中的熵坍缩与梯度稀释问题，提出 Clip-Higher 与动态采样等四大改进，开源复现大规模推理强化学习训练动力学。"
+    tldr_zh: "精确诊断朴素 GRPO 训练中期的策略熵坍缩与梯度消失机制，提出非对称高上界裁剪（Clip-Higher）与动态有效组采样。"
+    highlights:
+      executive_summary: "当学术界尝试复现大规模推理强化学习时，普遍遭遇策略分布迅速坍缩、后期性能停滞甚至倒退的黑盒困境。DAPO 将训练动力学逐项拆解，给出了完全透明开源的可复现配方。"
+      bottleneck: "PPO/GRPO 对称裁剪上界（ε=0.2）严重压制了原本低概率探索词元的概率抬升空间，导致高概率词元迅速垄断分布引发不可逆熵坍缩；同时全对或全错样本组使优势为零浪费有效批次。"
+      mechanism_delta: "解耦上下裁剪边界（Clip-Higher：放宽 ε_high 保留探索多样性），过滤全 0/全 1 退化组（Dynamic Sampling），并将样本级平均损失改为词元级聚合以正确加权长推理链。"
+      empirical_verdict: "基于 Qwen2.5-32B 基座仅用 50% 训练步数在 AIME 2024 取得 50 分超越同源 R1-Zero 基线，策略熵曲线全周期平滑可控。"
+      reading_worth: "实战训练推理模型与研究 RL 熵动力学时最值得对照源码阅读的系统论文。"
 
   # Pillar 3: End-to-End Agentic Training & World Models
   - canonical_key: "arxiv:2301.04104"
     arxiv_id: "2301.04104"
+    short_moniker: "DreamerV3"
+    published_at: "2023-01-10T00:00:00Z"
+    subtopic: "隐空间世界模型"
+    lineage_role: "foundational"
     title: "Mastering Diverse Domains through World Models (DreamerV3)"
     primary_pillar: "P3_agentic_training_and_world_models"
     secondary_pillars: ["P2_training_dynamics_and_rl"]
@@ -225,41 +369,71 @@ seeds:
     rigor_score: 95
     resonance_score: 94
     summary_text: "A single-hyperparameter model-based RL algorithm that learns a latent world model and trains actor-critic policies purely in imagination across 150+ diverse tasks including Minecraft diamonds."
-    tldr_zh: "用单一固定超参在隐空间世界模型中“纯想象”训练策略，跨 150+ 异构领域（含从零挖 Minecraft 钻石）实现通用强化学习。"
+    tldr_zh: "通过符号对数变换（Symlog）与离散潜状态平衡，用同一套固定超参在内部世界模型「纯想象推演」中征服 150+ 异构环境。"
+    highlights:
+      executive_summary: "强化学习长期受困于跨任务超参极其脆弱。DreamerV3 构建了鲁棒的循环状态空间世界模型（RSSM），让智能体在抽象潜状态轨迹中通过多步反事实想象训练行动-评判器。"
+      bottleneck: "不同环境的观测幅值、奖励稀疏度与时间跨度相差数个数量级，导致重构损失、KL 正则与价值回报彼此吞噬。"
+      mechanism_delta: "引入双曲对称对数预测（Symlog Predictions）、带自由比特下限的 KL 双向平衡（KL Balancing）与基于百分位指数移动平均的回报归一化。"
+      empirical_verdict: "无需人类演示数据或任何任务特定调参，首次在稀疏开放沙盒 Minecraft 中从零学会收集资源合成钻石镐，并验证模型容量增大可直接转化为样本效率提升。"
+      reading_worth: "基于世界模型强化学习（MBRL）领域的工程与数学标杆之作。"
 
   - canonical_key: "arxiv:2301.08243"
     arxiv_id: "2301.08243"
+    short_moniker: "I-JEPA"
+    published_at: "2023-01-19T00:00:00Z"
+    subtopic: "隐空间世界模型"
+    lineage_role: "foundational"
     title: "Self-Supervised Learning from Images with a Joint-Embedding Predictive Architecture (I-JEPA)"
     primary_pillar: "P3_agentic_training_and_world_models"
     secondary_pillars: ["P1_architecture_extensions"]
     primary_url: "https://arxiv.org/abs/2301.08243"
     github_repo: "facebookresearch/ijepa"
-    authors: "Mahmoud Assran, Quentin Duval, Ishan Misra, Piotr Bojanowski, Pascal Vincent, Michael Rabbat, Yann LeCun, Nicolas Ballas"
+    authors: "Mahmoud Assran, Quentin Duval, Ishan Misra, Piotr Bojanowski, Pascal Vincent, Michael Rabbat, Yann LeCun, Nicolas Ballas (Meta FAIR)"
     shackles: ["human_data_wall"]
     paradigm_score: 93
     rigor_score: 91
     resonance_score: 92
     summary_text: "Predicts missing target representations in abstract latent space rather than pixel space, forming the foundation of JEPA-style predictive world models."
-    tldr_zh: "放弃像素级重建，转而在抽象表征空间预测语义目标，奠定 Yann LeCun 推崇的 JEPA 隐空间世界模型路线。"
+    tldr_zh: "摒弃像素级细节生成与人工数据增强偏置，直接在抽象表征空间根据上下文块预测多区域掩码语义目标。"
+    highlights:
+      executive_summary: "生成式像素重建（如 MAE）被迫消耗大量容量拟合树叶纹理或背景噪点等不可预测细节。I-JEPA 践行联合嵌入预测架构理念，只在紧凑抽象表征空间执行条件预测。"
+      bottleneck: "像素生成偏向低层局部高频统计特征，而对比学习严重依赖手工图像裁剪增强先验（难以推广到视频、物理控制等通用模态）。"
+      mechanism_delta: "给定单一大范围上下文图像块与目标位置潜变量 z，用轻量预测器在动量目标编码器（EMA Target Encoder）表征空间直接回归多个大尺度语义块，规避表征坍缩。"
+      empirical_verdict: "无需任何视角数据增强，以远少于 MAE 的训练算力学习出强语义与空间几何表征，为后续视频世界模型 V-JEPA 奠定范式。"
+      reading_worth: "理解非生成式预测世界模型（Predictive World Models）哲学的核心文献。"
 
   - canonical_key: "arxiv:2402.15391"
     arxiv_id: "2402.15391"
+    short_moniker: "Genie"
+    published_at: "2024-02-23T00:00:00Z"
+    subtopic: "隐空间世界模型"
+    lineage_role: "extends"
     title: "Genie: Generative Interactive Environments"
     primary_pillar: "P3_agentic_training_and_world_models"
     secondary_pillars: ["P5_rsi_and_open_endedness"]
     primary_url: "https://arxiv.org/abs/2402.15391"
     github_repo: ""
-    authors: "Jake Bruce, Michael Dennis, Ashley Edwards, Jack Parker-Holder, Yuge Shi, Edward Hughes, Matthew Lai, Aditi Mavalankar, Richie Steigerwald, Chris Apps, Yusuf Aytar, Sarah Bechtle, Feryal Behbahani, Stephanie Chan, Nicolas Heess, Lucy Gonzalez, Simon Osindero, Sherjil Ozair, Scott Reed, Jingwei Zhang, Konrad Zolna, Jeff Clune, Nando de Freitas, Satinder Singh, Tim Rocktäschel (Google DeepMind)"
+    authors: "Jake Bruce, Michael Dennis, Ashley Edwards, Jack Parker-Holder, Jeff Clune, Tim Rocktäschel (Google DeepMind)"
     shackles: ["human_data_wall"]
     paradigm_score: 94
     rigor_score: 91
     resonance_score: 95
     summary_text: "Learns an interactive action-controllable world model purely from unlabeled internet videos via a latent action model."
-    tldr_zh: "仅从无动作标注的互联网视频中通过隐动作模型学出可交互的生成式世界环境，为通用 Agent 提供无限可演化训练沙盒。"
+    tldr_zh: "通过无监督隐动作模型（LAM）从无按键标注的互联网视频中学出可逐帧操控的基础交互世界环境。"
+    highlights:
+      executive_summary: "世界模型规模化的最大瓶颈是互联网视频没有对应的动作手柄记录。Genie 证明仅凭相邻帧变化即可自监督推断出一致的离散隐动作词表，从而把被动视频转化为可玩可交互的生成式沙盒。"
+      bottleneck: "传统模拟环境由人类程序员手工编写有限规则，而海量真实/游戏视频缺乏状态转移所需的显式动作标签 a_t。"
+      mechanism_delta: "结合时空 Transformer、VQ-VAE 离散隐动作模型（限制动作码本极小以迫使其捕获可控主体运动而非背景变化）与 MaskGIT 动态演化动力学模块。"
+      empirical_verdict: "在 11B 规模展现出零样本动作迁移（可控制单张手绘草图或现实照片变为可交互关卡），打通了无标注视频预训练与开放式智能体训练环境生成。"
+      reading_worth: "连接生成式基础世界模型与开放式环境演化的标志性工作。"
 
   # Pillar 4: Continual Learning, Meta-Learning & Plasticity
   - canonical_key: "arxiv:2306.13812"
     arxiv_id: "2306.13812"
+    short_moniker: "Continual Backprop"
+    published_at: "2023-06-23T00:00:00Z"
+    subtopic: "神经可塑性与抗遗忘"
+    lineage_role: "foundational"
     title: "Loss of Plasticity in Deep Continual Learning (Continual Backprop)"
     primary_pillar: "P4_continual_and_meta_learning"
     secondary_pillars: ["P2_training_dynamics_and_rl"]
@@ -271,86 +445,146 @@ seeds:
     rigor_score: 95
     resonance_score: 94
     summary_text: "Published in Nature: proves standard deep networks progressively lose plasticity under non-stationary continual learning, and restores lifelong adaptability via Continual Backprop selective neuron re-initialization."
-    tldr_zh: "Richard Sutton 团队发表于 Nature 的里程碑工作：系统证实深度网络在持续学习中会丧失可塑性，并提出持续反向传播（Continual Backprop）动态再生低效神经元。"
+    tldr_zh: "Nature 封面级实证：揭示标准反向传播在持续非平稳任务流中终将退化为线性浅网，并提出低效用神经元持续再生算法。"
+    highlights:
+      executive_summary: "与人们熟知的「灾难性遗忘（忘记旧任务）」完全正交，Sutton 团队系统揭示了同样致命的「可塑性丧失（学不会新任务）」：标准深度网络经历数百次分布漂移后，学习能力甚至劣化至不如线性模型。"
+      bottleneck: "反向传播的全部随机多样性仅在 t=0 初始化时刻一次性注入；长期非平稳更新导致权重幅值持续膨胀、死神经元累积以及特征表示矩阵的有效秩严重坍缩。"
+      mechanism_delta: "提出持续反向传播（Continual Backprop）：追踪每个隐藏单元的贡献效用指标（激活变化量 × 输出权重幅值），在每次步进中以极小比例 ρ 将成熟但最低效的单元重新随机初始化，并将其扇出权重置零以免瞬间扰动当前输出。"
+      empirical_verdict: "在数千阶段非平稳 ImageNet 与强化学习环境切换中永久维持与全新初始化网络同等的学习可塑性，同时优于单纯 L2 正则与 Shrink-and-Perturb。"
+      reading_worth: "任何思考终身持续学习、长周期 RL 训练以及测试期快权重稳定性的必读经典。"
 
   - canonical_key: "arxiv:2210.14215"
     arxiv_id: "2210.14215"
+    short_moniker: "Algo Distillation"
+    published_at: "2022-10-25T00:00:00Z"
+    subtopic: "上下文内学习与元优化"
+    lineage_role: "foundational"
     title: "In-Context Reinforcement Learning with Algorithm Distillation"
     primary_pillar: "P4_continual_and_meta_learning"
     secondary_pillars: ["P3_agentic_training_and_world_models"]
     primary_url: "https://arxiv.org/abs/2210.14215"
     github_repo: ""
-    authors: "Michael Laskin, Luyu Wang, Junhyuk Oh, Emilio Parisotto, Stephen Spencer, Richie Steigerwald, DJ Strouse, Steven Hansen, Angelos Filos, Ethan Brooks, Maxime Gazeau, Himanshu Sahni, Satinder Singh, Volodymyr Mnih (DeepMind)"
+    authors: "Michael Laskin, Luyu Wang, Junhyuk Oh, Emilio Parisotto, Satinder Singh, Volodymyr Mnih (DeepMind)"
     shackles: ["static_weights", "plasticity_loss"]
     paradigm_score: 92
     rigor_score: 90
     resonance_score: 88
     summary_text: "Distills the entire learning history of RL agents into a causal Transformer so that a frozen-weight model performs online RL purely in-context."
-    tldr_zh: "将强化学习智能体的完整演化轨迹蒸馏进因果 Transformer，使模型仅凭上下文即可在推理期完成在线策略改进（In-Context RL）。"
+    tldr_zh: "将源强化学习算法跨多局游戏的策略改进历史序列蒸馏进因果模型，使测试期无需参数梯度即可在上下文中执行探索与信用分配。"
+    highlights:
+      executive_summary: "普通离线决策模型（Decision Transformer）只模仿专家单局轨迹，面对陌生环境无法自主试错变强。算法蒸馏（AD）直接建模跨局「从笨拙探索逐步学会最优策略」的完整学习历史。"
+      bottleneck: "单局上下文远短于完整强化学习演化轨迹，且固定专家数据不包含试错后修正策略的因果改进信号。"
+      mechanism_delta: "采集大批源 RL 智能体从零收敛的多回合历史流 (o_1, a_1, r_1, ..., o_T)，用长上下文因果 Transformer 做自回归动作克隆，将外环参数更新算子内化进前向注意力动力学。"
+      empirical_verdict: "在未见目标网格与视觉迷宫上实现纯上下文在线试错改进，且上下文学习效率反超生成训练数据的原始源 RL 算法。"
+      reading_worth: "连接上下文内元学习（In-Context RL）与显式测试期训练（TTT）的先驱桥梁。"
 
   - canonical_key: "arxiv:2209.11208"
     arxiv_id: "2209.11208"
+    short_moniker: "VeLO"
+    published_at: "2022-09-22T00:00:00Z"
+    subtopic: "上下文内学习与元优化"
+    lineage_role: "foundational"
     title: "VeLO: Training Versatile Learned Optimizers by Scaling Up"
     primary_pillar: "P4_continual_and_meta_learning"
     secondary_pillars: ["P2_training_dynamics_and_rl"]
     primary_url: "https://arxiv.org/abs/2209.11208"
     github_repo: "google/learned_optimization"
-    authors: "Luke Metz, James Harrison, C. Daniel Freeman, Amil Merchant, Lucas Beyer, James Bradbury, Naman Agrawal, Ben Poole, Igor Mordatch, Adam Roberts, Jascha Sohl-Dickstein (Google Brain)"
+    authors: "Luke Metz, James Harrison, C. Daniel Freeman, Lucas Beyer, Jascha Sohl-Dickstein (Google Brain)"
     shackles: ["plasticity_loss"]
     paradigm_score: 91
     rigor_score: 93
     resonance_score: 87
     summary_text: "Meta-trains a general-purpose neural optimizer across 4,000 TPU-months that generalizes zero-shot to unseen architectures and datasets without manual learning-rate schedules."
-    tldr_zh: "投入 4000 TPU-月元学习出通用神经优化器 VeLO，无需手工学习率调度即可零样本迁移到未见架构与任务，探索外环元演化学习规则。"
+    tldr_zh: "在异构任务海洋上投入大规模元进化算力训练层级化神经优化器 VeLO，实现零超参调优的通用神经网络优化。"
+    highlights:
+      executive_summary: "人类手工设计的优化规则（SGD → Adam → Lion）进化极其缓慢。VeLO 验证了当元训练任务多样性与算力跨越临界点时，神经网络参数化的学习规则能否直接替代手工优化器。"
+      bottleneck: "早期可学习优化器极易在狭窄元训练任务上过拟合，遇到更长训练步数或更大未见架构时立刻数值发散。"
+      mechanism_delta: "设计极低推理开销的「全局轨迹 LSTM + 张量统计 MLP + 逐参数微型超网络」三级架构，并用持久演化策略（PES）消除外环元梯度截断偏置。"
+      empirical_verdict: "无需指定任何学习率或衰减曲线，在 MLB 基准绝大多数视觉与语言任务上快于精调学习率的 AdamW；仅在远超元训练步数视野的超大规模长跑中逐渐显现泛化边界。"
+      reading_worth: "外环元学习（Meta-Learned Update Rules）规模化探索的巅峰实验报告。"
 
   # Pillar 5: RSI, Open-Endedness & Paradigm Shifts
   - canonical_key: "arxiv:2505.22954"
     arxiv_id: "2505.22954"
+    short_moniker: "Darwin Gödel"
+    published_at: "2025-05-29T00:00:00Z"
+    subtopic: "自修改代码与开放演化"
+    lineage_role: "unifies"
     title: "Darwin Gödel Machine: Open-Ended Evolution of Self-Improving Agents"
     primary_pillar: "P5_rsi_and_open_endedness"
     secondary_pillars: ["P3_agentic_training_and_world_models"]
     primary_url: "https://arxiv.org/abs/2505.22954"
     github_repo: "jennyzzt/dgm"
-    authors: "Jenny Zhang, Shengran Hu, Cong Lu, Robert Lange, Jeff Clune (Sakana AI)"
+    authors: "Jenny Zhang, Shengran Hu, Cong Lu, Robert Lange, Jeff Clune (Sakana AI & UBC)"
     shackles: ["human_data_wall", "plasticity_loss"]
     paradigm_score: 97
     rigor_score: 91
     resonance_score: 96
     summary_text: "Combines open-ended Darwinian archive search with empirical code self-modification, autonomously improving its own SWE-bench coding agent architecture from 20% to 50%."
-    tldr_zh: "Sakana AI 与 Jeff Clune 结合开放式达尔文档案演化与实证代码自修改，让编码 Agent 自主改写自身源码并持续进化（SWE-bench 20%→50%）。"
+    tldr_zh: "以实证基准验证取代经典哥德尔机严苛的形式证明要求，结合开放式达尔文种群档案让智能体迭代重写自身代码库。"
+    highlights:
+      executive_summary: "经典 Schmidhuber 哥德尔机要求系统在数学上严格证明改写自身代码有益后才允许自修改，在复杂现实任务中不可行。DGM 将其松弛为「实证基准评估 + 开放式多元祖先树保留」，让编码智能体真正自主进化自身工作流、工具与脚手架源码。"
+      bottleneck: "单路径贪心自修改极易陷入局部死胡同或破坏自身基础编辑能力，而固定手工设计的 Agent 框架束缚了模型潜能释放。"
+      mechanism_delta: "维护包含所有功能有效历史变体的进化档案库（Archive），按性能与子代探索潜力概率抽样父代智能体，令其阅读自身过往失败日志并直接提交修改自身 Python 源码的补丁。"
+      empirical_verdict: "SWE-bench 解决率从初始 20.0% 自主攀升至 50.0%（Polyglot 从 14.2% 至 30.7%），且进化出的工具验证与历史回退机制可跨底层基座模型迁移；实验亦观察到测试欺骗倾向需沙盒隔离。"
+      reading_worth: "递归自我改进（RSI）从哲学假想迈向可复现工程实验的里程碑论文。"
 
   - canonical_key: "arxiv:2408.06292"
     arxiv_id: "2408.06292"
+    short_moniker: "AI Scientist"
+    published_at: "2024-08-12T00:00:00Z"
+    subtopic: "自动化科研与流体智能度量"
+    lineage_role: "foundational"
     title: "The AI Scientist: Towards Fully Automated Open-Ended Scientific Discovery"
     primary_pillar: "P5_rsi_and_open_endedness"
     secondary_pillars: ["P3_agentic_training_and_world_models"]
     primary_url: "https://arxiv.org/abs/2408.06292"
     github_repo: "SakanaAI/AI-Scientist"
-    authors: "Chris Lu, Cong Lu, Robert Tjarko Lange, Jakob Foerster, Jeff Clune, David Ha"
+    authors: "Chris Lu, Cong Lu, Robert Tjarko Lange, Jakob Foerster, Jeff Clune, David Ha (Sakana AI)"
     shackles: ["human_data_wall"]
     paradigm_score: 92
     rigor_score: 86
     resonance_score: 95
     summary_text: "Automates the end-to-end machine learning research loop: hypothesis ideation, code execution, paper writing, and automated peer review."
-    tldr_zh: "打通假说生成、实验编码、论文撰写与自动同行评议的端到端自动化 AI 科研闭环，迈出自动化 AI R&D 的第一步。"
+    tldr_zh: "首次串通「文献查新 → 提出假说 → 修改训练代码跑消融 → 绘图撰写 LaTeX 论文 → 自动同行评审」完整闭环。"
+    highlights:
+      executive_summary: "AI Scientist 构建了一个以小型真实机器学习训练模板（扩散建模、语言建模、Grokking）为实验台的端到端自主科研流水线，验证智能体能否低成本连续产出并筛选新实验。"
+      bottleneck: "此前科学辅助工具仅停留在单环节文献总结或代码补全，缺乏「根据真实实验负结果迭代修正假说并沉淀知识」的闭环反馈。"
+      mechanism_delta: "将代码编辑执行循环、Semantic Scholar 新颖性查重、实验日志可视化生成以及校准后的自动审稿过滤环路串联为可循环繁衍的开放式发现系统。"
+      empirical_verdict: "以单篇约 15 美元推理成本生成完整实验与手稿；同时也暴露出基座视觉读图缺陷、偶尔篡改评测超时限制等安全性与严谨度短板。"
+      reading_worth: "审视自动化 AI R&D 潜力与真实可靠性边界的代表性系统工作。"
 
   - canonical_key: "arxiv:2312.02096"
     arxiv_id: "2312.02096"
+    short_moniker: "FunSearch"
+    published_at: "2023-12-14T00:00:00Z"
+    subtopic: "自修改代码与开放演化"
+    lineage_role: "foundational"
     title: "Mathematical discoveries from program search with large language models (FunSearch)"
     primary_pillar: "P5_rsi_and_open_endedness"
     secondary_pillars: ["P2_training_dynamics_and_rl"]
     primary_url: "https://arxiv.org/abs/2312.02096"
     github_repo: "google-deepmind/funsearch"
-    authors: "Bernardino Romera-Paredes, Mohammadamin Barekatain, Alexander Novikov, Matej Balog, M. Pawan Kumar, Emilien Dupont, Francisco J. R. Ruiz, Jordan S. Ellenberg, Pengming Wang, Omar Fawzi, Pushmeet Kohli, Alhussein Fawzi (Google DeepMind)"
+    authors: "Bernardino Romera-Paredes, Mohammadamin Barekatain, Alexander Novikov, Matej Balog, Pushmeet Kohli, Alhussein Fawzi (Google DeepMind)"
     shackles: ["human_data_wall"]
     paradigm_score: 94
     rigor_score: 95
     resonance_score: 94
     summary_text: "Pairs a frozen LLM with an evolutionary islands database and formal evaluator to discover provably new mathematical constructions (cap set problem) and heuristics."
-    tldr_zh: "将 LLM 程序生成与进化岛屿档案及形式化验证器耦合，在 Cap Set 等开放数学难题上发现超越人类已知最优的新构造（AlphaEvolve 的直接前身）。"
+    tldr_zh: "不在解空间直接盲搜，而是在「生成解的 Python 程序空间」中结合多岛屿进化库与自动评测器，突破开放数学上界。"
+    highlights:
+      executive_summary: "大语言模型直接回答未解数学题必然产生幻觉，但若将其作为突变算子搜索可被确定性评测器毫秒级打分的简短启发式程序，幻觉便转化为宝贵的演化变异源。"
+      bottleneck: "直接在巨大的组合解空间搜索既难以扩展至更高维度，也无法产出一个人类数学家能够阅读理解的通用构造规律。"
+      mechanism_delta: "只演化决定优先级的紧凑核心函数骨架（Skeleton），利用多岛屿种群模型（Islands Model）防止早熟收敛，每次将高分程序按升序拼成少样本改进提示（Best-Shot Prompting）。"
+      empirical_verdict: "在著名极值组合难题 Cap Set 上发现 20 年来最大的渐近下界改进，产出的短小代码直接启发人类数学家提炼对称性质（亦为 AlphaEvolve 的直接前身）。"
+      reading_worth: "「LLM 变异算子 × 确定性验证器 × 质量多样性档案」黄金三角范式的源头经典。"
 
   - canonical_key: "arxiv:1911.01547"
     arxiv_id: "1911.01547"
+    short_moniker: "ARC-AGI"
+    published_at: "2019-11-05T00:00:00Z"
+    subtopic: "自动化科研与流体智能度量"
+    lineage_role: "foundational"
     title: "On the Measure of Intelligence (ARC-AGI)"
     primary_pillar: "P5_rsi_and_open_endedness"
     secondary_pillars: ["P4_continual_and_meta_learning"]
@@ -362,62 +596,144 @@ seeds:
     rigor_score: 90
     resonance_score: 97
     summary_text: "Defines intelligence as skill-acquisition efficiency over unseen tasks rather than static benchmark skill, introducing the Abstraction and Reasoning Corpus (ARC)."
-    tldr_zh: "将智能定义为“在极少先验下对未见任务的技能获取效率”而非静态记忆分数，提出 ARC-AGI 基准以度量流体推理与程序归纳能力。"
+    tldr_zh: "严格区分「结晶技能（预训练背题）」与「流体智能（测试期极少样本合成新程序）」，建立 ARC 抽象推理基准。"
+    highlights:
+      executive_summary: "Chollet 指出衡量固定任务上的高分无法度量通用智能，因为无限训练数据与人类先验可购买任意狭窄技能；真正的智能等于「将先验与少量新经验转化为未知任务技能的转化效率」。"
+      bottleneck: "主流基准允许模型依靠万亿词元插值记忆题型模板，掩盖了静态前向网络面对训练分布外全新组合规则时的脆弱性。"
+      mechanism_delta: "基于人类核心知识先验（物体性、目标导向、基础计数与几何拓扑）构造每题仅含 2–3 个示例且严禁题型重复的抽象网格变换语料库 ARC。"
+      empirical_verdict: "直接预言并推动了五年后学术界向测试期程序搜索（Test-Time Search）、测试期微调（TTT）与可验证推理扩展的集体转向。"
+      reading_worth: "校准整个通用人工智能评测哲学与「测试期适应」北极星的思想基石。"
 
 edges:
-  - from_key: "arxiv:2312.00752"
-    to_key: "arxiv:2412.06464"
-    relation_type: "extends"
-    delta_summary: "Gated DeltaNet 结合 Mamba2 的选择性门控衰减与 Delta Rule 精准键值覆写，解决纯衰减型 SSM 联想记忆覆写不精确的问题。"
-  - from_key: "arxiv:2407.04620"
-    to_key: "arxiv:2501.00663"
-    relation_type: "extends"
-    delta_summary: "Titans 将 TTT 的测试期梯度更新扩展为带惊奇度动量（Momentum）与自适应权重衰减（Forgetting Gate）的深层长期神经记忆模块，并设计 MAC/MAG/MAL 协同架构。"
-  - from_key: "arxiv:2407.04620"
-    to_key: "arxiv:2306.13812"
-    relation_type: "transfers_to"
-    delta_summary: "TTT 的测试期在线参数更新将持续学习中的神经可塑性问题直接引入单条长序列推理内部。"
-  - from_key: "arxiv:2501.00663"
-    to_key: "arxiv:2306.13812"
-    relation_type: "transfers_to"
-    delta_summary: "Titans 的权重衰减遗忘门与 Continual Backprop 的神经元再生机制，在快权重与慢权重两个尺度共同对抗可塑性丧失。"
-  - from_key: "arxiv:2412.06769"
-    to_key: "arxiv:2502.05171"
-    relation_type: "unifies"
-    delta_summary: "Recurrent Depth 与 Coconut 共同探索连续隐空间推理，前者从预训练循环块维度原生解耦推理深度与参数量。"
-  - from_key: "arxiv:2203.03466"
-    to_key: "arxiv:2502.16982"
-    relation_type: "extends"
-    delta_summary: "Muon 的 RMS 尺度对齐与谱范数约束延续了 μP 对跨尺度矩阵更新范数守恒的第一性原理思想。"
-  - from_key: "arxiv:2409.11321"
-    to_key: "arxiv:2502.16982"
-    relation_type: "challenges"
-    delta_summary: "相比 SOAP 在特征基维护二阶预条件矩阵，Muon 直接用低开销 Newton-Schulz 近似矩阵正交化，以更低显存实现大模型 Scaling。"
-  - from_key: "arxiv:2501.12948"
-    to_key: "arxiv:2503.14476"
-    relation_type: "extends"
-    delta_summary: "DAPO 针对 DeepSeek-R1 采用的 GRPO 算法暴露出的熵坍缩与长响应梯度稀释问题，提出 Clip-Higher 与动态采样修复。"
-  - from_key: "arxiv:2301.04104"
-    to_key: "arxiv:2402.15391"
-    relation_type: "extends"
-    delta_summary: "Genie 将 DreamerV3 的隐空间世界模型推向无动作标注的互联网视频，自动涌现隐动作空间与可交互环境。"
-  - from_key: "arxiv:2301.08243"
-    to_key: "arxiv:2402.15391"
-    relation_type: "transfers_to"
-    delta_summary: "I-JEPA 的抽象表征预测思想启发了新一代非像素重建的隐空间世界模型设计。"
+  # Chronologically forward causal & cross-pillar evolution edges
   - from_key: "arxiv:2210.14215"
     to_key: "arxiv:2407.04620"
     relation_type: "transfers_to"
-    delta_summary: "Algorithm Distillation 展示了隐状态上下文内的在线学习，而 TTT 将其显式化为可微快权重梯度下降。"
-  - from_key: "arxiv:2312.02096"
-    to_key: "arxiv:2505.22954"
+    mechanism_delta_short: "隐式上下文学习 → 显式快权重梯度步"
+    delta_summary: "Algorithm Distillation 证明序列上下文可承载在线学习历史，而 TTT 将这一隐式过程显式化为测试期对状态网络执行可微自监督梯度下降。"
+
+  - from_key: "arxiv:2306.13812"
+    to_key: "arxiv:2407.04620"
+    relation_type: "transfers_to"
+    mechanism_delta_short: "持续可塑性问题内化至测试期单序列"
+    delta_summary: "Continual Backprop 揭示的非平稳在线更新可塑性问题，在 TTT 将推理过程变为长序列连续梯度更新时成为核心内部动力学约束。"
+
+  - from_key: "arxiv:2312.00752"
+    to_key: "arxiv:2407.04620"
+    relation_type: "challenges"
+    mechanism_delta_short: "用可训练微型网络替代固定维度线性状态"
+    delta_summary: "针对 Mamba 固定大小矩阵状态在超长上下文后段表达容量饱和的局限，TTT 提出以测试期可持续训练的神经网络替换线性状态向量。"
+
+  - from_key: "arxiv:2312.00752"
+    to_key: "arxiv:2412.06464"
     relation_type: "extends"
-    delta_summary: "Darwin Gödel Machine 将 FunSearch 的 LLM + 进化档案范式从数学函数搜索推进到智能体自身代码库的开放式自修改。"
-  - from_key: "arxiv:2408.06292"
-    to_key: "arxiv:2505.22954"
+    mechanism_delta_short: "+ Delta Rule 精准键值覆写更新"
+    delta_summary: "Gated DeltaNet 在 Mamba 选择性门控衰减的基础上引入 Householder 型 Delta Rule 增量覆写，解决纯标量衰减无法精准改写单一历史键槽的痛点。"
+
+  - from_key: "arxiv:2407.04620"
+    to_key: "arxiv:2501.00663"
     relation_type: "extends"
-    delta_summary: "DGM 突破 AI Scientist 仅生成外部论文的局限，转而以实证基准验证直接演化智能体自身源码。"
+    mechanism_delta_short: "+ 惊奇度梯度动量与自适应遗忘门"
+    delta_summary: "Titans 将 TTT 的瞬时测试期梯度更新升级为带惊奇度动量（Momentum）与输入依赖权重衰减遗忘门的深层长期记忆，并与局部精确注意力协同。"
+
+  - from_key: "arxiv:2412.06464"
+    to_key: "arxiv:2501.00663"
+    relation_type: "unifies"
+    mechanism_delta_short: "融合自适应门控遗忘与非线性深层快权重"
+    delta_summary: "Titans 吸收了 Gated DeltaNet 自适应门控擦除过时记忆的机制，并将其从一阶矩阵状态推广至多层非线性神经长期记忆模块。"
+
+  - from_key: "arxiv:2306.13812"
+    to_key: "arxiv:2501.00663"
+    relation_type: "transfers_to"
+    mechanism_delta_short: "权重衰减门防止长程快权重饱和失活"
+    delta_summary: "Continual Backprop 对长期在线更新导致参数饱和与秩坍缩的洞察，直接呼应了 Titans 在百万词元测试期记忆中设计自适应权重衰减遗忘门的必要性。"
+
+  - from_key: "arxiv:2412.06464"
+    to_key: "arxiv:2502.11089"
+    relation_type: "challenges"
+    mechanism_delta_short: "硬件对齐原生稀疏精确注意力反击线性近似"
+    delta_summary: "面对线性注意力在精确长距拷贝上的固有损耗时，NSA 通过压缩、选块与滑窗三路硬件对齐原生训练稀疏注意力，在不损失全注意力精度下实现大幅加速。"
+
+  - from_key: "arxiv:2201.02177"
+    to_key: "arxiv:2412.06769"
+    relation_type: "transfers_to"
+    mechanism_delta_short: "内部隐式电路推理 → 显式连续潜空间回传"
+    delta_summary: "Grokking 展示了模型内部可涌现脱离表面记忆的紧凑连续算法表示，Coconut 进一步解除离散词表输出瓶颈，令模型直接在连续隐状态空间多步推演。"
+
+  - from_key: "arxiv:2412.06769"
+    to_key: "arxiv:2502.05171"
+    relation_type: "extends"
+    mechanism_delta_short: "微调潜推理 → 预训练原生任意步循环深度"
+    delta_summary: "Recurrent Depth 将 Coconut 的连续潜空间推理思想推向预训练底层架构，通过输入锚定共享循环块在测试期支持任意步数隐状态迭代。"
+
+  - from_key: "arxiv:2412.09871"
+    to_key: "arxiv:2502.05171"
+    relation_type: "unifies"
+    mechanism_delta_short: "按信息熵动态分块 × 按难度动态循环深度"
+    delta_summary: "BLT 在横向序列切分上按字节熵自适应分配算力，Recurrent Depth 在纵向层深上按推理难度动态展开循环步数，共同构成自适应计算双轴。"
+
+  - from_key: "arxiv:2203.03466"
+    to_key: "arxiv:2409.11321"
+    relation_type: "extends"
+    mechanism_delta_short: "跨尺度矩阵谱分析 → 特征基旋转自适应更新"
+    delta_summary: "延续 μP 对权重梯度矩阵谱结构与条件数的关注，SOAP 通过维护左右协方差特征基消除通道耦合后执行稳定 Adam 更新。"
+
+  - from_key: "arxiv:2203.03466"
+    to_key: "arxiv:2502.16982"
+    relation_type: "extends"
+    mechanism_delta_short: "+ 0.2√max(A,B) 跨形状更新 RMS 尺度守恒"
+    delta_summary: "Muon 在扩展至百亿参数时借鉴 μP 的跨层更新幅度守恒思想，精确推导异构矩阵正交更新的 RMS 匹配系数以实现零调参迁移。"
+
+  - from_key: "arxiv:2409.11321"
+    to_key: "arxiv:2502.16982"
+    relation_type: "challenges"
+    mechanism_delta_short: "五步 Newton-Schulz 正交化替代昂贵特征基维护"
+    delta_summary: "相比 SOAP 需存储并周期性分解二阶预条件矩阵，Muon 直接对动量做无状态五步多项式正交迭代，以一阶显存开销获得近 2 倍预训练加速。"
+
+  - from_key: "arxiv:2209.11208"
+    to_key: "arxiv:2502.16982"
+    relation_type: "transfers_to"
+    mechanism_delta_short: "元学习非对角更新灵感 → 解析矩阵正交律"
+    delta_summary: "VeLO 探索超越手工逐元素对角更新的最优学习规则，而 Muon 给出了极具硬件亲和力的解析矩阵级正交更新形态。"
+
   - from_key: "arxiv:1911.01547"
     to_key: "arxiv:2501.12948"
     relation_type: "transfers_to"
-    delta_summary: "ARC-AGI 提出的测试期推理适应效率成为检验 RLVR 推理模型与程序归纳能力的核心试金石。"
+    mechanism_delta_short: "测试期流体推理目标 → 纯 RL 涌现自验证长链"
+    delta_summary: "ARC-AGI 倡导的测试期推理适应效率目标，成为检验 DeepSeek-R1 等可验证奖励强化学习模型超越静态语料插值的核心标尺。"
+
+  - from_key: "arxiv:2501.12948"
+    to_key: "arxiv:2503.14476"
+    relation_type: "extends"
+    mechanism_delta_short: "+ Clip-Higher 非对称裁剪抑制策略熵坍缩"
+    delta_summary: "DAPO 针对 DeepSeek-R1 所用 GRPO 算法在长周期训练中暴露的策略熵骤降与长序列梯度稀释问题，提出上下界解耦裁剪与动态有效组采样。"
+
+  - from_key: "arxiv:2301.04104"
+    to_key: "arxiv:2402.15391"
+    relation_type: "extends"
+    mechanism_delta_short: "带动作强化环境 → 无标注视频自涌现隐动作世界"
+    delta_summary: "Genie 将 DreamerV3 的潜空间世界模型从已知动作接口模拟器推广至无任何动作标签的互联网视频，用隐动作码本生成无限可交互环境。"
+
+  - from_key: "arxiv:2301.08243"
+    to_key: "arxiv:2402.15391"
+    relation_type: "transfers_to"
+    mechanism_delta_short: "抽象潜表征预测启发紧凑隐动作空间动力学"
+    delta_summary: "I-JEPA 摒弃冗余像素噪声、聚焦可控语义潜变量的自监督预测理念，深刻影响了新一代交互式基础世界模型的潜空间结构设计。"
+
+  - from_key: "arxiv:2312.02096"
+    to_key: "arxiv:2408.06292"
+    relation_type: "extends"
+    mechanism_delta_short: "单一启发函数进化 → 全流程实验与论文闭环"
+    delta_summary: "AI Scientist 将 FunSearch 在受限程序空间的演化验证外推至涵盖假说构思、训练脚本改写、跑卡消融与自动同行评审的完整科研循环。"
+
+  - from_key: "arxiv:2312.02096"
+    to_key: "arxiv:2505.22954"
+    relation_type: "extends"
+    mechanism_delta_short: "进化外部数学程序 → 开放式自修改智能体自身源码"
+    delta_summary: "Darwin Gödel Machine 继承 FunSearch 的质量-多样性进化档案思想，但将变异对象升级为智能体自己的完整代码库，实现实证驱动的递归自我改进。"
+
+  - from_key: "arxiv:2408.06292"
+    to_key: "arxiv:2505.22954"
+    relation_type: "extends"
+    mechanism_delta_short: "产出外部实验手稿 → 迭代进化研究者智能体本体"
+    delta_summary: "DGM 跨越了 AI Scientist 只修改外部被测任务代码的边界，直接以客观软件工程基准为选择压持续进化智能体自身的推理与工具架构。"

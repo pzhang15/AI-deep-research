@@ -5,7 +5,23 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from ai_deep_research.models import DeepReview, LineageEdge, ResearchHypothesis, SourceRun, TechArtifact
+from ai_deep_research.briefing import (
+    build_default_highlights,
+    classify_era_bucket,
+    format_published_ym,
+    infer_moniker,
+    infer_published_at,
+    infer_subtopic,
+    shorten_delta_label,
+)
+from ai_deep_research.models import (
+    DeepReview,
+    LineageEdge,
+    ResearchBriefing,
+    ResearchHypothesis,
+    SourceRun,
+    TechArtifact,
+)
 
 
 def _loads(raw: str | None, default: Any) -> Any:
@@ -17,22 +33,53 @@ def _loads(raw: str | None, default: Any) -> Any:
         return default
 
 
-def serialize_artifact(a: TechArtifact, *, has_review: bool = False) -> dict[str, Any]:
+def serialize_artifact(
+    a: TechArtifact,
+    *,
+    has_review: bool = False,
+    lineage_context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     en_mentions = _loads(a.en_mentions_json, [])
     zh_mentions = _loads(a.zh_mentions_json, [])
-    return {
+    shackles = _loads(a.shackles_json, [])
+    pub_dt = a.published_at or infer_published_at(a.arxiv_id)
+    era_index, era_short, era_label = classify_era_bucket(pub_dt, a.arxiv_id)
+
+    raw_highlights = _loads(a.highlights_json, {})
+    if not raw_highlights or not raw_highlights.get("executive_summary"):
+        raw_highlights = build_default_highlights(
+            title=a.title,
+            summary_text=a.summary_text,
+            tldr_zh=a.tldr_zh,
+            primary_pillar=a.primary_pillar,
+            shackles=shackles,
+            github_repo=a.github_repo,
+        )
+
+    moniker = infer_moniker(a.title, a.short_moniker or "")
+    subtopic = infer_subtopic(a.title, a.summary_text, a.primary_pillar, a.subtopic or "")
+
+    clean_tldr = (a.tldr_zh or "").strip()
+    if clean_tldr.startswith("[P") and "]" in clean_tldr[:5]:
+        clean_tldr = clean_tldr.split("]", 1)[1].strip()
+
+    payload: dict[str, Any] = {
         "id": a.id,
         "canonical_key": a.canonical_key,
         "artifact_type": a.artifact_type,
         "title": a.title,
+        "short_moniker": moniker,
         "authors": a.authors,
         "primary_url": a.primary_url,
         "arxiv_id": a.arxiv_id,
         "github_repo": a.github_repo,
         "is_seed_lineage": a.is_seed_lineage,
+        "is_bookmarked": bool(a.is_bookmarked),
         "primary_pillar": a.primary_pillar,
         "secondary_pillars": _loads(a.secondary_pillars_json, []),
-        "shackles": _loads(a.shackles_json, []),
+        "shackles": shackles,
+        "subtopic": subtopic,
+        "lineage_role": a.lineage_role or ("foundational" if a.is_seed_lineage else "extends"),
         "resonance_score": a.resonance_score,
         "rigor_score": a.rigor_score,
         "paradigm_score": a.paradigm_score,
@@ -41,15 +88,23 @@ def serialize_artifact(a: TechArtifact, *, has_review: bool = False) -> dict[str
         "is_filtered_out": a.is_filtered_out,
         "filter_reason": a.filter_reason,
         "summary_text": a.summary_text,
-        "tldr_zh": a.tldr_zh,
+        "tldr_zh": clean_tldr,
+        "highlights": raw_highlights,
         "en_mentions": en_mentions,
         "zh_mentions": zh_mentions,
         "enrichment": _loads(a.enrichment_json, {}),
         "is_bilingual": bool(en_mentions and zh_mentions),
         "has_review": has_review,
-        "published_at": a.published_at.isoformat() if a.published_at else None,
+        "published_at": pub_dt.isoformat() if pub_dt else None,
+        "published_ym": format_published_ym(pub_dt, a.arxiv_id),
+        "era_index": era_index,
+        "era_short": era_short,
+        "era_label": era_label,
         "discovered_at": a.discovered_at.isoformat() if a.discovered_at else None,
     }
+    if lineage_context is not None:
+        payload["lineage_context"] = lineage_context
+    return payload
 
 
 def serialize_review(r: DeepReview) -> dict[str, Any]:
@@ -75,7 +130,25 @@ def serialize_edge(e: LineageEdge) -> dict[str, Any]:
         "from_key": e.from_key,
         "to_key": e.to_key,
         "relation_type": e.relation_type,
+        "mechanism_delta_short": shorten_delta_label(
+            e.delta_summary, e.relation_type, e.mechanism_delta_short or ""
+        ),
         "delta_summary": e.delta_summary,
+    }
+
+
+def serialize_briefing(b: ResearchBriefing, citations_map: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    cited_keys = _loads(b.cited_keys_json, [])
+    return {
+        "scope": b.scope,
+        "period_label": b.period_label,
+        "headline": b.headline,
+        "executive_summary": b.executive_summary,
+        "threads": _loads(b.threads_json, []),
+        "tensions": _loads(b.tensions_json, []),
+        "cited_keys": cited_keys,
+        "citations": {k: citations_map[k] for k in cited_keys if k in citations_map},
+        "updated_at": b.updated_at.isoformat() if b.updated_at else None,
     }
 
 

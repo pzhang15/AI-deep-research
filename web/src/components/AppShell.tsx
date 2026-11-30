@@ -4,35 +4,38 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
-  Activity,
-  ArrowRight,
-  Compass,
+  BookOpen,
   FlaskConical,
   GitFork,
   Loader2,
+  Newspaper,
   PanelLeftClose,
   PanelLeftOpen,
-  Plus,
+  Search,
+  Settings2,
 } from "lucide-react";
-import { apiFetch, consumeSSE, RadarStats } from "@/lib/api";
+import { apiFetch, consumeSSE, paperHref, RadarStats } from "@/lib/api";
+import { getPillarMeta } from "@/lib/pillars";
+import { CommandPalette } from "./CommandPalette";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [collapsed, setCollapsed] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [stats, setStats] = useState<RadarStats | null>(null);
 
-  // Live Agentic Dispatch state
-  const [agentInput, setAgentInput] = useState("");
+  // Ambient background research task state
   const [agentRunning, setAgentRunning] = useState(false);
   const [agentStep, setAgentStep] = useState("");
+  const [toastMsg, setToastMsg] = useState<{ text: string; href?: string } | null>(null);
 
   const refreshSidebar = useCallback(async () => {
     try {
       const s = await apiFetch<RadarStats>("/api/radar/stats");
       setStats(s);
     } catch {
-      // ignore transient error during boot
+      // ignore transient boot state
     }
   }, []);
 
@@ -43,71 +46,106 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("observatory:refresh", onRefresh);
   }, [refreshSidebar]);
 
-  const dispatchAgentDeepDive = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const target = agentInput.trim();
-    if (!target || agentRunning) return;
-    setAgentInput("");
-    setAgentRunning(true);
-    setAgentStep("Dispatching agent...");
+  // Global ⌘K / Ctrl+K shortcut
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
-    try {
-      let finishedKey = "";
-      await consumeSSE("/api/ops/deep-dive", { target }, (evt) => {
-        if (evt.event === "progress") {
-          setAgentStep(String(evt.step || "Working..."));
-        } else if (evt.event === "complete") {
-          finishedKey = String(evt.canonical_key || "");
-          setAgentStep("Completed");
-        } else if (evt.event === "error") {
-          setAgentStep(`Error: ${String(evt.message || "").slice(0, 28)}`);
+  const dispatchAgentDeepDive = useCallback(
+    async (target: string) => {
+      if (!target.trim() || agentRunning) return;
+      setAgentRunning(true);
+      setAgentStep(`正在解析 ${target.trim()}...`);
+      try {
+        let finishedKey = "";
+        await consumeSSE("/api/ops/deep-dive", { target: target.trim() }, (evt) => {
+          if (evt.event === "progress") {
+            setAgentStep(String(evt.step || "正在研读..."));
+          } else if (evt.event === "complete") {
+            finishedKey = String(evt.canonical_key || "");
+            setAgentStep("精读手稿已生成");
+          } else if (evt.event === "error") {
+            setAgentStep(`异常: ${String(evt.message || "").slice(0, 26)}`);
+          }
+        });
+        await refreshSidebar();
+        window.dispatchEvent(new CustomEvent("observatory:refresh"));
+        if (finishedKey) {
+          setToastMsg({
+            text: `《${finishedKey}》深度精读手稿已就绪`,
+            href: paperHref(finishedKey),
+          });
+          setTimeout(() => setToastMsg(null), 6000);
+          router.push(paperHref(finishedKey));
         }
+      } finally {
+        setTimeout(() => {
+          setAgentRunning(false);
+          setAgentStep("");
+        }, 1200);
+      }
+    },
+    [agentRunning, refreshSidebar, router]
+  );
+
+  const handleSyncFeeds = useCallback(async () => {
+    setAgentRunning(true);
+    setAgentStep("正在静默采集双语学术信源...");
+    try {
+      const res = await apiFetch<{ kept: number }>("/api/ops/radar?max_arxiv=12", {
+        method: "POST",
       });
       await refreshSidebar();
       window.dispatchEvent(new CustomEvent("observatory:refresh"));
-      if (finishedKey) {
-        router.push(`/artifact/${encodeURIComponent(finishedKey)}`);
-      }
+      setToastMsg({ text: `学术信源同步完成 · 收录 ${res.kept} 篇有效研究` });
+      setTimeout(() => setToastMsg(null), 4500);
     } finally {
-      setTimeout(() => {
-        setAgentRunning(false);
-        setAgentStep("");
-      }, 1200);
+      setAgentRunning(false);
+      setAgentStep("");
     }
-  };
+  }, [refreshSidebar]);
 
   const navItems = [
-    { href: "/", label: "Overview", zh: "信号总览", count: stats?.total_kept },
-    { href: "/lineage", label: "Lineage", zh: "演化谱系", count: stats?.lineage_edge_count },
-    { href: "/hypotheses", label: "Hypotheses", zh: "假说池", count: stats?.hypothesis_count },
-    { href: "/ops", label: "Pipeline", zh: "管线监控", dot: true },
+    { href: "/", label: "研究简报", icon: Newspaper },
+    { href: "/lineage", label: "演化族谱", icon: GitFork },
+    { href: "/reads", label: "深度精读", icon: BookOpen, badge: stats?.reviewed_count },
+    { href: "/hypotheses", label: "研究假说", icon: FlaskConical, badge: stats?.hypothesis_count },
   ];
 
   const dossiers = stats?.recent_dossiers || [];
 
   return (
-    <div className="flex h-screen w-full overflow-hidden bg-[#FAF9F5] text-[#141413]">
-      {/* Dynamic Agentic Sidebar */}
+    <div className="flex h-screen w-full overflow-hidden bg-[#FAF8F4] text-[#161614]">
+      {/* Refined Editorial Sidebar */}
       <aside
-        className={`flex shrink-0 flex-col border-r border-[#E6E3D8] bg-[#F3F1EA]/85 transition-all duration-200 ${
-          collapsed ? "w-13" : "w-58"
+        className={`flex shrink-0 flex-col border-r border-[#E6E2D6] bg-[#F3EFE6]/75 transition-all duration-200 ${
+          collapsed ? "w-13" : "w-56"
         }`}
       >
-        {/* Brand */}
-        <div className="flex h-13 items-center justify-between px-3.5">
+        {/* Monograph Masthead */}
+        <div className="flex h-14 items-center justify-between px-3.5">
           {!collapsed && (
-            <Link href="/" className="flex items-center gap-2 truncate">
-              <span className="h-2 w-2 rounded-full bg-[#C96442]" />
-              <span className="font-serif-editorial text-[15px] font-semibold tracking-tight text-[#141413]">
-                Observatory
+            <Link href="/" className="flex items-baseline gap-2 truncate">
+              <span className="font-serif-editorial text-[17px] font-semibold tracking-tight text-[#161614]">
+                Principia
+              </span>
+              <span className="font-mono text-[10px] uppercase tracking-widest text-[#8A877E]">
+                AI Folio
               </span>
             </Link>
           )}
           <button
             type="button"
             onClick={() => setCollapsed((v) => !v)}
-            className="rounded-md p-1 text-[#7A7870] hover:bg-[#E6E3D8]/70 hover:text-[#141413] transition-colors"
-            title={collapsed ? "展开导航" : "收起导航"}
+            className="rounded-md p-1.5 text-[#7D7A71] hover:bg-[#E7E3D8]/70 hover:text-[#161614] transition-colors"
+            title={collapsed ? "展开侧栏" : "收起侧栏"}
           >
             {collapsed ? (
               <PanelLeftOpen className="h-4 w-4" />
@@ -117,140 +155,180 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </button>
         </div>
 
-        {/* Agentic Quick-Dispatch Input */}
-        {!collapsed && (
-          <div className="px-3 pb-3">
-            <form onSubmit={dispatchAgentDeepDive} className="relative">
-              <Plus className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#8A8880]" />
-              <input
-                type="text"
-                value={agentInput}
-                disabled={agentRunning}
-                onChange={(e) => setAgentInput(e.target.value)}
-                placeholder="输入 arXiv ID 派发拆解..."
-                className="w-full rounded-lg border border-[#DFDCD2] bg-white py-1.5 pl-7 pr-7 font-mono text-[11.5px] text-[#141413] placeholder:font-sans placeholder:text-[#9C9A92] focus:border-[#C96442] focus:outline-none disabled:opacity-60"
-              />
-              {agentInput.trim() && !agentRunning && (
-                <button
-                  type="submit"
-                  className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded bg-[#141413] p-1 text-[#FAF9F5] hover:bg-[#C96442]"
-                  title="派发深潜任务"
-                >
-                  <ArrowRight className="h-2.5 w-2.5" />
-                </button>
-              )}
-            </form>
+        {/* Quiet Command & Search Trigger (⌘K) */}
+        <div className="px-3 pb-3">
+          {collapsed ? (
+            <button
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              className="flex w-full items-center justify-center rounded-lg border border-[#DFDBD0] bg-white/90 p-2 text-[#6B6961] hover:text-[#161614]"
+              title="检索或派发精读 (⌘K)"
+            >
+              <Search className="h-3.5 w-3.5" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              id="open-command-palette-btn"
+              onClick={() => setPaletteOpen(true)}
+              className="flex w-full items-center justify-between rounded-lg border border-[#DFDBD0] bg-white/90 px-2.5 py-1.5 text-xs text-[#7D7A71] shadow-[0_1px_2px_rgba(22,22,20,0.02)] hover:border-[#C7C2B4] hover:text-[#161614] transition-colors"
+            >
+              <span className="flex items-center gap-2 truncate">
+                <Search className="h-3.5 w-3.5 shrink-0 text-[#8A877E]" />
+                <span className="truncate">检索或派发 arXiv…</span>
+              </span>
+              <kbd className="rounded border border-[#E6E2D6] bg-[#FAF8F4] px-1.5 py-0.5 font-mono text-[10px] text-[#8A877E]">
+                ⌘K
+              </kbd>
+            </button>
+          )}
+        </div>
 
-            {agentRunning && (
-              <div className="mt-2 flex items-center gap-2 rounded-md bg-white/80 border border-[#E6E3D8] px-2.5 py-1.5 font-mono text-[10.5px] text-[#C96442]">
-                <Loader2 className="h-3 w-3 shrink-0 animate-spin" />
-                <span className="truncate">{agentStep}</span>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Navigation + Live Agent Feed */}
+        {/* Pure Researcher Navigation */}
         <div className="flex-1 overflow-y-auto px-2.5 py-1 space-y-6">
           <nav className="space-y-0.5">
-            {navItems.map((item, idx) => {
-              const Icons = [Compass, GitFork, FlaskConical, Activity];
-              const Icon = Icons[idx];
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const isPaperRoute =
+                pathname.startsWith("/papers/") || pathname.startsWith("/artifact/");
               const active =
-                item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+                item.href === "/"
+                  ? pathname === "/"
+                  : item.href === "/reads"
+                  ? pathname.startsWith("/reads") || isPaperRoute
+                  : pathname.startsWith(item.href);
+
               return (
                 <Link
                   key={item.href}
                   href={item.href}
-                  title={item.zh}
+                  title={item.label}
                   className={`flex items-center justify-between rounded-lg px-2.5 py-1.5 text-[13px] transition-colors ${
                     active
-                      ? "bg-[#E6E3D8]/90 font-medium text-[#141413]"
-                      : "text-[#575652] hover:bg-[#EAE7DD]/70 hover:text-[#141413]"
+                      ? "bg-white font-medium text-[#161614] shadow-[0_1px_2px_rgba(22,22,20,0.04)]"
+                      : "text-[#5A5852] hover:bg-[#EAE6DC]/65 hover:text-[#161614]"
                   }`}
                 >
                   <span className="flex items-center gap-2.5 truncate">
-                    <Icon className="h-3.5 w-3.5 shrink-0 text-[#7A7870]" />
-                    {!collapsed && <span>{item.zh}</span>}
+                    <Icon
+                      className={`h-3.5 w-3.5 shrink-0 ${
+                        active ? "text-[#B85A3A]" : "text-[#7D7A71]"
+                      }`}
+                    />
+                    {!collapsed && <span>{item.label}</span>}
                   </span>
-                  {!collapsed && (
-                    <>
-                      {item.dot ? (
-                        <span className="h-1.5 w-1.5 rounded-full bg-[#3B6E5C]" />
-                      ) : item.count !== undefined ? (
-                        <span className="font-mono text-[10.5px] text-[#8A8880]">
-                          {item.count}
-                        </span>
-                      ) : null}
-                    </>
+                  {!collapsed && item.badge !== undefined && item.badge > 0 && (
+                    <span className="font-mono text-[10.5px] text-[#8A877E]">
+                      {item.badge}
+                    </span>
                   )}
                 </Link>
               );
             })}
           </nav>
 
-          {/* Dynamic Agent-Deconstructed Dossiers (100% DB-driven) */}
-          {!collapsed && (
-            <div className="space-y-1">
+          {/* Deep Reading Desk (Curated Manuscripts — Zero Scores) */}
+          {!collapsed && dossiers.length > 0 && (
+            <div className="space-y-1 pt-1">
               <div className="flex items-center justify-between px-2.5 pb-1">
-                <span className="font-mono text-[10px] uppercase tracking-wider text-[#8A8880]">
-                  Agent Deconstructed
-                </span>
-                <span className="font-mono text-[10px] text-[#8A8880]">
-                  {dossiers.length}
+                <span className="font-mono text-[10px] uppercase tracking-wider text-[#8A877E]">
+                  精读案头 · Reading Desk
                 </span>
               </div>
 
-              {dossiers.length === 0 ? (
-                <p className="px-2.5 py-2 text-[11px] leading-relaxed text-[#9C9A92]">
-                  暂无已拆解档案。在上方输入 arXiv ID 自动拉取 `.tex` 与代码。
-                </p>
-              ) : (
-                dossiers.map((d) => {
-                  const href = `/artifact/${encodeURIComponent(d.canonical_key)}`;
-                  const active = pathname === href;
-                  return (
-                    <Link
-                      key={d.canonical_key}
-                      href={href}
-                      className={`group flex flex-col rounded-lg px-2.5 py-1.5 transition-colors ${
-                        active
-                          ? "bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)]"
-                          : "hover:bg-[#EAE7DD]/60"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-1.5">
-                        <span className="truncate text-xs font-medium text-[#222220] group-hover:text-[#141413]">
-                          {d.short_title}
-                        </span>
-                        <span className="font-mono text-[10px] text-[#C96442]">
-                          {d.total_score.toFixed(0)}
-                        </span>
-                      </div>
-                      <div className="mt-0.5 flex items-center gap-2 font-mono text-[10px] text-[#8A8880]">
-                        <span>{d.primary_pillar.split("_")[0]}</span>
-                        {d.equation_count > 0 && <span>· {d.equation_count} eq</span>}
-                        {d.code_count > 0 && <span>· {d.code_count} py</span>}
-                      </div>
-                    </Link>
-                  );
-                })
-              )}
+              {dossiers.map((d) => {
+                const href = paperHref(d.canonical_key);
+                const active = pathname === href;
+                const pm = getPillarMeta(d.primary_pillar);
+                return (
+                  <Link
+                    key={d.canonical_key}
+                    href={href}
+                    className={`group flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 transition-colors ${
+                      active
+                        ? "bg-white font-medium text-[#161614] shadow-[0_1px_2px_rgba(22,22,20,0.04)]"
+                        : "text-[#4A4843] hover:bg-[#EAE6DC]/55"
+                    }`}
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <span
+                        className="h-1.5 w-1.5 shrink-0 rounded-full"
+                        style={{ backgroundColor: pm.hex }}
+                      />
+                      <span className="truncate text-[12.5px] group-hover:text-[#161614]">
+                        {d.short_title}
+                      </span>
+                    </span>
+                    <span className="shrink-0 font-mono text-[10px] text-[#96938A]">
+                      {pm.short.slice(0, 2)}
+                    </span>
+                  </Link>
+                );
+              })}
             </div>
           )}
         </div>
 
-        {/* Minimalist MCP Footer Hint */}
-        {!collapsed && (
-          <div className="border-t border-[#E6E3D8] px-3.5 py-2.5 font-mono text-[10px] text-[#8A8880] flex items-center justify-between">
-            <span>MCP Ready for agy</span>
-            <span>{stats?.sources_scanned ?? 4} feeds</span>
-          </div>
-        )}
+        {/* Ambient Background Engine Indicator */}
+        <div className="border-t border-[#E6E2D6] px-3 py-2.5">
+          {agentRunning ? (
+            <div className="flex items-center gap-2 rounded-md bg-white/90 px-2.5 py-1.5 font-mono text-[10.5px] text-[#B85A3A] border border-[#E6E2D6]">
+              <Loader2 className="h-3 w-3 shrink-0 animate-spin" />
+              <span className="truncate">{agentStep}</span>
+            </div>
+          ) : !collapsed ? (
+            <div className="flex items-center justify-between text-[11px] text-[#8A877E]">
+              <button
+                type="button"
+                onClick={() => setPaletteOpen(true)}
+                className="flex items-center gap-1.5 hover:text-[#161614] transition-colors truncate"
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-[#366857]/80" />
+                <span className="truncate">自动研究员在线</span>
+              </button>
+              <Link
+                href="/ops"
+                title="底层信源与同步设置"
+                className="rounded p-1 text-[#96938A] hover:bg-[#E7E3D8]/70 hover:text-[#161614]"
+              >
+                <Settings2 className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+          ) : (
+            <div className="flex justify-center">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#366857]/80" />
+            </div>
+          )}
+        </div>
       </aside>
 
-      {/* Spacious Main Canvas */}
-      <main className="flex-1 min-w-0 h-screen overflow-y-auto">{children}</main>
+      {/* Main Research Workspace Canvas */}
+      <main className="relative flex-1 min-w-0 h-screen overflow-y-auto">
+        {children}
+
+        {/* Subtle Non-Intrusive Toast Notification */}
+        {toastMsg && (
+          <div className="fixed bottom-5 right-6 z-40 flex items-center gap-3 rounded-xl border border-[#DFDBD0] bg-[#161614] px-4 py-2.5 text-xs text-[#FAF8F4] shadow-lg">
+            <span>{toastMsg.text}</span>
+            {toastMsg.href && (
+              <Link
+                href={toastMsg.href}
+                onClick={() => setToastMsg(null)}
+                className="font-medium text-[#E8A58D] underline underline-offset-4"
+              >
+                打开精读 →
+              </Link>
+            )}
+          </div>
+        )}
+      </main>
+
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        onDispatchDeepDive={dispatchAgentDeepDive}
+        onSyncFeeds={handleSyncFeeds}
+      />
     </div>
   );
 }

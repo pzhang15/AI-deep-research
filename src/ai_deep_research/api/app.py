@@ -10,6 +10,7 @@ from ai_deep_research.api.routes_artifacts import router as artifacts_router
 from ai_deep_research.api.routes_hypotheses import router as hypotheses_router
 from ai_deep_research.api.routes_lineage import router as lineage_router
 from ai_deep_research.api.routes_ops import router as ops_router
+from ai_deep_research.api.routes_papers import router as papers_router
 from ai_deep_research.api.routes_radar import router as radar_router
 from ai_deep_research.config import settings
 from ai_deep_research.db import init_db, session_scope
@@ -25,9 +26,9 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(
-    title="AI-Deep-Research Observatory API",
-    version="0.2.0",
-    description="Pure-GCP ASI Research Intelligence Radar, LaTeX Source Deep-Dive & Lineage API",
+    title="AI Deep Research · Autonomous Researcher API",
+    version="0.3.0",
+    description="Editorial Research Synthesis, Paper Highlights, Temporal Lineage Atlas & Deep Reading Studio API",
     lifespan=lifespan,
 )
 
@@ -40,6 +41,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(papers_router)
 app.include_router(radar_router)
 app.include_router(artifacts_router)
 app.include_router(lineage_router)
@@ -50,4 +52,4 @@ app.include_router(agent_router)
 
 @app.get("/healthz")
 def healthz():
-    return {"status": "ok", "service": "ai-deep-research-observatory", "version": "0.2.0"}
+    return {"status": "ok", "service": "ai-deep-research", "version": "0.3.0"}

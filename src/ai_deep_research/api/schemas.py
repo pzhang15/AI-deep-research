@@ -20,6 +20,7 @@ from ai_deep_research.models import (
     LineageEdge,
     ResearchBriefing,
     ResearchHypothesis,
+    ResearchNote,
     SourceRun,
     TechArtifact,
 )
@@ -38,6 +39,7 @@ def serialize_artifact(
     a: TechArtifact,
     *,
     has_review: bool = False,
+    note_count: int = 0,
     lineage_context: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     en_mentions = _loads(a.en_mentions_json, [])
@@ -97,6 +99,7 @@ def serialize_artifact(
         "enrichment": _loads(a.enrichment_json, {}),
         "is_bilingual": bool(en_mentions and zh_mentions),
         "has_review": has_review,
+        "note_count": note_count,
         "published_at": pub_dt.isoformat() if pub_dt else None,
         "published_ym": format_published_ym(pub_dt, a.arxiv_id),
         "era_index": era_index,
@@ -184,6 +187,22 @@ def serialize_hypothesis(h: ResearchHypothesis) -> dict[str, Any]:
     }
 
 
+def serialize_note(n: ResearchNote, paper_brief: dict[str, Any] | None = None) -> dict[str, Any]:
+    return {
+        "id": n.id,
+        "canonical_key": n.canonical_key,
+        "section_key": n.section_key or "general",
+        "anchor_quote": n.anchor_quote or "",
+        "title": n.title or "",
+        "content_md": n.content_md or "",
+        "tags": _loads(n.tags_json, []),
+        "is_pinned": bool(n.is_pinned),
+        "paper": paper_brief,
+        "created_at": n.created_at.isoformat() if n.created_at else None,
+        "updated_at": n.updated_at.isoformat() if n.updated_at else None,
+    }
+
+
 def serialize_source_run(sr: SourceRun) -> dict[str, Any]:
     return {
         "id": sr.id,
@@ -202,6 +221,25 @@ def serialize_source_run(sr: SourceRun) -> dict[str, Any]:
 class AskQuestionRequest(BaseModel):
     question: str = Field(..., min_length=2, max_length=2000)
     lang: str = "zh"
+
+
+class NoteCreateRequest(BaseModel):
+    canonical_key: str | None = None
+    section_key: str = "general"
+    anchor_quote: str = ""
+    title: str = ""
+    content_md: str = ""
+    tags: list[str] = Field(default_factory=list)
+    is_pinned: bool = False
+
+
+class NoteUpdateRequest(BaseModel):
+    title: str | None = None
+    content_md: str | None = None
+    anchor_quote: str | None = None
+    section_key: str | None = None
+    tags: list[str] | None = None
+    is_pinned: bool | None = None
 
 
 class HypothesisCreateRequest(BaseModel):

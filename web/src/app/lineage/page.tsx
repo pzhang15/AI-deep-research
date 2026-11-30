@@ -86,9 +86,8 @@ function LineageAtlasInner() {
     const descendants = new Set<string>();
     const activeEdges = new Set<number>();
 
-    const traceSeeds = compareKey && nodeMap.has(compareKey)
-      ? [focusKey, compareKey]
-      : [focusKey];
+    const traceSeeds =
+      compareKey && nodeMap.has(compareKey) ? [focusKey, compareKey] : [focusKey];
 
     const qUp = [...traceSeeds];
     while (qUp.length > 0) {
@@ -167,103 +166,101 @@ function LineageAtlasInner() {
   const focusNode = focusKey ? nodeMap.get(focusKey) || null : null;
   const compareNode = compareKey ? nodeMap.get(compareKey) || null : null;
 
-  // Fullscreen Maximized Container vs Standard Workbench Container
-  const outerClass = isMaximized
-    ? "fixed inset-0 z-40 flex flex-col bg-[#FAF8F4] px-4 py-3 space-y-3 overflow-hidden"
-    : "mx-auto max-w-[1560px] px-5 sm:px-8 py-6 space-y-5";
+  const wrapperClass = isMaximized
+    ? "fixed inset-0 z-40 flex h-screen w-screen overflow-hidden bg-[var(--bg-canvas)]"
+    : "flex h-full w-full overflow-hidden";
 
   return (
-    <div className={outerClass}>
-      {/* Workbench Header & Filters */}
-      <header className="flex flex-col gap-3 border-b border-[#E6E2D6] pb-3.5 lg:flex-row lg:items-center lg:justify-between shrink-0">
-        {!isMaximized && (
-          <div>
-            <h1 className="font-serif-editorial text-2xl sm:text-[26px] font-semibold text-[#161614]">
-              {l("交互式技术演化族谱", "Interactive Lineage Canvas")}
-            </h1>
-            <p className="mt-0.5 text-[13px] text-[#5A5852]">
-              {l(
-                "按真实发表时期与平行研究泳道构建的可操纵族谱画布，支持全屏最大化、时间轴回放与双篇机制对比",
-                "Manipulable chronological swimlane graph with fullscreen maximize, timeline playback, and pairwise mechanism diff"
-              )}
-            </p>
-          </div>
-        )}
+    <div className={wrapperClass}>
+      {/* Left/Center Main Canvas Stage */}
+      <div className="flex-1 min-w-0 h-full overflow-y-auto flex flex-col px-4 sm:px-6 py-4 space-y-4 animate-workbench-in">
+        <header className="flex flex-col gap-3 border-b border-[var(--border-hairline)] pb-3 lg:flex-row lg:items-center lg:justify-between shrink-0">
+          {!isMaximized && (
+            <div>
+              <h1 className="font-serif-editorial text-2xl sm:text-[25px] font-semibold text-[var(--ink-primary)]">
+                {l("交互式技术演化族谱", "Interactive Lineage Canvas")}
+              </h1>
+              <p className="mt-0.5 text-[12.5px] text-[var(--ink-secondary)]">
+                {l(
+                  "按真实发表时期与平行研究泳道构建的可操纵族谱画布，支持全屏最大化、时间轴回放与双篇机制对比",
+                  "Manipulable chronological swimlane graph with fullscreen maximize, timeline playback, and pairwise mechanism diff"
+                )}
+              </p>
+            </div>
+          )}
 
-        <div className="flex flex-wrap items-center justify-between gap-2.5 text-xs w-full lg:w-auto">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setStreamFilter("all")}
-              className={`rounded-md px-2.5 py-1 transition-colors ${
-                streamFilter === "all"
-                  ? "bg-[#161614] font-medium text-[#FAF8F4]"
-                  : "text-[#6B6961] hover:bg-[#EFECE3] hover:text-[#161614]"
-              }`}
-            >
-              {l("全部脉络", "All Streams")}
-            </button>
-            {PILLARS.map((p) => (
+          <div className="flex flex-wrap items-center justify-between gap-2.5 text-xs w-full lg:w-auto">
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
-                key={p.id}
                 type="button"
-                onClick={() => setStreamFilter(p.id)}
-                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 transition-colors ${
-                  streamFilter === p.id
-                    ? "bg-[#161614] font-medium text-[#FAF8F4]"
-                    : "text-[#6B6961] hover:bg-[#EFECE3] hover:text-[#161614]"
+                onClick={() => setStreamFilter("all")}
+                className={`rounded-md px-2.5 py-1 transition-colors ${
+                  streamFilter === "all"
+                    ? "bg-[var(--ink-primary)] font-medium text-[var(--bg-canvas)]"
+                    : "text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
                 }`}
               >
-                <span
-                  className="h-1.5 w-1.5 rounded-full"
-                  style={{ backgroundColor: p.hex }}
-                />
-                <span>{locale === "zh" ? p.shortZh : p.shortEn}</span>
+                {l("全部脉络", "All Streams")}
               </button>
-            ))}
-          </div>
-
-          <div className="flex items-center gap-2">
-            <div className="inline-flex rounded-lg bg-[#EFECE3] p-0.5">
-              {(
-                [
-                  { id: "all", label: l("完整谱系", "All Edges") },
-                  { id: "bridges", label: l("跨脉嫁接", "Cross-Bridges") },
-                  { id: "challenges", label: l("范式争鸣", "Challenges") },
-                ] as const
-              ).map((lensItem) => (
+              {PILLARS.map((p) => (
                 <button
-                  key={lensItem.id}
+                  key={p.id}
                   type="button"
-                  onClick={() => setRelationLens(lensItem.id)}
-                  className={`rounded-md px-2.5 py-1 transition-colors ${
-                    relationLens === lensItem.id
-                      ? "bg-white font-medium text-[#161614] shadow-2xs"
-                      : "text-[#6B6961] hover:text-[#161614]"
+                  onClick={() => setStreamFilter(p.id)}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 transition-colors ${
+                    streamFilter === p.id
+                      ? "bg-[var(--ink-primary)] font-medium text-[var(--bg-canvas)]"
+                      : "text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
                   }`}
                 >
-                  {lensItem.label}
+                  <span
+                    className="h-1.5 w-1.5 rounded-full"
+                    style={{ backgroundColor: p.hex }}
+                  />
+                  <span>{locale === "zh" ? p.shortZh : p.shortEn}</span>
                 </button>
               ))}
             </div>
 
-            <InspectorToggleButton
-              open={inspectorOpen}
-              onToggle={toggleInspector}
-            />
-          </div>
-        </div>
-      </header>
+            <div className="flex items-center gap-2">
+              <div className="inline-flex rounded-lg bg-[var(--bg-subtle)] p-0.5">
+                {(
+                  [
+                    { id: "all", label: l("完整谱系", "All Edges") },
+                    { id: "bridges", label: l("跨脉嫁接", "Cross-Bridges") },
+                    { id: "challenges", label: l("范式争鸣", "Challenges") },
+                  ] as const
+                ).map((lensItem) => (
+                  <button
+                    key={lensItem.id}
+                    type="button"
+                    onClick={() => setRelationLens(lensItem.id)}
+                    className={`rounded-md px-2.5 py-1 transition-colors ${
+                      relationLens === lensItem.id
+                        ? "bg-[var(--bg-surface)] font-medium text-[var(--ink-primary)] shadow-2xs"
+                        : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                    }`}
+                  >
+                    {lensItem.label}
+                  </button>
+                ))}
+              </div>
 
-      {/* Main Split: Elastic Full-Width Lineage Canvas + Collapsible Right Evolution Spine */}
-      {loading || !atlas ? (
-        <div className="card-elevated rounded-2xl py-24 flex items-center justify-center gap-2 text-sm text-[#7D7A71]">
-          <Loader2 className="h-4 w-4 animate-spin" />
-          {l("正在铺展演化族谱画布...", "Rendering lineage canvas...")}
-        </div>
-      ) : (
-        <div className="flex flex-1 min-h-0 flex-col lg:flex-row gap-5 items-start">
-          <div className="flex-1 min-w-0 w-full">
+              <InspectorToggleButton
+                open={inspectorOpen}
+                onToggle={toggleInspector}
+              />
+            </div>
+          </div>
+        </header>
+
+        {loading || !atlas ? (
+          <div className="card-elevated rounded-2xl flex-1 flex items-center justify-center gap-2 text-sm text-[var(--ink-secondary)]">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            {l("正在铺展演化族谱画布...", "Rendering lineage canvas...")}
+          </div>
+        ) : (
+          <div className="flex-1 min-h-0">
             <MetroLineageCanvas
               eras={atlas.eras}
               nodes={atlas.nodes}
@@ -281,30 +278,31 @@ function LineageAtlasInner() {
               }}
             />
           </div>
+        )}
+      </div>
 
-          <CollapsibleInspector
-            open={inspectorOpen}
-            onToggle={toggleInspector}
-            title={
-              compareNode
-                ? l("双篇机制对比", "Pairwise Diff")
-                : l("演化脊柱检视栏", "Evolution Spine")
-            }
-          >
-            <EvolutionSpine
-              focusNode={focusNode}
-              compareNode={compareNode}
-              spine={spotlight.spine}
-              nodeMap={nodeMap}
-              onSelectFocus={(ck) => {
-                setCompareKey(null);
-                setFocusKey(ck);
-              }}
-              onClearCompare={() => setCompareKey(null)}
-            />
-          </CollapsibleInspector>
-        </div>
-      )}
+      {/* Right Full-Height (100vh) Evolution Spine Sidepanel */}
+      <CollapsibleInspector
+        open={inspectorOpen}
+        onToggle={toggleInspector}
+        title={
+          compareNode
+            ? l("双篇机制差分对比", "Pairwise Mechanism Diff")
+            : l("演化脊柱检视栏", "Evolution Spine")
+        }
+      >
+        <EvolutionSpine
+          focusNode={focusNode}
+          compareNode={compareNode}
+          spine={spotlight.spine}
+          nodeMap={nodeMap}
+          onSelectFocus={(ck) => {
+            setCompareKey(null);
+            setFocusKey(ck);
+          }}
+          onClearCompare={() => setCompareKey(null)}
+        />
+      </CollapsibleInspector>
     </div>
   );
 }
@@ -313,7 +311,7 @@ export default function LineageAtlasPage() {
   return (
     <Suspense
       fallback={
-        <div className="mx-auto max-w-6xl px-6 py-20 flex items-center gap-2 text-sm text-[#7D7A71]">
+        <div className="flex h-full w-full items-center justify-center gap-2 text-sm text-[var(--ink-secondary)]">
           <Loader2 className="h-4 w-4 animate-spin" />
         </div>
       }

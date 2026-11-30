@@ -9,6 +9,7 @@ from ai_deep_research.api.routes_agent import router as agent_router
 from ai_deep_research.api.routes_artifacts import router as artifacts_router
 from ai_deep_research.api.routes_hypotheses import router as hypotheses_router
 from ai_deep_research.api.routes_lineage import router as lineage_router
+from ai_deep_research.api.routes_notes import router as notes_router
 from ai_deep_research.api.routes_ops import router as ops_router
 from ai_deep_research.api.routes_papers import router as papers_router
 from ai_deep_research.api.routes_pulse import router as pulse_router
@@ -29,8 +30,8 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="Principia · AI Research Workbench API",
-    version="0.4.0",
-    description="Weekly Research Pulse, Multi-Source Ingestion Matrix, Interactive Lineage & Bilingual Deep-Read Workbench API",
+    version="0.4.5",
+    description="Weekly Research Pulse, Multi-Source Ingestion Matrix, Interactive Lineage, Integrated Research Notes & AI Deep-Read Workbench API",
     lifespan=lifespan,
 )
 
@@ -46,6 +47,7 @@ app.add_middleware(
 app.include_router(pulse_router)
 app.include_router(settings_router)
 app.include_router(papers_router)
+app.include_router(notes_router)
 app.include_router(radar_router)
 app.include_router(artifacts_router)
 app.include_router(lineage_router)

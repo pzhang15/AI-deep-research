@@ -28,14 +28,41 @@ class LLMClient:
         self.location = settings.gcp_location.strip()
         self.api_key = (settings.gemini_api_key or os.getenv("GOOGLE_API_KEY", "")).strip()
         self._genai_client = None
+        self._cached_cred_sig = ""
+
+    def _read_db_api_key(self) -> str:
+        try:
+            import json
+            from sqlalchemy import select
+            from ai_deep_research.db import session_scope
+            from ai_deep_research.models import WorkbenchSetting
+
+            with session_scope() as session:
+                row = session.scalar(select(WorkbenchSetting).where(WorkbenchSetting.key == "ai_credentials"))
+                if row and row.value_json:
+                    data = json.loads(row.value_json)
+                    return str(data.get("gemini_api_key") or "").strip()
+        except Exception:
+            pass
+        return ""
 
     def _resolve_credentials(self) -> tuple[str, str]:
         import os
 
         s = Settings()
         project_id = (self.project_id or s.gcp_project_id).strip()
-        api_key = (self.api_key or s.gemini_api_key or os.getenv("GEMINI_API_KEY", "") or os.getenv("GOOGLE_API_KEY", "")).strip()
+        api_key = (
+            self.api_key
+            or s.gemini_api_key
+            or os.getenv("GEMINI_API_KEY", "")
+            or os.getenv("GOOGLE_API_KEY", "")
+            or self._read_db_api_key()
+        ).strip()
         return project_id, api_key
+
+    def reset_client(self) -> None:
+        self._genai_client = None
+        self._cached_cred_sig = ""
 
     @property
     def is_vertex_ready(self) -> bool:
@@ -50,10 +77,11 @@ class LLMClient:
             return False
 
     def _get_genai_client(self):
-        if self._genai_client is None:
-            from google import genai  # type: ignore
+        from google import genai  # type: ignore
 
-            project_id, api_key = self._resolve_credentials()
+        project_id, api_key = self._resolve_credentials()
+        sig = f"{project_id}:{api_key[:8]}"
+        if self._genai_client is None or self._cached_cred_sig != sig:
             if project_id:
                 self._genai_client = genai.Client(
                     vertexai=True,
@@ -62,6 +90,7 @@ class LLMClient:
                 )
             else:
                 self._genai_client = genai.Client(api_key=api_key)
+            self._cached_cred_sig = sig
         return self._genai_client
 
     def generate(self, prompt: str, *, role: str = "pass1", system_instruction: str = "") -> str | None:
@@ -79,7 +108,7 @@ class LLMClient:
         if not primary.startswith("gemini"):
             primary = settings.vertex_pass1_model
         candidates = list(
-            dict.fromkeys([primary, "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash"])
+            dict.fromkeys([primary, "gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.0-flash"])
         )
         client = self._get_genai_client()
         config = {"system_instruction": system_instruction} if system_instruction else None

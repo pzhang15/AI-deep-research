@@ -14,13 +14,14 @@ from ai_deep_research.api.schemas import (
     serialize_artifact,
     serialize_edge,
     serialize_hypothesis,
+    serialize_note,
     serialize_review,
 )
 from ai_deep_research.db import session_scope
 from ai_deep_research.extractors.latex import unpack_tex_from_bytes
 from ai_deep_research.llm import llm_client
-from ai_deep_research.models import DeepReview, LineageEdge, ResearchHypothesis, TechArtifact
-from ai_deep_research.reviewer import run_deep_dive
+from ai_deep_research.models import DeepReview, LineageEdge, ResearchHypothesis, ResearchNote, TechArtifact
+from ai_deep_research.reviewer import AI_REVIEW_MODES, run_deep_dive
 from ai_deep_research.storage import storage
 
 router = APIRouter(prefix="/api/artifacts", tags=["artifacts"])
@@ -35,7 +36,7 @@ def get_artifact_detail(canonical_key: str):
 
         latest_review = session.scalar(
             select(DeepReview)
-            .where(DeepReview.artifact_id == art.id)
+            .where(DeepReview.artifact_id == art.id, DeepReview.review_mode.in_(AI_REVIEW_MODES))
             .order_by(DeepReview.reviewed_at.desc())
         )
         edges = session.scalars(
@@ -71,11 +72,22 @@ def get_artifact_detail(canonical_key: str):
             .order_by(ResearchHypothesis.created_at.desc())
         ).all()
 
+        notes = session.scalars(
+            select(ResearchNote)
+            .where(ResearchNote.canonical_key == art.canonical_key)
+            .order_by(ResearchNote.is_pinned.desc(), ResearchNote.updated_at.desc())
+        ).all()
+
         has_eprint_cache = bool(art.arxiv_id and storage.eprint_local_path(art.arxiv_id).exists())
 
         return {
-            "artifact": serialize_artifact(art, has_review=(latest_review is not None)),
+            "artifact": serialize_artifact(
+                art,
+                has_review=(latest_review is not None),
+                note_count=len(notes),
+            ),
             "review": serialize_review(latest_review) if latest_review else None,
+            "notes": [serialize_note(n) for n in notes],
             "lineage": {
                 "predecessors": [
                     {**serialize_edge(e), "node": related_map.get(e.from_key)}

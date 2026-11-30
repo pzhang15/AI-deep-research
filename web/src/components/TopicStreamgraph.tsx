@@ -42,7 +42,8 @@ export function TopicStreamgraph({
   selectedPillar,
   onSelectSlice,
 }: TopicStreamgraphProps) {
-  const { locale, l } = useWorkbench();
+  const { locale, resolvedTheme, l } = useWorkbench();
+  const isDark = resolvedTheme === "dark";
   const [mode, setMode] = useState<"river" | "share">("river");
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const [hoverPillar, setHoverPillar] = useState<string | null>(null);
@@ -205,7 +206,7 @@ export function TopicStreamgraph({
       </div>
 
       {/* SVG Streamgraph */}
-      <div className="px-3 sm:px-5 pt-3 pb-1 bg-white">
+      <div className="px-3 sm:px-5 pt-3 pb-1 bg-[var(--bg-surface)]">
         <svg
           viewBox={`0 0 ${W} ${H}`}
           className="w-full h-auto select-none overflow-visible"
@@ -226,7 +227,7 @@ export function TopicStreamgraph({
                   y1={PAD.t}
                   x2={x}
                   y2={H - PAD.b}
-                  stroke={isSelected ? "#B85A3A" : "#EFECE3"}
+                  stroke={isSelected ? (isDark ? "#DF7D5B" : "#B85A3A") : isDark ? "#2D2C26" : "#EFECE3"}
                   strokeWidth={isSelected ? 1.5 : 1}
                   strokeDasharray={isSelected ? undefined : "2 3"}
                 />
@@ -234,7 +235,7 @@ export function TopicStreamgraph({
                   x={x}
                   y={H - 12}
                   textAnchor="middle"
-                  fill={isSelected || isHovered ? "#161614" : "#8A877E"}
+                  fill={isSelected || isHovered ? (isDark ? "#EDEAE2" : "#161614") : isDark ? "#8A867A" : "#8A877E"}
                   fontWeight={isSelected || isHovered ? 600 : 400}
                   fontSize="10.5"
                   fontFamily="JetBrains Mono, monospace"
@@ -254,10 +255,10 @@ export function TopicStreamgraph({
                 key={pillar.id}
                 d={path}
                 fill={pillar.hex}
-                fillOpacity={dimmed ? 0.2 : 0.84}
-                stroke="#FFFFFF"
-                strokeWidth={0.9}
-                className="cursor-pointer transition-opacity duration-150"
+                fillOpacity={dimmed ? 0.22 : isDark ? 0.88 : 0.84}
+                stroke={isDark ? "#1A1A17" : "#FFFFFF"}
+                strokeWidth={1}
+                className="cursor-pointer transition-[fill-opacity,d] duration-250"
                 onMouseEnter={() => setHoverPillar(pillar.id)}
                 onClick={() => {
                   const targetBucket =
@@ -278,7 +279,7 @@ export function TopicStreamgraph({
               y1={PAD.t - 4}
               x2={geometry.xs[activeBucketIdx]}
               y2={H - PAD.b + 4}
-              stroke="#161614"
+              stroke={isDark ? "#EDEAE2" : "#161614"}
               strokeWidth={1.2}
               pointerEvents="none"
             />

@@ -112,6 +112,7 @@ export interface ArtifactItem {
   enrichment?: EnrichmentData;
   is_bilingual: boolean;
   has_review: boolean;
+  note_count?: number;
   published_at: string | null;
   published_ym: string;
   era_index: number;
@@ -243,6 +244,7 @@ export interface RadarStats {
   filtered_noise_count: number;
   lineage_edge_count?: number;
   hypothesis_count?: number;
+  note_count?: number;
   pillar_counts: Record<string, number>;
   recent_dossiers?: RecentDossierItem[];
 }
@@ -307,9 +309,42 @@ export interface HypothesisItem {
   updated_at: string | null;
 }
 
+export interface ResearchNotePaperBrief {
+  canonical_key: string;
+  short_moniker: string;
+  title: string;
+  title_zh?: string;
+  primary_pillar: string;
+  subtopic: string;
+  subtopic_en: string;
+  published_ym: string;
+  has_review: boolean;
+}
+
+export interface ResearchNoteItem {
+  id: number;
+  canonical_key: string | null;
+  section_key: string;
+  anchor_quote: string;
+  title: string;
+  content_md: string;
+  tags: string[];
+  is_pinned: boolean;
+  paper: ResearchNotePaperBrief | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface NotesListResponse {
+  items: ResearchNoteItem[];
+  total: number;
+  all_tags: Array<{ tag: string; count: number }>;
+}
+
 export interface ArtifactDetailResponse {
   artifact: ArtifactItem;
   review: DeepReviewData | null;
+  notes: ResearchNoteItem[];
   lineage: {
     predecessors: LineageEdgeItem[];
     successors: LineageEdgeItem[];
@@ -366,11 +401,17 @@ export interface WorkbenchSourceItem {
 export interface WorkbenchSettingsResponse {
   preferences: {
     locale: "zh" | "en";
+    theme?: "light" | "dark" | "system";
     title_display: "original" | "bilingual";
     default_inspector_open: boolean;
   };
   sources: WorkbenchSourceItem[];
   filtered_items: ArtifactItem[];
+  deep_read_skill?: {
+    instructions_md: string;
+    has_stored_api_key: boolean;
+    masked_api_key: string;
+  };
   runtime: {
     database_backend: string;
     vault_dir: string;

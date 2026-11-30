@@ -190,3 +190,21 @@ class SourceRun(Base):
     items_filtered: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     ran_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class ResearchNote(Base):
+    """Researcher note bound either to a specific paper/section in Deep Reading Studio or standalone."""
+
+    __tablename__ = "research_notes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    canonical_key: Mapped[str | None] = mapped_column(String(255), index=True, nullable=True)
+    section_key: Mapped[str] = mapped_column(String(64), default="general", nullable=False)
+    anchor_quote: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    title: Mapped[str] = mapped_column(String(512), default="", nullable=False)
+    content_md: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    tags_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    is_pinned: Mapped[bool] = mapped_column(Boolean, default=False, index=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+

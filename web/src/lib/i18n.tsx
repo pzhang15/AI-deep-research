@@ -11,11 +11,16 @@ import {
 } from "./api";
 
 export type Locale = "zh" | "en";
+export type ThemeMode = "light" | "dark" | "system";
 export type TitleDisplay = "original" | "bilingual";
 
 interface WorkbenchContextValue {
   locale: Locale;
   setLocale: (next: Locale) => void;
+  theme: ThemeMode;
+  resolvedTheme: "light" | "dark";
+  setTheme: (next: ThemeMode) => void;
+  toggleTheme: () => void;
   titleDisplay: TitleDisplay;
   setTitleDisplay: (next: TitleDisplay) => void;
   inspectorOpen: boolean;
@@ -40,31 +45,61 @@ interface WorkbenchContextValue {
 const WorkbenchContext = createContext<WorkbenchContextValue | null>(null);
 
 const STORAGE_LOCALE_KEY = "principia:locale";
+const STORAGE_THEME_KEY = "principia:theme";
 const STORAGE_TITLE_KEY = "principia:title_display";
 const STORAGE_INSPECTOR_KEY = "principia:inspector_open";
 
+function applyDomTheme(mode: ThemeMode, animate = false): "light" | "dark" {
+  if (typeof window === "undefined") return "light";
+  const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+  const resolved: "light" | "dark" =
+    mode === "system" ? (prefersDark ? "dark" : "light") : mode;
+
+  const root = document.documentElement;
+  if (animate) {
+    root.classList.add("theme-transition");
+    window.setTimeout(() => root.classList.remove("theme-transition"), 280);
+  }
+  root.setAttribute("data-theme", resolved);
+  return resolved;
+}
+
 export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
   const [locale, setLocaleState] = useState<Locale>("zh");
+  const [theme, setThemeState] = useState<ThemeMode>("light");
+  const [resolvedTheme, setResolvedTheme] = useState<"light" | "dark">("light");
   const [titleDisplay, setTitleDisplayState] = useState<TitleDisplay>("original");
   const [inspectorOpen, setInspectorOpenState] = useState<boolean>(true);
 
   useEffect(() => {
+    let initialTheme: ThemeMode = "light";
     try {
       const savedL = window.localStorage.getItem(STORAGE_LOCALE_KEY);
       if (savedL === "zh" || savedL === "en") setLocaleState(savedL);
+
+      const savedTheme = window.localStorage.getItem(STORAGE_THEME_KEY);
+      if (savedTheme === "light" || savedTheme === "dark" || savedTheme === "system") {
+        initialTheme = savedTheme;
+        setThemeState(savedTheme);
+      }
+
       const savedT = window.localStorage.getItem(STORAGE_TITLE_KEY);
       if (savedT === "original" || savedT === "bilingual") setTitleDisplayState(savedT);
+
       const savedI = window.localStorage.getItem(STORAGE_INSPECTOR_KEY);
       if (savedI === "true" || savedI === "false") setInspectorOpenState(savedI === "true");
-    } catch {
-      // ignore storage errors
-    }
+    } catch {}
 
-    // Hydrate server-persisted settings if no local override was saved yet
+    setResolvedTheme(applyDomTheme(initialTheme, false));
+
     apiFetch<WorkbenchSettingsResponse>("/api/settings")
       .then((res) => {
         if (!window.localStorage.getItem(STORAGE_LOCALE_KEY)) {
           setLocaleState(res.preferences.locale || "zh");
+        }
+        if (!window.localStorage.getItem(STORAGE_THEME_KEY) && res.preferences.theme) {
+          setThemeState(res.preferences.theme);
+          setResolvedTheme(applyDomTheme(res.preferences.theme, false));
         }
         if (!window.localStorage.getItem(STORAGE_TITLE_KEY)) {
           setTitleDisplayState(res.preferences.title_display || "original");
@@ -72,6 +107,14 @@ export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
       })
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (theme !== "system") return;
+    const mql = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = () => setResolvedTheme(applyDomTheme("system", true));
+    mql.addEventListener("change", onChange);
+    return () => mql.removeEventListener("change", onChange);
+  }, [theme]);
 
   const setLocale = useCallback((next: Locale) => {
     setLocaleState(next);
@@ -84,6 +127,23 @@ export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
       body: JSON.stringify({ locale: next }),
     }).catch(() => {});
   }, []);
+
+  const setTheme = useCallback((next: ThemeMode) => {
+    setThemeState(next);
+    setResolvedTheme(applyDomTheme(next, true));
+    try {
+      window.localStorage.setItem(STORAGE_THEME_KEY, next);
+    } catch {}
+    apiFetch("/api/settings", {
+      method: "PUT",
+      body: JSON.stringify({ theme: next }),
+    }).catch(() => {});
+  }, []);
+
+  const toggleTheme = useCallback(() => {
+    const next: ThemeMode = resolvedTheme === "dark" ? "light" : "dark";
+    setTheme(next);
+  }, [resolvedTheme, setTheme]);
 
   const setTitleDisplay = useCallback((next: TitleDisplay) => {
     setTitleDisplayState(next);
@@ -113,7 +173,6 @@ export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
-  // Global `]` or `⌘\` shortcut to toggle right collapsible inspector
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
@@ -210,6 +269,10 @@ export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
       value={{
         locale,
         setLocale,
+        theme,
+        resolvedTheme,
+        setTheme,
+        toggleTheme,
         titleDisplay,
         setTitleDisplay,
         inspectorOpen,

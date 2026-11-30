@@ -6,14 +6,16 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   BarChart3,
   BookOpen,
-  FlaskConical,
   GitFork,
   Library,
   Loader2,
+  Moon,
+  NotebookPen,
   PanelLeftClose,
   PanelLeftOpen,
   Search,
   Settings,
+  Sun,
 } from "lucide-react";
 import { apiFetch, consumeSSE, paperHref, RadarStats } from "@/lib/api";
 import { useWorkbench } from "@/lib/i18n";
@@ -23,7 +25,7 @@ import { CommandPalette } from "./CommandPalette";
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { locale, setLocale, l } = useWorkbench();
+  const { locale, setLocale, resolvedTheme, toggleTheme, l } = useWorkbench();
   const [collapsed, setCollapsed] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [stats, setStats] = useState<RadarStats | null>(null);
@@ -66,14 +68,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       setAgentStep(l(`正在解析 ${target.trim()}...`, `Resolving ${target.trim()}...`));
       try {
         let finishedKey = "";
+        let errorMessage = "";
         await consumeSSE("/api/ops/deep-dive", { target: target.trim() }, (evt) => {
           if (evt.event === "progress") {
             setAgentStep(String(evt.step || l("正在研读...", "Analyzing...")));
           } else if (evt.event === "complete") {
             finishedKey = String(evt.canonical_key || "");
-            setAgentStep(l("精读手稿已就绪", "Deep read ready"));
+            setAgentStep(l("AI 精读已就绪", "AI Deep Read ready"));
           } else if (evt.event === "error") {
-            setAgentStep(`${l("异常", "Error")}: ${String(evt.message || "").slice(0, 26)}`);
+            errorMessage = String(evt.message || "");
+            setAgentStep(l("需要配置 AI 凭证", "AI Key Required"));
           }
         });
         await refreshSidebar();
@@ -81,19 +85,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         if (finishedKey) {
           setToastMsg({
             text: l(
-              `《${finishedKey}》深度精读手稿已生成`,
-              `Deep Reading monograph ready for ${finishedKey}`
+              `《${finishedKey}》AI 精读手稿已生成`,
+              `AI Deep Read ready for ${finishedKey}`
             ),
             href: paperHref(finishedKey),
           });
           setTimeout(() => setToastMsg(null), 6000);
           router.push(paperHref(finishedKey));
+        } else if (errorMessage) {
+          setToastMsg({
+            text: errorMessage.includes("AI_CREDENTIALS_REQUIRED")
+              ? l("请先在「设置」中填入 Gemini API Key 以启用 AI 精读提炼", "Configure Gemini API Key in Settings to run AI Deep Read")
+              : errorMessage.slice(0, 90),
+            href: "/settings",
+          });
+          setTimeout(() => setToastMsg(null), 7000);
         }
       } finally {
         setTimeout(() => {
           setAgentRunning(false);
           setAgentStep("");
-        }, 1200);
+        }, 1000);
       }
     },
     [agentRunning, l, refreshSidebar, router]
@@ -127,36 +139,38 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     { href: "/papers", label: l("文献工作台", "Papers"), icon: Library, badge: stats?.total_kept },
     { href: "/lineage", label: l("演化族谱", "Lineage"), icon: GitFork, badge: stats?.lineage_edge_count },
     { href: "/reads", label: l("深度精读", "Deep Reads"), icon: BookOpen, badge: stats?.reviewed_count },
-    { href: "/hypotheses", label: l("研究假说", "Hypotheses"), icon: FlaskConical, badge: stats?.hypothesis_count },
+    { href: "/notes", label: l("研究笔记", "Notes"), icon: NotebookPen, badge: stats?.note_count },
   ];
 
   const dossiers = stats?.recent_dossiers || [];
   const settingsActive = pathname.startsWith("/settings") || pathname.startsWith("/ops");
 
   return (
-    <div className="flex h-screen w-full overflow-hidden bg-[#FAF8F4] text-[#161614]">
-      {/* Left Workbench Rail */}
+    <div className="flex h-screen w-full overflow-hidden bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
+      {/* Left Workbench Rail (Smooth cubic-bezier width transition) */}
       <aside
-        className={`flex shrink-0 flex-col border-r border-[#E6E2D6] bg-[#F3EFE6]/80 transition-all duration-200 ${
-          collapsed ? "w-14" : "w-58"
-        }`}
+        style={{ width: collapsed ? "60px" : "236px" }}
+        className="flex h-screen shrink-0 flex-col border-r border-[var(--border-hairline)] bg-[var(--bg-panel)] transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] overflow-hidden"
       >
         {/* Masthead */}
-        <div className="flex h-14 items-center justify-between px-3.5">
-          {!collapsed && (
-            <Link href="/" className="flex items-baseline gap-2 truncate">
-              <span className="font-serif-editorial text-[17px] font-semibold tracking-tight text-[#161614]">
-                Principia
-              </span>
-              <span className="text-[11px] text-[#7D7A71]">
-                {l("研究台", "Workbench")}
-              </span>
-            </Link>
-          )}
+        <div className="flex h-13 shrink-0 items-center justify-between px-3.5 border-b border-[var(--border-hairline)]/60">
+          <Link
+            href="/"
+            className={`flex items-baseline gap-2 overflow-hidden whitespace-nowrap transition-[opacity,max-width] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              collapsed ? "max-w-0 opacity-0 pointer-events-none" : "max-w-[160px] opacity-100"
+            }`}
+          >
+            <span className="font-serif-editorial text-[17px] font-semibold tracking-tight text-[var(--ink-primary)]">
+              Principia
+            </span>
+            <span className="text-[11px] text-[var(--ink-secondary)]">
+              {l("研究台", "Workbench")}
+            </span>
+          </Link>
           <button
             type="button"
             onClick={() => setCollapsed((v) => !v)}
-            className="rounded-md p-1.5 text-[#7D7A71] hover:bg-[#E7E3D8]/70 hover:text-[#161614] transition-colors"
+            className="rounded-md p-1.5 text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)] transition-colors shrink-0"
             title={collapsed ? l("展开导航栏", "Expand sidebar") : l("收起导航栏", "Collapse sidebar")}
           >
             {collapsed ? (
@@ -168,12 +182,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
 
         {/* Command Bar Trigger */}
-        <div className="px-3 pb-3">
+        <div className="px-2.5 pt-3 pb-2 shrink-0">
           {collapsed ? (
             <button
               type="button"
               onClick={() => setPaletteOpen(true)}
-              className="flex w-full items-center justify-center rounded-lg border border-[#DFDBD0] bg-white/90 p-2 text-[#6B6961] hover:text-[#161614]"
+              className="flex w-full items-center justify-center rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] p-2 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors"
               title={l("全局搜索与指令 (⌘K)", "Search & Commands (⌘K)")}
             >
               <Search className="h-3.5 w-3.5" />
@@ -183,15 +197,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               type="button"
               id="open-command-palette-btn"
               onClick={() => setPaletteOpen(true)}
-              className="flex w-full items-center justify-between rounded-lg border border-[#DFDBD0] bg-white/90 px-2.5 py-1.5 text-xs text-[#7D7A71] shadow-[0_1px_2px_rgba(22,22,20,0.02)] hover:border-[#C7C2B4] hover:text-[#161614] transition-colors"
+              className="flex w-full items-center justify-between rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs text-[var(--ink-secondary)] shadow-2xs hover:border-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors"
             >
               <span className="flex items-center gap-2 truncate">
-                <Search className="h-3.5 w-3.5 shrink-0 text-[#8A877E]" />
+                <Search className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
                 <span className="truncate">
                   {l("检索或派发 arXiv…", "Search or ingest arXiv…")}
                 </span>
               </span>
-              <kbd className="rounded border border-[#E6E2D6] bg-[#FAF8F4] px-1.5 py-0.5 font-mono text-[10px] text-[#8A877E]">
+              <kbd className="rounded border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--ink-muted)]">
                 ⌘K
               </kbd>
             </button>
@@ -199,7 +213,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
 
         {/* 5 Primary Workbench Destinations */}
-        <div className="flex-1 overflow-y-auto px-2.5 py-1 space-y-6">
+        <div className="flex-1 overflow-y-auto overflow-x-hidden px-2.5 py-1.5 space-y-6">
           <nav className="space-y-0.5">
             {navItems.map((item) => {
               const Icon = item.icon;
@@ -219,22 +233,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   key={item.href}
                   href={item.href}
                   title={item.label}
-                  className={`flex items-center justify-between rounded-lg px-2.5 py-1.5 text-[13px] transition-colors ${
+                  className={`flex items-center justify-between rounded-lg px-2.5 py-1.5 text-[13px] transition-all duration-200 ${
                     active
-                      ? "bg-white font-medium text-[#161614] shadow-[0_1px_2px_rgba(22,22,20,0.04)]"
-                      : "text-[#5A5852] hover:bg-[#EAE6DC]/65 hover:text-[#161614]"
+                      ? "bg-[var(--bg-surface)] font-medium text-[var(--ink-primary)] shadow-2xs"
+                      : "text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
                   }`}
                 >
-                  <span className="flex items-center gap-2.5 truncate">
+                  <span className="flex items-center gap-2.5 min-w-0">
                     <Icon
-                      className={`h-3.5 w-3.5 shrink-0 ${
-                        active ? "text-[#B85A3A]" : "text-[#7D7A71]"
+                      className={`h-3.5 w-3.5 shrink-0 transition-colors ${
+                        active ? "text-[var(--accent-terracotta)]" : "text-[var(--ink-secondary)]"
                       }`}
                     />
-                    {!collapsed && <span>{item.label}</span>}
+                    <span
+                      className={`whitespace-nowrap overflow-hidden transition-[opacity,max-width] duration-200 ${
+                        collapsed ? "max-w-0 opacity-0" : "max-w-[140px] opacity-100"
+                      }`}
+                    >
+                      {item.label}
+                    </span>
                   </span>
                   {!collapsed && item.badge !== undefined && item.badge > 0 && (
-                    <span className="font-mono text-[10.5px] text-[#8A877E]">
+                    <span className="font-mono text-[10.5px] text-[var(--ink-muted)]">
                       {item.badge}
                     </span>
                   )}
@@ -243,61 +263,71 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             })}
           </nav>
 
-          {/* Reading Desk */}
-          {!collapsed && dossiers.length > 0 && (
-            <div className="space-y-1 pt-1">
-              <div className="flex items-center justify-between px-2.5 pb-1">
-                <span className="font-mono text-[10px] uppercase tracking-wider text-[#8A877E]">
-                  {l("精读案头", "Reading Desk")}
-                </span>
-              </div>
-
-              {dossiers.map((d) => {
-                const href = paperHref(d.canonical_key);
-                const active = pathname === href;
-                const pm = getPillarMeta(d.primary_pillar);
-                return (
-                  <Link
-                    key={d.canonical_key}
-                    href={href}
-                    className={`group flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 transition-colors ${
-                      active
-                        ? "bg-white font-medium text-[#161614] shadow-[0_1px_2px_rgba(22,22,20,0.04)]"
-                        : "text-[#4A4843] hover:bg-[#EAE6DC]/55"
-                    }`}
-                  >
-                    <span className="flex items-center gap-2 min-w-0">
-                      <span
-                        className="h-1.5 w-1.5 shrink-0 rounded-full"
-                        style={{ backgroundColor: pm.hex }}
-                      />
-                      <span className="truncate text-[12.5px] group-hover:text-[#161614]">
-                        {d.short_title}
-                      </span>
-                    </span>
-                  </Link>
-                );
-              })}
+          {/* AI-Distilled Reading Desk */}
+          <div
+            className={`space-y-1 pt-1 transition-opacity duration-200 ${
+              collapsed || dossiers.length === 0 ? "opacity-0 pointer-events-none h-0 overflow-hidden" : "opacity-100"
+            }`}
+          >
+            <div className="flex items-center justify-between px-2.5 pb-1">
+              <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--ink-muted)]">
+                {l("AI 精读案头", "AI Reading Desk")}
+              </span>
             </div>
-          )}
+
+            {dossiers.map((d) => {
+              const href = paperHref(d.canonical_key);
+              const active = pathname === href;
+              const pm = getPillarMeta(d.primary_pillar);
+              return (
+                <Link
+                  key={d.canonical_key}
+                  href={href}
+                  className={`group flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 transition-colors ${
+                    active
+                      ? "bg-[var(--bg-surface)] font-medium text-[var(--ink-primary)] shadow-2xs"
+                      : "text-[var(--ink-body)] hover:bg-[var(--bg-subtle)]"
+                  }`}
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <span
+                      className="h-1.5 w-1.5 shrink-0 rounded-full"
+                      style={{ backgroundColor: pm.hex }}
+                    />
+                    <span className="truncate text-[12.5px] group-hover:text-[var(--ink-primary)]">
+                      {d.short_title}
+                    </span>
+                  </span>
+                </Link>
+              );
+            })}
+          </div>
         </div>
 
-        {/* Bottom-Left Anchored Dock: Live Task Banner + [中文 | EN Toggle] + Dedicated Settings Page */}
-        <div className="border-t border-[#E6E2D6] p-2.5 space-y-2">
+        {/* Bottom-Left Anchored Dock: Settings + Theme (Light/Dark) + [中 | EN] */}
+        <div className="border-t border-[var(--border-hairline)] p-2.5 space-y-2 shrink-0">
           {agentRunning && !collapsed && (
-            <div className="flex items-center gap-2 rounded-lg bg-white/95 px-2.5 py-1.5 font-mono text-[10.5px] text-[#B85A3A] border border-[#E6E2D6]">
+            <div className="flex items-center gap-2 rounded-lg bg-[var(--bg-surface)] px-2.5 py-1.5 font-mono text-[10.5px] text-[var(--accent-terracotta)] border border-[var(--border-hairline)]">
               <Loader2 className="h-3 w-3 shrink-0 animate-spin" />
               <span className="truncate">{agentStep}</span>
             </div>
           )}
 
           {collapsed ? (
-            <div className="flex flex-col items-center gap-2">
+            <div className="flex flex-col items-center gap-1.5">
+              <button
+                type="button"
+                onClick={toggleTheme}
+                title={resolvedTheme === "dark" ? l("切换浅色模式", "Switch to Light Mode") : l("切换暗色模式", "Switch to Dark Mode")}
+                className="flex w-full items-center justify-center rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] p-1.5 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors"
+              >
+                {resolvedTheme === "dark" ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+              </button>
               <button
                 type="button"
                 onClick={() => setLocale(locale === "zh" ? "en" : "zh")}
                 title={l("切换为英文界面", "Switch to Chinese")}
-                className="w-full rounded-lg border border-[#DFDBD0] bg-white py-1 font-mono text-[10px] font-semibold text-[#2E2D2A] hover:border-[#161614]"
+                className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] py-1 font-mono text-[10px] font-semibold text-[var(--ink-body)] hover:border-[var(--ink-primary)]"
               >
                 {locale === "zh" ? "中" : "EN"}
               </button>
@@ -306,47 +336,66 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 title={l("工作台设置", "Settings")}
                 className={`flex w-full items-center justify-center rounded-lg p-1.5 transition-colors ${
                   settingsActive
-                    ? "bg-white text-[#B85A3A] shadow-[0_1px_2px_rgba(22,22,20,0.04)]"
-                    : "text-[#6B6961] hover:bg-[#EAE6DC]/70 hover:text-[#161614]"
+                    ? "bg-[var(--bg-surface)] text-[var(--accent-terracotta)] shadow-2xs"
+                    : "text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
                 }`}
               >
                 <Settings className="h-4 w-4" />
               </Link>
             </div>
           ) : (
-            <div className="flex items-center justify-between gap-2">
-              {/* Dedicated Settings Page Link at Bottom-Left */}
+            <div className="flex items-center justify-between gap-1.5">
+              {/* Settings Link */}
               <Link
                 href="/settings"
                 id="sidebar-settings-link"
-                className={`flex flex-1 items-center gap-2 rounded-lg px-2.5 py-1.5 text-[12.5px] transition-colors ${
+                className={`flex flex-1 min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 text-[12.5px] transition-colors ${
                   settingsActive
-                    ? "bg-white font-medium text-[#161614] shadow-[0_1px_2px_rgba(22,22,20,0.04)]"
-                    : "text-[#5A5852] hover:bg-[#EAE6DC]/70 hover:text-[#161614]"
+                    ? "bg-[var(--bg-surface)] font-medium text-[var(--ink-primary)] shadow-2xs"
+                    : "text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
                 }`}
               >
                 <Settings
                   className={`h-3.5 w-3.5 shrink-0 ${
-                    settingsActive ? "text-[#B85A3A]" : "text-[#7D7A71]"
+                    settingsActive ? "text-[var(--accent-terracotta)]" : "text-[var(--ink-secondary)]"
                   }`}
                 />
                 <span className="truncate">{l("设置", "Settings")}</span>
               </Link>
 
+              {/* Dark / Light Mode Quick Toggle */}
+              <button
+                type="button"
+                id="theme-toggle-btn"
+                onClick={toggleTheme}
+                title={
+                  resolvedTheme === "dark"
+                    ? l("切换至纸本浅色模式", "Switch to Warm Paper Light Mode")
+                    : l("切换至夜读暗色模式", "Switch to Nocturne Dark Mode")
+                }
+                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:border-[var(--ink-primary)] hover:text-[var(--ink-primary)] transition-all active:scale-95"
+              >
+                {resolvedTheme === "dark" ? (
+                  <Sun className="h-3.5 w-3.5 text-[#E5A952]" />
+                ) : (
+                  <Moon className="h-3.5 w-3.5" />
+                )}
+              </button>
+
               {/* Segmented ZH | EN Toggle */}
               <div
                 role="group"
                 aria-label={l("语言切换", "Language Toggle")}
-                className="inline-flex shrink-0 rounded-lg border border-[#DFDBD0] bg-[#EAE6DC]/70 p-0.5 font-mono text-[10.5px]"
+                className="inline-flex shrink-0 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-subtle)] p-0.5 font-mono text-[10.5px]"
               >
                 <button
                   type="button"
                   id="lang-toggle-zh"
                   onClick={() => setLocale("zh")}
-                  className={`rounded-md px-2 py-0.5 transition-colors ${
+                  className={`rounded-md px-1.5 py-0.5 transition-all ${
                     locale === "zh"
-                      ? "bg-white font-semibold text-[#161614] shadow-[0_1px_2px_rgba(22,22,20,0.05)]"
-                      : "text-[#6B6961] hover:text-[#161614]"
+                      ? "bg-[var(--bg-surface)] font-semibold text-[var(--ink-primary)] shadow-2xs"
+                      : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
                   }`}
                 >
                   中
@@ -355,10 +404,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   type="button"
                   id="lang-toggle-en"
                   onClick={() => setLocale("en")}
-                  className={`rounded-md px-2 py-0.5 transition-colors ${
+                  className={`rounded-md px-1.5 py-0.5 transition-all ${
                     locale === "en"
-                      ? "bg-white font-semibold text-[#161614] shadow-[0_1px_2px_rgba(22,22,20,0.05)]"
-                      : "text-[#6B6961] hover:text-[#161614]"
+                      ? "bg-[var(--bg-surface)] font-semibold text-[var(--ink-primary)] shadow-2xs"
+                      : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
                   }`}
                 >
                   EN
@@ -369,20 +418,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </aside>
 
-      {/* Main Elastic Workbench Stage */}
-      <main className="relative flex-1 min-w-0 h-screen overflow-y-auto">
+      {/* Main Full-Height Workbench Stage (Each view controls left scroll + 100vh right sidepanel) */}
+      <main className="relative flex-1 min-w-0 h-screen overflow-hidden bg-[var(--bg-canvas)]">
         {children}
 
         {toastMsg && (
-          <div className="fixed bottom-5 right-6 z-40 flex items-center gap-3 rounded-xl border border-[#DFDBD0] bg-[#161614] px-4 py-2.5 text-xs text-[#FAF8F4] shadow-lg">
+          <div className="fixed bottom-5 right-6 z-50 flex items-center gap-3 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-4 py-2.5 text-xs text-[var(--ink-primary)] shadow-xl animate-workbench-in">
             <span>{toastMsg.text}</span>
             {toastMsg.href && (
               <Link
                 href={toastMsg.href}
                 onClick={() => setToastMsg(null)}
-                className="font-medium text-[#E8A58D] underline underline-offset-4"
+                className="font-medium text-[var(--accent-terracotta)] underline underline-offset-4"
               >
-                {l("打开精读 →", "Open Read →")}
+                {l("前往查看 →", "Open →")}
               </Link>
             )}
           </div>

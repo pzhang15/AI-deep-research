@@ -306,11 +306,23 @@ export function CommandPalette({
                 type="button"
                 onClick={() => {
                   onClose();
+                  router.push("/notes");
+                }}
+                className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-[var(--ink-body)] hover:bg-[var(--bg-surface)] transition-colors"
+              >
+                <BookOpen className="h-3.5 w-3.5 text-[var(--ink-secondary)]" />
+                <span>{l("打开研究笔记总览", "Open Research Notes Overview")}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
                   router.push("/settings");
                 }}
-                className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-[#3A3935] hover:bg-white transition-colors"
+                className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-[var(--ink-body)] hover:bg-[var(--bg-surface)] transition-colors"
               >
-                <Settings className="h-3.5 w-3.5 text-[#7D7A71]" />
+                <Settings className="h-3.5 w-3.5 text-[var(--ink-secondary)]" />
                 <span>{l("打开信息源与工作台设置", "Open Sources & Workbench Settings")}</span>
               </button>
             </div>

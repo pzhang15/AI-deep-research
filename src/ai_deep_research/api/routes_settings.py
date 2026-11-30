@@ -14,11 +14,13 @@ from ai_deep_research.db import session_scope
 from ai_deep_research.ingestors.radar import get_effective_sources, run_radar_ingestion
 from ai_deep_research.llm import llm_client
 from ai_deep_research.models import SourceRun, TechArtifact, WorkbenchSetting
+from ai_deep_research.reviewer import load_deep_read_skill_prompt
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 
 DEFAULT_PREFERENCES: dict[str, Any] = {
     "locale": "zh",
+    "theme": "light",  # light | dark | system
     "title_display": "original",  # original | bilingual
     "default_inspector_open": True,
 }
@@ -26,9 +28,12 @@ DEFAULT_PREFERENCES: dict[str, Any] = {
 
 class PreferencesUpdateRequest(BaseModel):
     locale: str | None = None
+    theme: str | None = None
     title_display: str | None = None
     default_inspector_open: bool | None = None
     source_overrides: dict[str, bool] | None = None
+    gemini_api_key: str | None = None
+    deep_read_skill_md: str | None = None
 
 
 class CustomSourceCreateRequest(BaseModel):
@@ -65,6 +70,9 @@ def get_workbench_settings():
         prefs = {**DEFAULT_PREFERENCES, **_get_json_setting(session, "preferences", {})}
         sources = get_effective_sources(session)
         custom_ids = {s["id"] for s in _get_json_setting(session, "custom_sources", [])}
+        cred_data = _get_json_setting(session, "ai_credentials", {})
+        stored_key = str(cred_data.get("gemini_api_key") or "").strip()
+        skill_md = load_deep_read_skill_prompt(session)
 
         enriched_sources = []
         for s in sources:
@@ -101,6 +109,11 @@ def get_workbench_settings():
             "preferences": prefs,
             "sources": enriched_sources,
             "filtered_items": [serialize_artifact(r) for r in filtered_rows],
+            "deep_read_skill": {
+                "instructions_md": skill_md,
+                "has_stored_api_key": bool(stored_key),
+                "masked_api_key": (f"{stored_key[:4]}…{stored_key[-4:]}" if len(stored_key) >= 10 else ("••••" if stored_key else "")),
+            },
             "runtime": {
                 "database_backend": "Cloud SQL (PostgreSQL)" if settings.database_url.startswith("postgresql") else "SQLite",
                 "vault_dir": str(settings.vault_dir),
@@ -118,6 +131,8 @@ def update_workbench_settings(body: PreferencesUpdateRequest):
         prefs = {**DEFAULT_PREFERENCES, **_get_json_setting(session, "preferences", {})}
         if body.locale in ("zh", "en"):
             prefs["locale"] = body.locale
+        if body.theme in ("light", "dark", "system"):
+            prefs["theme"] = body.theme
         if body.title_display in ("original", "bilingual"):
             prefs["title_display"] = body.title_display
         if body.default_inspector_open is not None:
@@ -129,6 +144,13 @@ def update_workbench_settings(body: PreferencesUpdateRequest):
             for sid, enabled in body.source_overrides.items():
                 overrides[sid] = bool(enabled)
             _save_json_setting(session, "source_overrides", overrides)
+
+        if body.gemini_api_key is not None:
+            _save_json_setting(session, "ai_credentials", {"gemini_api_key": body.gemini_api_key.strip()})
+            llm_client.reset_client()
+
+        if body.deep_read_skill_md is not None:
+            _save_json_setting(session, "deep_read_skill", {"instructions_md": body.deep_read_skill_md.strip()})
 
         session.flush()
     return get_workbench_settings()

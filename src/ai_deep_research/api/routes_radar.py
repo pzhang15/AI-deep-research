@@ -5,7 +5,8 @@ from sqlalchemy import desc, select
 
 from ai_deep_research.api.schemas import serialize_artifact
 from ai_deep_research.db import session_scope
-from ai_deep_research.models import DeepReview, LineageEdge, ResearchHypothesis, SourceRun, TechArtifact
+from ai_deep_research.models import DeepReview, LineageEdge, ResearchHypothesis, ResearchNote, SourceRun, TechArtifact
+from ai_deep_research.reviewer import AI_REVIEW_MODES
 
 router = APIRouter(prefix="/api/radar", tags=["radar"])
 
@@ -22,7 +23,11 @@ def list_radar(
     limit: int = Query(default=60, ge=1, le=200),
 ):
     with session_scope() as session:
-        reviewed_ids = set(session.scalars(select(DeepReview.artifact_id)).all())
+        reviewed_ids = set(
+            session.scalars(
+                select(DeepReview.artifact_id).where(DeepReview.review_mode.in_(AI_REVIEW_MODES))
+            ).all()
+        )
         stmt = select(TechArtifact).where(TechArtifact.is_filtered_out.is_(False))
         if pillar and pillar != "all":
             stmt = stmt.where(TechArtifact.primary_pillar == pillar)
@@ -59,11 +64,16 @@ def radar_stats():
 
     with session_scope() as session:
         all_rows = session.scalars(select(TechArtifact)).all()
-        reviews = session.scalars(select(DeepReview).order_by(desc(DeepReview.reviewed_at))).all()
+        reviews = session.scalars(
+            select(DeepReview)
+            .where(DeepReview.review_mode.in_(AI_REVIEW_MODES))
+            .order_by(desc(DeepReview.reviewed_at))
+        ).all()
         reviewed_ids = {r.artifact_id for r in reviews}
         sources_count = len(set(session.scalars(select(SourceRun.source_id)).all()))
         edge_count = len(session.scalars(select(LineageEdge.id)).all())
         hyp_count = len(session.scalars(select(ResearchHypothesis.id)).all())
+        note_count = len(session.scalars(select(ResearchNote.id)).all())
 
         art_by_id = {a.id: a for a in all_rows}
         seen_art: set[int] = set()
@@ -136,6 +146,7 @@ def radar_stats():
             "filtered_noise_count": len(filtered),
             "lineage_edge_count": edge_count,
             "hypothesis_count": hyp_count,
+            "note_count": note_count,
             "pillar_counts": pillar_counts,
             "pillar_telemetry": pillar_telemetry,
             "recent_dossiers": recent_dossiers[:8],

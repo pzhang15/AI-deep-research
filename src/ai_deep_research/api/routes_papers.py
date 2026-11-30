@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import Counter
 from datetime import datetime, timezone
 from typing import Any
 
@@ -15,7 +16,8 @@ from ai_deep_research.briefing import (
     resolve_subtopic_entry,
 )
 from ai_deep_research.db import session_scope
-from ai_deep_research.models import DeepReview, LineageEdge, ResearchBriefing, TechArtifact
+from ai_deep_research.models import DeepReview, LineageEdge, ResearchBriefing, ResearchNote, TechArtifact
+from ai_deep_research.reviewer import AI_REVIEW_MODES
 
 router = APIRouter(prefix="/api", tags=["researcher_workspace"])
 
@@ -83,7 +85,11 @@ def get_research_briefing(
         if row is None:
             raise HTTPException(status_code=404, detail="Briefing not available")
 
-        reviewed_ids = set(session.scalars(select(DeepReview.artifact_id)).all())
+        reviewed_ids = set(
+            session.scalars(
+                select(DeepReview.artifact_id).where(DeepReview.review_mode.in_(AI_REVIEW_MODES))
+            ).all()
+        )
         all_kept = session.scalars(select(TechArtifact).where(TechArtifact.is_filtered_out.is_(False))).all()
         citations_map: dict[str, dict[str, Any]] = {}
         for a in all_kept:
@@ -131,7 +137,14 @@ def list_papers(
     limit: int = Query(default=160, ge=1, le=400),
 ):
     with session_scope() as session:
-        reviewed_ids = set(session.scalars(select(DeepReview.artifact_id)).all())
+        reviewed_ids = set(
+            session.scalars(
+                select(DeepReview.artifact_id).where(DeepReview.review_mode.in_(AI_REVIEW_MODES))
+            ).all()
+        )
+        note_counts: Counter[str] = Counter(
+            ck for ck in session.scalars(select(ResearchNote.canonical_key)).all() if ck
+        )
         rows = session.scalars(select(TechArtifact).where(TechArtifact.is_filtered_out.is_(False))).all()
         edges = session.scalars(select(LineageEdge)).all()
         lineage_lookup = _build_lineage_lookup(rows, edges, reviewed_ids)
@@ -162,6 +175,7 @@ def list_papers(
             item = serialize_artifact(
                 a,
                 has_review=(a.id in reviewed_ids),
+                note_count=note_counts.get(a.canonical_key, 0),
                 lineage_context=lineage_lookup.get(a.canonical_key, {"predecessors": [], "successors": []}),
             )
             subtopic_counts[item["subtopic_id"]] = subtopic_counts.get(item["subtopic_id"], 0) + 1

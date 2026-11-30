@@ -30,7 +30,6 @@ export default function WeeklyPulseDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
 
-  // Interactive drill-down selection state
   const [selectedBucketKey, setSelectedBucketKey] = useState<string | null>(null);
   const [selectedPillar, setSelectedPillar] = useState<string | null>(null);
   const [selectedSubtopicId, setSelectedSubtopicId] = useState<string | null>(null);
@@ -69,7 +68,6 @@ export default function WeeklyPulseDashboardPage() {
     }
   };
 
-  // Resolve active drill-down paper list for the Collapsible Right Inspector
   const inspectorSlice = useMemo(() => {
     if (!pulse) return { label: "", papers: [] as ArtifactItem[] };
 
@@ -144,7 +142,6 @@ export default function WeeklyPulseDashboardPage() {
       };
     }
 
-    // Default: Latest arrivals & momentum drivers
     return {
       label: l("近期关键代表文献", "Recent Momentum Drivers"),
       papers: pulse.digest.highlight_keys
@@ -168,224 +165,221 @@ export default function WeeklyPulseDashboardPage() {
     : null;
 
   return (
-    <div className="mx-auto max-w-[1520px] px-5 sm:px-8 py-6 space-y-6">
-      {/* Top Workbench Toolbar */}
-      <header className="flex flex-col gap-3 border-b border-[#E6E2D6] pb-4 lg:flex-row lg:items-center lg:justify-between">
-        <div>
-          <h1 className="font-serif-editorial text-2xl sm:text-[26px] font-semibold text-[#161614]">
-            {l("周度研究方向态势观测台", "Weekly Research Direction Observatory")}
-          </h1>
-          <p className="mt-0.5 text-[13px] text-[#5A5852]">
-            {l(
-              "实时追踪每周论文方向份额消长、细分课题升温斜率与跨领域合流信号",
-              "Monitor weekly directional share shifts, subtopic velocity slopes, and cross-stream convergence"
-            )}
-          </p>
-        </div>
+    <div className="flex h-full w-full overflow-hidden">
+      {/* Left/Center Main Scrollable Stage */}
+      <div className="flex-1 min-w-0 h-full overflow-y-auto">
+        <div className="mx-auto max-w-[1360px] px-5 sm:px-8 py-6 space-y-6 animate-workbench-in">
+          <header className="flex flex-col gap-3 border-b border-[var(--border-hairline)] pb-4 lg:flex-row lg:items-center lg:justify-between">
+            <div>
+              <h1 className="font-serif-editorial text-2xl sm:text-[26px] font-semibold text-[var(--ink-primary)]">
+                {l("周度研究方向态势观测台", "Weekly Research Direction Observatory")}
+              </h1>
+              <p className="mt-0.5 text-[13px] text-[var(--ink-secondary)]">
+                {l(
+                  "实时追踪每周论文方向份额消长、细分课题升温斜率与跨领域合流信号",
+                  "Monitor weekly directional share shifts, subtopic velocity slopes, and cross-stream convergence"
+                )}
+              </p>
+            </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 text-xs">
-          {/* Time Granularity Switcher */}
-          <div className="inline-flex rounded-lg bg-[#EFECE3] p-0.5">
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedBucketKey(null);
-                setGranularity("weekly");
-              }}
-              className={`rounded-md px-3 py-1.5 transition-colors ${
-                granularity === "weekly"
-                  ? "bg-white font-medium text-[#161614] shadow-xs"
-                  : "text-[#6B6961] hover:text-[#161614]"
-              }`}
-            >
-              {l("周度滚动窗口", "Weekly Rolling")}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedBucketKey(null);
-                setGranularity("era");
-              }}
-              className={`rounded-md px-3 py-1.5 transition-colors ${
-                granularity === "era"
-                  ? "bg-white font-medium text-[#161614] shadow-xs"
-                  : "text-[#6B6961] hover:text-[#161614]"
-              }`}
-            >
-              {l("跨周期全景", "Full Horizon")}
-            </button>
-          </div>
-
-          <button
-            type="button"
-            disabled={syncing}
-            onClick={handleSyncFeeds}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#DFDBD0] bg-white px-3 py-1.5 text-[#2E2D2A] hover:border-[#161614] transition-colors disabled:opacity-50"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
-            <span>{syncing ? l("采集中...", "Syncing...") : l("拉取最新周报信源", "Sync Feeds")}</span>
-          </button>
-
-          <InspectorToggleButton
-            open={inspectorOpen}
-            onToggle={toggleInspector}
-          />
-        </div>
-      </header>
-
-      {loading || !pulse ? (
-        <div className="card-elevated rounded-2xl py-24 flex items-center justify-center gap-2 text-sm text-[#7D7A71]">
-          <Loader2 className="h-4 w-4 animate-spin" />
-          {l("正在计算周度研究方向态势...", "Computing directional velocity...")}
-        </div>
-      ) : (
-        <div className="flex flex-col lg:flex-row gap-6 items-start">
-          {/* Center Elastic Stage (100% Full Width When Right Panel Is Collapsed!) */}
-          <div className="flex-1 min-w-0 w-full space-y-6">
-            {/* Compact Direction Shift Digest Strip */}
-            {digestCopy && (
-              <div className="card-elevated rounded-2xl px-5 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4 bg-[#FCFBF8]">
-                <div className="space-y-1">
-                  <div className="font-serif-editorial text-[16.5px] font-semibold text-[#161614]">
-                    {digestCopy.headline}
-                  </div>
-                  <p className="text-[13px] leading-relaxed text-[#4E4C47]">
-                    {digestCopy.summary}
-                  </p>
-                </div>
-                <Link
-                  href="/papers"
-                  className="shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-[#161614] px-3.5 py-2 text-xs font-medium text-[#FAF8F4] hover:bg-[#B85A3A] transition-colors"
+            <div className="flex flex-wrap items-center gap-2.5 text-xs">
+              <div className="inline-flex rounded-lg bg-[var(--bg-subtle)] p-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedBucketKey(null);
+                    setGranularity("weekly");
+                  }}
+                  className={`rounded-md px-3 py-1.5 transition-all ${
+                    granularity === "weekly"
+                      ? "bg-[var(--bg-surface)] font-medium text-[var(--ink-primary)] shadow-2xs"
+                      : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                  }`}
                 >
-                  <span>{l("进入文献工作台", "Open Papers Workbench")}</span>
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </Link>
-              </div>
-            )}
-
-            {/* Viz 1: Organic Research Tide Streamgraph */}
-            <TopicStreamgraph
-              buckets={pulse.buckets}
-              selectedBucketKey={selectedBucketKey}
-              selectedPillar={selectedPillar}
-              onSelectSlice={(bk, pid) => {
-                setSelectedSubtopicId(null);
-                setSelectedBridge(null);
-                setSelectedBucketKey(bk);
-                setSelectedPillar(pid);
-                if (bk || pid) setInspectorOpen(true);
-              }}
-            />
-
-            {/* Viz 2 & 3: 12-Subtopic Momentum Matrix + 5x5 Cross-Stream Convergence */}
-            <SubtopicMomentumMatrix
-              buckets={pulse.buckets}
-              subtopics={pulse.subtopic_momentum}
-              convergence={pulse.convergence_matrix}
-              selectedSubtopicId={selectedSubtopicId}
-              selectedBridge={selectedBridge}
-              onSelectSubtopic={(sid, bk) => {
-                setSelectedBridge(null);
-                setSelectedPillar(null);
-                setSelectedSubtopicId(sid);
-                setSelectedBucketKey(bk ?? null);
-                if (sid) setInspectorOpen(true);
-              }}
-              onSelectBridge={(a, b) => {
-                setSelectedSubtopicId(null);
-                setSelectedBucketKey(null);
-                setSelectedPillar(null);
-                setSelectedBridge((prev) =>
-                  prev && prev.a === a && prev.b === b ? null : { a, b }
-                );
-                setInspectorOpen(true);
-              }}
-            />
-          </div>
-
-          {/* Right Collapsible Slice Inspector */}
-          <CollapsibleInspector
-            open={inspectorOpen}
-            onToggle={toggleInspector}
-            title={l("周度切片检视栏", "Slice Inspector")}
-          >
-            <div className="card-elevated rounded-2xl overflow-hidden">
-              <div className="border-b border-[#EAE6DC] bg-[#F7F4EC]/75 px-4 py-3 flex items-center justify-between gap-2">
-                <div className="font-serif-editorial text-[14.5px] font-semibold text-[#161614] truncate">
-                  {inspectorSlice.label}
-                </div>
-                <span className="shrink-0 font-mono text-[11px] text-[#7D7A71]">
-                  {inspectorSlice.papers.length}
-                </span>
+                  {l("周度滚动窗口", "Weekly Rolling")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedBucketKey(null);
+                    setGranularity("era");
+                  }}
+                  className={`rounded-md px-3 py-1.5 transition-all ${
+                    granularity === "era"
+                      ? "bg-[var(--bg-surface)] font-medium text-[var(--ink-primary)] shadow-2xs"
+                      : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                  }`}
+                >
+                  {l("跨周期全景", "Full Horizon")}
+                </button>
               </div>
 
-              {inspectorSlice.papers.length === 0 ? (
-                <div className="px-5 py-12 text-center text-xs text-[#8A877E]">
-                  {l(
-                    "该时间与方向切片内暂无收录文献，可点击其他热力格或同步信源。",
-                    "No papers recorded in this exact slice yet."
-                  )}
-                </div>
-              ) : (
-                <div className="max-h-[70vh] overflow-y-auto divide-y divide-[#EFECE3]">
-                  {inspectorSlice.papers.map((p) => {
-                    const pm = getPillarMeta(p.primary_pillar);
-                    return (
-                      <div
-                        key={p.canonical_key}
-                        className="p-4 space-y-2 hover:bg-[#FAF8F4] transition-colors"
-                      >
-                        <div className="flex items-center justify-between text-[11px] text-[#7D7A71]">
-                          <span className="inline-flex items-center gap-1.5">
-                            <span
-                              className="h-2 w-2 rounded-full"
-                              style={{ backgroundColor: pm.hex }}
-                            />
-                            <span>{paperSubtopic(p)}</span>
-                          </span>
-                          <span className="font-mono">{p.published_ym}</span>
-                        </div>
+              <button
+                type="button"
+                disabled={syncing}
+                onClick={handleSyncFeeds}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-[var(--ink-body)] hover:border-[var(--ink-primary)] transition-colors disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
+                <span>{syncing ? l("采集中...", "Syncing...") : l("拉取最新周报信源", "Sync Feeds")}</span>
+              </button>
 
-                        <Link
-                          href={paperHref(p.canonical_key)}
-                          className="block font-serif-editorial text-[14.5px] font-semibold leading-snug text-[#161614] hover:text-[#B85A3A]"
-                        >
-                          {paperTitle(p)}
-                        </Link>
+              <InspectorToggleButton
+                open={inspectorOpen}
+                onToggle={toggleInspector}
+              />
+            </div>
+          </header>
 
-                        <p className="text-xs leading-relaxed text-[#52504A] line-clamp-2">
-                          {paperThesis(p)}
-                        </p>
-
-                        <div className="flex items-center justify-between pt-1 text-[11px]">
-                          <Link
-                            href={`/lineage?focus=${encodeURIComponent(p.canonical_key)}`}
-                            className="inline-flex items-center gap-1 text-[#7D7A71] hover:text-[#161614]"
-                          >
-                            <GitFork className="h-3 w-3" />
-                            <span>{l("族谱位置", "Lineage")}</span>
-                          </Link>
-                          <Link
-                            href={paperHref(p.canonical_key)}
-                            className="inline-flex items-center gap-1 font-medium text-[#161614] hover:text-[#B85A3A]"
-                          >
-                            <BookOpen className="h-3 w-3" />
-                            <span>
-                              {p.has_review
-                                ? l("阅读精读", "Read Monograph")
-                                : l("进入精读室", "Deep Read")}
-                            </span>
-                          </Link>
-                        </div>
-                      </div>
-                    );
-                  })}
+          {loading || !pulse ? (
+            <div className="card-elevated rounded-2xl py-24 flex items-center justify-center gap-2 text-sm text-[var(--ink-secondary)]">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              {l("正在计算周度研究方向态势...", "Computing directional velocity...")}
+            </div>
+          ) : (
+            <div className="space-y-6 pb-10">
+              {digestCopy && (
+                <div className="card-elevated rounded-2xl px-5 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4 bg-[var(--bg-elevated)]">
+                  <div className="space-y-1">
+                    <div className="font-serif-editorial text-[16.5px] font-semibold text-[var(--ink-primary)]">
+                      {digestCopy.headline}
+                    </div>
+                    <p className="text-[13px] leading-relaxed text-[var(--ink-body)]">
+                      {digestCopy.summary}
+                    </p>
+                  </div>
+                  <Link
+                    href="/papers"
+                    className="shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-[var(--ink-primary)] px-3.5 py-2 text-xs font-medium text-[var(--bg-canvas)] hover:opacity-90 transition-opacity"
+                  >
+                    <span>{l("进入文献工作台", "Open Papers Workbench")}</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
                 </div>
               )}
+
+              <TopicStreamgraph
+                buckets={pulse.buckets}
+                selectedBucketKey={selectedBucketKey}
+                selectedPillar={selectedPillar}
+                onSelectSlice={(bk, pid) => {
+                  setSelectedSubtopicId(null);
+                  setSelectedBridge(null);
+                  setSelectedBucketKey(bk);
+                  setSelectedPillar(pid);
+                  if (bk || pid) setInspectorOpen(true);
+                }}
+              />
+
+              <SubtopicMomentumMatrix
+                buckets={pulse.buckets}
+                subtopics={pulse.subtopic_momentum}
+                convergence={pulse.convergence_matrix}
+                selectedSubtopicId={selectedSubtopicId}
+                selectedBridge={selectedBridge}
+                onSelectSubtopic={(sid, bk) => {
+                  setSelectedBridge(null);
+                  setSelectedPillar(null);
+                  setSelectedSubtopicId(sid);
+                  setSelectedBucketKey(bk ?? null);
+                  if (sid) setInspectorOpen(true);
+                }}
+                onSelectBridge={(a, b) => {
+                  setSelectedSubtopicId(null);
+                  setSelectedBucketKey(null);
+                  setSelectedPillar(null);
+                  setSelectedBridge((prev) =>
+                    prev && prev.a === a && prev.b === b ? null : { a, b }
+                  );
+                  setInspectorOpen(true);
+                }}
+              />
             </div>
-          </CollapsibleInspector>
+          )}
         </div>
-      )}
+      </div>
+
+      {/* Right Full-Height (100vh) Slice Inspector Sidepanel */}
+      <CollapsibleInspector
+        open={inspectorOpen}
+        onToggle={toggleInspector}
+        title={l("周度切片检视栏", "Slice Inspector")}
+      >
+        <div className="card-elevated rounded-2xl overflow-hidden">
+          <div className="border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)]/50 px-4 py-3 flex items-center justify-between gap-2">
+            <div className="font-serif-editorial text-[14.5px] font-semibold text-[var(--ink-primary)] truncate">
+              {inspectorSlice.label || l("近期代表文献", "Recent Works")}
+            </div>
+            <span className="shrink-0 font-mono text-[11px] text-[var(--ink-secondary)]">
+              {inspectorSlice.papers.length}
+            </span>
+          </div>
+
+          {inspectorSlice.papers.length === 0 ? (
+            <div className="px-5 py-12 text-center text-xs text-[var(--ink-muted)]">
+              {l(
+                "该时间与方向切片内暂无收录文献，可点击其他热力格或同步信源。",
+                "No papers recorded in this exact slice yet."
+              )}
+            </div>
+          ) : (
+            <div className="divide-y divide-[var(--border-hairline)]">
+              {inspectorSlice.papers.map((p) => {
+                const pm = getPillarMeta(p.primary_pillar);
+                return (
+                  <div
+                    key={p.canonical_key}
+                    className="p-4 space-y-2 hover:bg-[var(--bg-hover)] transition-colors"
+                  >
+                    <div className="flex items-center justify-between text-[11px] text-[var(--ink-secondary)]">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span
+                          className="h-2 w-2 rounded-full"
+                          style={{ backgroundColor: pm.hex }}
+                        />
+                        <span>{paperSubtopic(p)}</span>
+                      </span>
+                      <span className="font-mono">{p.published_ym}</span>
+                    </div>
+
+                    <Link
+                      href={paperHref(p.canonical_key)}
+                      className="block font-serif-editorial text-[14.5px] font-semibold leading-snug text-[var(--ink-primary)] hover:text-[var(--accent-terracotta)] transition-colors"
+                    >
+                      {paperTitle(p)}
+                    </Link>
+
+                    <p className="text-xs leading-relaxed text-[var(--ink-body)] line-clamp-2">
+                      {paperThesis(p)}
+                    </p>
+
+                    <div className="flex items-center justify-between pt-1 text-[11px]">
+                      <Link
+                        href={`/lineage?focus=${encodeURIComponent(p.canonical_key)}`}
+                        className="inline-flex items-center gap-1 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                      >
+                        <GitFork className="h-3 w-3" />
+                        <span>{l("族谱位置", "Lineage")}</span>
+                      </Link>
+                      <Link
+                        href={paperHref(p.canonical_key)}
+                        className="inline-flex items-center gap-1 font-medium text-[var(--ink-primary)] hover:text-[var(--accent-terracotta)]"
+                      >
+                        <BookOpen className="h-3 w-3" />
+                        <span>
+                          {p.has_review
+                            ? l("阅读 AI 精读", "Read AI Monograph")
+                            : l("精读与笔记", "Studio & Notes")}
+                        </span>
+                      </Link>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </CollapsibleInspector>
     </div>
   );
 }

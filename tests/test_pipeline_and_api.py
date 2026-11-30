@@ -389,3 +389,86 @@ def test_v4_pulse_settings_and_strict_bilingual_purity(isolated_db):
     assert not cjk_re.search(paper["highlights_en"]["executive_summary"])
 
 
+def test_v45_notes_crud_ai_only_reviews_and_dark_theme(isolated_db):
+    from ai_deep_research.models import DeepReview
+    from ai_deep_research.reviewer import run_deep_dive
+
+    client = TestClient(app)
+
+    # 1. Seeded Notes Overview & Paper-Linked Notes CRUD
+    notes_resp = client.get("/api/notes")
+    assert notes_resp.status_code == 200
+    notes_json = notes_resp.json()
+    assert notes_json["total"] >= 4
+
+    created = client.post(
+        "/api/notes",
+        json={
+            "canonical_key": "arxiv:2501.00663",
+            "section_key": "first_principles",
+            "anchor_quote": "S_t = \\eta_t S_{t-1} - \\theta_t \\nabla \\ell",
+            "title": "Surprise Momentum Decay Note",
+            "content_md": "Testing $\\alpha_t$ decay behavior on 128k context.",
+            "tags": ["Titans", "fast-weights"],
+            "is_pinned": True,
+        },
+    )
+    assert created.status_code == 201
+    nid = created.json()["id"]
+    assert created.json()["paper"]["short_moniker"] == "Titans"
+
+    patched = client.patch(
+        f"/api/notes/{nid}",
+        json={"content_md": "Updated note with $O(N)$ complexity check.", "is_pinned": False},
+    )
+    assert patched.status_code == 200
+    assert patched.json()["is_pinned"] is False
+
+    # Verify /api/artifacts/{key}/detail includes paper notes
+    detail = client.get("/api/artifacts/arxiv:2501.00663/detail").json()
+    assert any(n["id"] == nid for n in detail["notes"])
+
+    deleted = client.delete(f"/api/notes/{nid}")
+    assert deleted.status_code == 200
+    assert deleted.json()["deleted"] is True
+
+    # 2. Strict AI-Only Deep Reading Gate (never serves raw structural_dossier dumps)
+    deep_only = client.get("/api/papers", params={"lens": "deep_read"}).json()
+    assert deep_only["total"] == 6  # 6 curated AI-distilled monographs
+
+    # Insert a fake legacy structural_dossier on an unread seed paper (e.g. Mamba arxiv:2312.00752)
+    with session_scope() as session:
+        mamba = session.query(TechArtifact).filter_by(canonical_key="arxiv:2312.00752").one()
+        session.add(
+            DeepReview(
+                artifact_id=mamba.id,
+                extraction_mode="latex_eprint",
+                review_mode="structural_dossier",
+                deconstruction_md="### Raw dump",
+                critique_md="### Raw dump",
+                synthesis_md="### Raw dump",
+            )
+        )
+    # API must ignore non-AI structural_dossier
+    mamba_detail = client.get("/api/artifacts/arxiv:2312.00752/detail").json()
+    assert mamba_detail["review"] is None
+    assert mamba_detail["artifact"]["has_review"] is False
+
+    # Calling run_deep_dive without AI credentials on an unread paper must raise AI_CREDENTIALS_REQUIRED
+    with pytest.raises(RuntimeError, match="AI_CREDENTIALS_REQUIRED"), session_scope() as session:
+        run_deep_dive(session, "arxiv:2312.00752")
+
+    # 3. Dark Mode & Pluggable Deep-Read Skill Persistence in /api/settings
+    st_upd = client.put(
+        "/api/settings",
+        json={
+            "theme": "dark",
+            "deep_read_skill_md": "# Custom Paper Deep-Reading Skill v2\nFocus on mathematical invariants.",
+        },
+    )
+    assert st_upd.status_code == 200
+    st_body = st_upd.json()
+    assert st_body["preferences"]["theme"] == "dark"
+    assert "Custom Paper Deep-Reading Skill v2" in st_body["deep_read_skill"]["instructions_md"]
+
+

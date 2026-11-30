@@ -62,8 +62,16 @@ export function MetroLineageCanvas({
   onSelectNode,
   onSetCompare,
 }: MetroLineageCanvasProps) {
-  const { locale, l, paperSubtopic, paperThesis, edgeShortDelta, edgeFullDelta } =
-    useWorkbench();
+  const {
+    locale,
+    resolvedTheme,
+    l,
+    paperSubtopic,
+    paperThesis,
+    edgeShortDelta,
+    edgeFullDelta,
+  } = useWorkbench();
+  const isDark = resolvedTheme === "dark";
 
   const viewportRef = useRef<HTMLDivElement>(null);
 
@@ -527,12 +535,12 @@ export function MetroLineageCanvas({
           dragRef.current = null;
           setIsPanning(false);
         }}
-        className={`relative flex-1 overflow-hidden bg-[#FCFBF8] select-none ${
+        className={`relative flex-1 overflow-hidden bg-[var(--bg-elevated)] select-none ${
           isPanning ? "cursor-grabbing" : "cursor-grab"
         }`}
         style={{
           minHeight: isMaximized ? "calc(100vh - 110px)" : "560px",
-          height: isMaximized ? "calc(100vh - 110px)" : "68vh",
+          height: isMaximized ? "calc(100vh - 110px)" : "calc(100vh - 205px)",
         }}
       >
         <svg
@@ -554,7 +562,7 @@ export function MetroLineageCanvas({
               markerHeight="5.5"
               orient="auto-start-reverse"
             >
-              <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#6B6961" />
+              <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill={isDark ? "#8D897E" : "#6B6961"} />
             </marker>
             <marker
               id="arrow-active-v4"
@@ -565,7 +573,7 @@ export function MetroLineageCanvas({
               markerHeight="6"
               orient="auto-start-reverse"
             >
-              <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#161614" />
+              <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill={isDark ? "#EDEAE2" : "#161614"} />
             </marker>
             <marker
               id="arrow-bridge-v4"
@@ -576,7 +584,7 @@ export function MetroLineageCanvas({
               markerHeight="6"
               orient="auto-start-reverse"
             >
-              <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#B85A3A" />
+              <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill={isDark ? "#DF7D5B" : "#B85A3A"} />
             </marker>
           </defs>
 
@@ -589,7 +597,13 @@ export function MetroLineageCanvas({
                 width={layout.totalWidth}
                 height={lane.height}
                 fill={
-                  lane.collapsed
+                  isDark
+                    ? lane.collapsed
+                      ? "#1D1D19"
+                      : idx % 2 === 0
+                      ? "#151513"
+                      : "#191916"
+                    : lane.collapsed
                     ? "#EFECE3"
                     : idx % 2 === 0
                     ? "#FCFBF8"
@@ -601,7 +615,7 @@ export function MetroLineageCanvas({
                 y1={lane.y}
                 x2={layout.totalWidth}
                 y2={lane.y}
-                stroke="#E6E2D6"
+                stroke={isDark ? "#2A2923" : "#E6E2D6"}
                 strokeWidth={1}
               />
 
@@ -622,7 +636,7 @@ export function MetroLineageCanvas({
                 <text
                   x={20}
                   y={lane.y + lane.height / 2 + 4}
-                  fill="#2E2D2A"
+                  fill={isDark ? "#DDD9CE" : "#2E2D2A"}
                   fontSize="12"
                   fontWeight={600}
                   fontFamily="Source Serif 4, Noto Serif SC, serif"
@@ -639,20 +653,20 @@ export function MetroLineageCanvas({
             y={0}
             width={layout.totalWidth}
             height={TOP_HEADER}
-            fill="#F3EFE6"
+            fill={isDark ? "#1B1B17" : "#F3EFE6"}
           />
           <line
             x1={0}
             y1={TOP_HEADER}
             x2={layout.totalWidth}
             y2={TOP_HEADER}
-            stroke="#DFDBD0"
+            stroke={isDark ? "#33312A" : "#DFDBD0"}
             strokeWidth={1}
           />
           <text
             x={20}
             y={32}
-            fill="#7D7A71"
+            fill={isDark ? "#949085" : "#7D7A71"}
             fontSize="10.5"
             fontFamily="JetBrains Mono, monospace"
           >
@@ -673,7 +687,7 @@ export function MetroLineageCanvas({
                   y1={0}
                   x2={colX}
                   y2={layout.totalHeight}
-                  stroke="#EAE6DC"
+                  stroke={isDark ? "#282721" : "#EAE6DC"}
                   strokeWidth={1}
                   strokeDasharray={colIdx === 0 ? undefined : "3 4"}
                 />
@@ -681,7 +695,7 @@ export function MetroLineageCanvas({
                   x={colX + COL_WIDTH / 2}
                   y={23}
                   textAnchor="middle"
-                  fill="#161614"
+                  fill={isDark ? "#EDEAE2" : "#161614"}
                   fontSize="12"
                   fontWeight={600}
                   fontFamily="JetBrains Mono, monospace"
@@ -692,7 +706,7 @@ export function MetroLineageCanvas({
                   x={colX + COL_WIDTH / 2}
                   y={39}
                   textAnchor="middle"
-                  fill="#8A877E"
+                  fill={isDark ? "#8E8A7F" : "#8A877E"}
                   fontSize="10"
                 >
                   {subLabel}
@@ -736,21 +750,29 @@ export function MetroLineageCanvas({
             }
 
             const strokeColor = isBridge
-              ? "#B85A3A"
+              ? isDark
+                ? "#DF7D5B"
+                : "#B85A3A"
               : isChallenge
-              ? "#9E3B33"
+              ? isDark
+                ? "#D6685E"
+                : "#9E3B33"
               : hasSpotlight && isEdgeActive
-              ? "#161614"
+              ? isDark
+                ? "#EDEAE2"
+                : "#161614"
+              : isDark
+              ? "#7E7A70"
               : "#7A776E";
 
             const dash = isBridge ? "6 3.5" : isChallenge ? "3 3" : undefined;
             const opacity = hasSpotlight
               ? isEdgeActive
                 ? 0.96
-                : 0.1
+                : 0.12
               : isBridge
-              ? 0.75
-              : 0.65;
+              ? 0.78
+              : 0.68;
 
             const shortLbl = edgeShortDelta(edge);
 
@@ -758,7 +780,7 @@ export function MetroLineageCanvas({
               <g
                 key={edge.id}
                 style={{ opacity }}
-                className="cursor-pointer transition-opacity duration-150"
+                className="cursor-pointer transition-opacity duration-200"
                 onMouseEnter={() => setHoveredEdge(edge)}
                 onMouseLeave={() => setHoveredEdge(null)}
               >
@@ -795,15 +817,23 @@ export function MetroLineageCanvas({
                       width={152}
                       height={19}
                       rx={5}
-                      fill="#FFFDF9"
-                      stroke={isBridge ? "#DFC5B9" : "#DCD8CC"}
+                      fill={isDark ? "#23221D" : "#FFFDF9"}
+                      stroke={
+                        isBridge
+                          ? isDark
+                            ? "#7E4B39"
+                            : "#DFC5B9"
+                          : isDark
+                          ? "#3A3830"
+                          : "#DCD8CC"
+                      }
                       strokeWidth={1}
                     />
                     <text
                       x={0}
                       y={3}
                       textAnchor="middle"
-                      fill="#2E2D2A"
+                      fill={isDark ? "#DFDCD3" : "#2E2D2A"}
                       fontSize="9.5"
                     >
                       {shortLbl.length > 18
@@ -829,8 +859,8 @@ export function MetroLineageCanvas({
               <g
                 key={item.canonical_key}
                 transform={`translate(${x - w / 2}, ${y - h / 2})`}
-                style={{ opacity: isInChain ? 1 : 0.14 }}
-                className="cursor-pointer transition-opacity duration-150"
+                style={{ opacity: isInChain ? 1 : 0.16 }}
+                className="cursor-pointer transition-opacity duration-200"
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={(e) => {
                   e.stopPropagation();
@@ -847,7 +877,15 @@ export function MetroLineageCanvas({
                     height={h + 7}
                     rx={11.5}
                     fill="none"
-                    stroke={isCompare ? "#3B5B7E" : "#B85A3A"}
+                    stroke={
+                      isCompare
+                        ? isDark
+                          ? "#6C9AD0"
+                          : "#3B5B7E"
+                        : isDark
+                        ? "#DF7D5B"
+                        : "#B85A3A"
+                    }
                     strokeWidth={1.9}
                   />
                 )}
@@ -856,7 +894,13 @@ export function MetroLineageCanvas({
                   height={h}
                   rx={9}
                   fill={
-                    isFocus
+                    isDark
+                      ? isFocus
+                        ? "#2A211D"
+                        : isCompare
+                        ? "#1E2630"
+                        : "#21211C"
+                      : isFocus
                       ? "#FFF9F6"
                       : isCompare
                       ? "#F5F8FC"
@@ -864,11 +908,19 @@ export function MetroLineageCanvas({
                   }
                   stroke={
                     isFocus
-                      ? "#B85A3A"
+                      ? isDark
+                        ? "#DF7D5B"
+                        : "#B85A3A"
                       : isCompare
-                      ? "#3B5B7E"
+                      ? isDark
+                        ? "#6C9AD0"
+                        : "#3B5B7E"
                       : isFoundational
-                      ? "#2E2D2A"
+                      ? isDark
+                        ? "#9E9A8E"
+                        : "#2E2D2A"
+                      : isDark
+                      ? "#38362F"
                       : "#D8D3C6"
                   }
                   strokeWidth={
@@ -880,7 +932,7 @@ export function MetroLineageCanvas({
                 <text
                   x={21}
                   y={20.5}
-                  fill="#161614"
+                  fill={isDark ? "#EDEAE2" : "#161614"}
                   fontSize="12"
                   fontWeight={600}
                 >
@@ -892,18 +944,23 @@ export function MetroLineageCanvas({
                   x={w - 9}
                   y={19.5}
                   textAnchor="end"
-                  fill="#8A877E"
+                  fill={isDark ? "#8E8A7F" : "#8A877E"}
                   fontSize="9.5"
                   fontFamily="JetBrains Mono, monospace"
                 >
                   {item.published_ym.slice(2)}
                 </text>
 
-                <text x={12} y={37} fill="#6B6961" fontSize="10">
+                <text x={12} y={37} fill={isDark ? "#9E9A8F" : "#6B6961"} fontSize="10">
                   {subLabel.length > 16 ? `${subLabel.slice(0, 15)}…` : subLabel}
                 </text>
                 {item.has_review && (
-                  <circle cx={w - 11} cy={35} r={3} fill="#366857" />
+                  <circle
+                    cx={w - 11}
+                    cy={35}
+                    r={3}
+                    fill={isDark ? "#62A88E" : "#366857"}
+                  />
                 )}
               </g>
             );

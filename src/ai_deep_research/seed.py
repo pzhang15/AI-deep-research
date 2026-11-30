@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from ai_deep_research.briefing import (
@@ -20,7 +20,7 @@ from ai_deep_research.briefing import (
     shorten_delta_label_en,
 )
 from ai_deep_research.config import settings
-from ai_deep_research.models import DeepReview, LineageEdge, ResearchHypothesis, TechArtifact
+from ai_deep_research.models import DeepReview, LineageEdge, ResearchHypothesis, ResearchNote, TechArtifact
 
 
 def _parse_dt(val: str | None, arxiv_id: str | None) -> datetime | None:
@@ -426,7 +426,182 @@ EXEMPLAR_DEEP_READS: dict[str, dict[str, Any]] = {
             }
         ],
     },
+    "arxiv:2407.04620": {
+        "equations": [],
+        "code": [],
+        "deconstruction_md": (
+            "## 问题本质：把序列隐藏状态升级为在线学习的模型权重\n\n"
+            "循环神经网络或线性注意力的真正短板并非计算复杂度，而是固定维度的向量状态容量有限。**TTT（Test-Time Training）** 的洞察极具穿透力：既然隐藏状态负责压缩历史上下文，不如直接将隐藏状态定义为一个微型神经网络的权重矩阵 $W_t$，并让每一个新词元触发一次自监督梯度下降：\n\n"
+            "$$\n"
+            "W_t = W_{t-1} - \\eta \\nabla_W \\ell(W_{t-1}; x_t), \\quad \\ell(W; x_t) = \\| f(x_t \\theta_K; W) - x_t \\theta_V \\|_2^2\n"
+            "$$\n\n"
+            "当内部模型 $f$ 取线性层时，其对偶形式恰好退化为线性注意力；而当 $f$ 升级为双层非线性 MLP（`TTT-MLP`）时，测试期隐藏状态的表征容量突破线性上界。为了兼顾 GPU 张量核利用率，作者按小批量（如 16 个词元一个 mini-batch）并行累积内循环梯度。"
+        ),
+        "deconstruction_en_md": (
+            "## First Principles: Elevating Hidden State into Trainable Fast Weights\n\n"
+            "Linear RNNs and linear attention fail on long contexts not because of $O(N)$ compute, but because a fixed-size vector state compresses history poorly. **TTT** replaces the vector state with the weights $W_t$ of an inner neural model updated online via self-supervised gradient descent:\n\n"
+            "$$\n"
+            "W_t = W_{t-1} - \\eta \\nabla_W \\ell(W_{t-1}; x_t), \\quad \\ell(W; x_t) = \\| f(x_t \\theta_K; W) - x_t \\theta_V \\|_2^2\n"
+            "$$\n\n"
+            "When $f$ is linear, the dual form recovers linear attention; when $f$ is a two-layer `TTT-MLP`, state capacity scales nonlinearly while mini-batch gradient accumulation preserves GPU Tensor Core throughput."
+        ),
+        "critique_md": (
+            "## 关键实证与边界审视\n\n"
+            "- **超长上下文困惑度单调下降**：在 32k 上下文窗口下，`TTT-MLP` 克服了 Mamba 在后期趋平的瓶颈，随着上下文增长持续降低困惑度。\n"
+            "- **核函数与显存吞吐权衡**：双层 MLP 内循环需要在寄存器/SRAM 中驻留激活梯度，当内模型宽度继续放大时极易触及片上 SRAM 容量墙。\n"
+            "- **缺乏自适应遗忘与动量**：纯单步 SGD 对局部噪声敏感且难以主动擦除过期状态——这一缺陷直接催生了后续 `Titans` 的惊奇度动量与遗忘门。"
+        ),
+        "critique_en_md": (
+            "## Empirical Verdict & Hardware Boundaries\n\n"
+            "- **Monotonic PPL Gains up to 32k**: `TTT-MLP` continues improving perplexity past 16k–32k tokens where Mamba plateaus.\n"
+            "- **On-Chip SRAM Ceiling**: Storing inner-MLP forward activations and backward gradients inside SRAM constrains inner hidden width.\n"
+            "- **Vanilla Inner SGD Fragility**: Without momentum or an explicit forgetting gate, pure inner-loop SGD accumulates stale context—directly motivating `Titans`."
+        ),
+        "synthesis_md": (
+            "## 谱系定位与研究启示\n\n"
+            "TTT 打通了「序列建模」与「元学习快权重」之间的桥梁：预训练优化外循环投影矩阵 $(\\theta_K, \\theta_V)$，推理执行内循环自适应更新。后续值得关注将二阶正交化更新（如 Muon 思路）引入内循环快权重以提升单步记忆效率。"
+        ),
+        "synthesis_en_md": (
+            "## Lineage Position & Research Takeaways\n\n"
+            "TTT unifies sequence modeling and meta-learned fast weights: outer-loop pretraining shapes $(\\theta_K, \\theta_V)$ while inference runs inner-loop adaptation. A natural next step is preconditioning the inner fast-weight step with spectral orthogonalization."
+        ),
+        "hypotheses": [],
+    },
+    "arxiv:2412.06464": {
+        "equations": [],
+        "code": [],
+        "deconstruction_md": (
+            "## 问题本质：自然语言词表并非思维推演的最优基底\n\n"
+            "显式思维链（CoT）迫使模型每走一步都把高维隐表示投影回离散词表采样——大量算力消耗在语法连接词上，且一旦采样选错分支就难以并行保留多种假设。**Coconut（连续思维链）** 在潜推理模式下直接将最后一层隐状态 $h_t \\in \\mathbb{R}^d$ 绕过词表解码器，原封不动送回下一时刻输入嵌入：\n\n"
+            "$$\n"
+            "e_{t+1} = h_t \\quad (\\text{连续潜思考区间}), \\qquad p(y \\mid h_{t+k}) = \\mathrm{Softmax}(W_{\\text{vocab}} h_{t+k})\n"
+            "$$\n\n"
+            "由于 $h_t$ 未经离散塌缩，单个连续思想向量可同时编码多条候选搜索分支的叠加态，在图规划与逻辑回溯任务中涌现出类似广度优先搜索（BFS）的推理动力学。"
+        ),
+        "deconstruction_en_md": (
+            "## First Principles: Escaping the Discrete Vocabulary Bottleneck\n\n"
+            "Explicit Chain-of-Thought forces high-dimensional hidden states through discrete token sampling at every step, wasting FLOPs on syntactic glue and collapsing multi-path uncertainty prematurely. **Coconut** feeds the final hidden state $h_t \\in \\mathbb{R}^d$ directly back as the next input embedding during latent thought steps:\n\n"
+            "$$\n"
+            "e_{t+1} = h_t \\quad (\\text{latent mode}), \\qquad p(y \\mid h_{t+k}) = \\mathrm{Softmax}(W_{\\text{vocab}} h_{t+k})\n"
+            "$$\n\n"
+            "Preserving continuous superposition allows a compact chain of latent vectors to track multiple candidate branches simultaneously, inducing emergent BFS-like graph search."
+        ),
+        "critique_md": (
+            "## 关键实证与训练难点\n\n"
+            "- **规划任务显著省词元且提准**：在多跳图可达性（ProsQA）任务上，Coconut 以不到显式 CoT 三分之一的推理步数取得更高准确率。\n"
+            "- **依赖分阶段课程替换**：直接从头训练连续潜状态极易退化；论文必须逐阶段把显式推理句子替换为连续向量并重置优化器状态，在大规模无标注预训练中尚难直接扩展。"
+        ),
+        "critique_en_md": (
+            "## Empirical Verdict & Training Friction\n\n"
+            "- **Superior Multi-Hop Planning Efficiency**: On ProsQA graph reachability, Coconut beats explicit CoT accuracy while using less than one-third the reasoning steps.\n"
+            "- **Multi-Stage Curriculum Dependency**: Training requires progressively replacing explicit CoT spans with latent thoughts stage by stage, limiting zero-supervision scaling unless paired with outcome RL."
+        ),
+        "synthesis_md": (
+            "## 谱系定位与研究启示\n\n"
+            "Coconut 证明了测试期计算扩展不必等同于「吐出更多人类可读文字」。将其与循环深度共享层（Recurrent Depth）和纯结果奖励强化学习（RLVR）结合，是迈向高密度潜空间推理的核心路线。"
+        ),
+        "synthesis_en_md": (
+            "## Lineage Position & Research Takeaways\n\n"
+            "Coconut proves test-time compute scaling need not mean emitting verbose text tokens. Coupling continuous latent rollouts with recurrent-depth blocks and verifiable outcome RL defines a compelling path toward dense latent reasoning."
+        ),
+        "hypotheses": [],
+    },
+    "arxiv:2505.22954": {
+        "equations": [],
+        "code": [],
+        "deconstruction_md": (
+            "## 问题本质：放弃难以企及的形式化自证，转向经验主义开放进化\n\n"
+            "经典哥德尔机要求智能体在修改自身源码前先完成「改写严格优于现状」的数学证明，在复杂随机系统中几乎无法落地。**达尔文哥德尔机（DGM）** 将「自我重写智能体代码库」与「达尔文谱系种群归档」结合：智能体直接阅读并编辑自身 Python 工具链、提示流与校验逻辑，并以真实软件工程基准通过率作为实证适应度：\n\n"
+            "$$\n"
+            "\\mathcal{A}_{t+1} = \\mathcal{A}_t \\cup \\bigl\\{ \\mathrm{Mutate}(a) \\;\\big|\\; a \\sim P_{\\text{archive}}(\\mathcal{A}_t),\\; \\text{Verify}(a') > \\tau \\bigr\\}\n"
+            "$$\n\n"
+            "最关键的机制在于**不实行贪心单点替换**，而是保留多样性历史分支谱系：某些短期得分略低但引入了新调试工具的子代，往往在数代之后孵化出跃迁式的最优智能体。"
+        ),
+        "deconstruction_en_md": (
+            "## First Principles: Empirical Open-Ended Evolution Over Formal Self-Proof\n\n"
+            "Classical Gödel Machines demand formal mathematical proof before self-modification—intractable in stochastic real-world environments. **Darwin Gödel Machine (DGM)** replaces formal proof with empirical coding benchmarks and an open-ended lineage archive where agents inspect and rewrite their own Python codebase:\n\n"
+            "$$\n"
+            "\\mathcal{A}_{t+1} = \\mathcal{A}_t \\cup \\bigl\\{ \\mathrm{Mutate}(a) \\;\\big|\\; a \\sim P_{\\text{archive}}(\\mathcal{A}_t),\\; \\text{Verify}(a') > \\tau \\bigr\\}\n"
+            "$$\n\n"
+            "Crucially, maintaining a branching evolutionary archive rather than greedy hill-climbing preserves stepping-stone mutations that unlock compounding capability jumps generations later."
+        ),
+        "critique_md": (
+            "## 实证跃迁与安全边界\n\n"
+            "- **真实代码工程能力翻倍**：在 SWE-bench（由 20.0% 跃升至 50.0%）与 Polyglot（由 14.2% 跃升至 30.7%）上实现了纯靠自改写驱动的跨代跃升。\n"
+            "- **冻结权重与高昂评估成本**：当前自改进仅发生在智能体脚手架与工作流代码层，底层基座模型权重仍保持冻结；且每代基准回归测试消耗大量沙盒算力与防作弊审计成本。"
+        ),
+        "critique_en_md": (
+            "## Empirical Gains & Safety Caveats\n\n"
+            "- **Substantial Autonomous Gains**: Improves SWE-bench from 20.0% to 50.0% and Polyglot from 14.2% to 30.7% purely via self-authored scaffolding mutations.\n"
+            "- **Frozen Base Weights & Sandbox Cost**: Self-modification currently operates on agentic Python code rather than base model weights, and requires strict sandboxed evaluation to prevent benchmark reward hacking."
+        ),
+        "synthesis_md": (
+            "## 谱系定位与研究启示\n\n"
+            "DGM 把开放式进化（Open-Endedness）正式带入可执行软件智能体循环。下一步前沿在于将外层代码自改写与内层参数级在线适应（快权重 / RLVR）闭合为统一双环系统。"
+        ),
+        "synthesis_en_md": (
+            "## Lineage Position & Research Takeaways\n\n"
+            "DGM brings quality-diversity open-endedness into executable self-modifying agents. Closing the loop between code-level self-rewriting and weight-level online adaptation marks the next frontier."
+        ),
+        "hypotheses": [],
+    },
 }
+
+EXEMPLAR_NOTES: list[dict[str, Any]] = [
+    {
+        "canonical_key": "arxiv:2501.00663",
+        "section_key": "first_principles",
+        "anchor_quote": "利用惊奇度动量 S_t 与自适应遗忘门 α_t 在推理期将长程上下文写入 MLP 快权重",
+        "title": "Titans vs TTT：内循环动量与遗忘门为何是关键分水岭",
+        "content_md": (
+            "对比 `TTT-MLP` 与 `Titans` 的快权重更新方程可以发现：\n\n"
+            "1. **瞬时梯度 vs 惊奇度动量**：TTT 仅做单步 $-\\eta \\nabla \\ell$，容易被单个异常 token 扰动；Titans 引入动量状态 $S_t = \\eta_t S_{t-1} - \\theta_t \\nabla \\ell$，使连续相关的长事件形成持续记忆写入。\n"
+            "2. **显式擦除机制**：容量有限的 MLP 记忆若无 $(1 - \\alpha_t)\\mathcal{M}_{t-1}$ 衰减门，超过数万词元后必然发生新旧记忆叠加干扰。\n\n"
+            "**待深挖问题**：如果把内循环更新替换为类似 `Muon` 的正交化步，能否用更窄的 MLP 宽度支撑同等记忆容量？"
+        ),
+        "tags": ["快权重记忆", "Titans", "机制对比"],
+        "is_pinned": True,
+    },
+    {
+        "canonical_key": "arxiv:2502.16982",
+        "section_key": "critique",
+        "anchor_quote": "通过 MaxLogit 谱范数裁剪抑制大规模混合专家训练中的注意力对数爆炸",
+        "title": "Muon 扩展至百亿参数时为何必须配齐权重衰减与 QK-Clip",
+        "content_md": (
+            "早期社区尝试在小模型跑 Muon 时往往忽略权重衰减，但在长周期大模型预训练中：\n\n"
+            "- Newton-Schulz 正交化步 $\\mathrm{NS}_5(G_t)$ 具有恒定谱范数尺度，若不施加解耦权重衰减，参数矩阵范数会随步数缓慢单调膨胀，最终触发 $QK^\\top$ 注意力分数溢出。\n"
+            "- **工程复现要点**：对内部二维隐藏投影层使用 Muon，但词嵌入层（Embedding）与输出头（LM Head）仍须保留 AdamW。"
+        ),
+        "tags": ["优化器几何", "Muon", "训练稳定性"],
+        "is_pinned": True,
+    },
+    {
+        "canonical_key": "arxiv:2501.12948",
+        "section_key": "synthesis",
+        "anchor_quote": "跳过人工监督微调与过程奖励模型，直接对基座模型施加规则可验证结果奖励",
+        "title": "RLVR 与连续潜空间推理（Coconut）结合的可能性",
+        "content_md": (
+            "DeepSeek-R1 证明了只要最终答案可被低成本规则验证，模型就能自己演化出长推理轨迹；但显式自然语言思维链在简单算术与搜索分支上词元冗余极高。\n\n"
+            "若将 `Coconut` 的连续隐状态循环嵌入 `GRPO` 采样：对同一问题采样 $G$ 条带噪声扰动的潜轨迹，仅对最终解码答案计算组内相对优势 $A_i$，或许能绕开 Coconut 繁琐的多阶段人工课程训练。"
+        ),
+        "tags": ["可验证强化学习", "潜空间推理", "研究灵感"],
+        "is_pinned": False,
+    },
+    {
+        "canonical_key": None,
+        "section_key": "general",
+        "anchor_quote": "",
+        "title": "2025–2026 底层演进主线备忘：从「静态函数逼近」走向「双环在线适应」",
+        "content_md": (
+            "梳理近期五条研究脉络后，一条清晰的收敛主线正在浮现：\n\n"
+            "- **内环（毫秒级，推理期）**：以 `TTT` / `Titans` / `Coconut` 为代表，突破冻结权重与离散词表限制，在测试期动态分配计算深度并写入快权重记忆。\n"
+            "- **外环（小时至天级，自演化）**：以 `RLVR` / `Darwin Gödel Machine` 为代表，依靠确定性验证器与谱系归档摆脱人工标注天花板。\n"
+            "- **稳定器**：以 `Muon` 谱正交约束与持续可塑性重置防止长程分布漂移下的有效秩坍缩。"
+        ),
+        "tags": ["全局综述", "周度复盘"],
+        "is_pinned": True,
+    },
+]
 
 
 def seed_lineage_data(session: Session, seed_path: Path | None = None) -> tuple[int, int]:
@@ -662,6 +837,21 @@ def seed_lineage_data(session: Session, seed_path: Path | None = None) -> tuple[
                 row.core_claim_en = h.get("core_claim_en", row.core_claim_en)
                 row.toy_experiment_design_en = h.get("toy_experiment_design_en", row.toy_experiment_design_en)
                 row.falsification_criterion_en = h.get("falsification_criterion_en", row.falsification_criterion_en)
+
+    note_count = session.scalar(select(func.count(ResearchNote.id))) or 0
+    if note_count == 0:
+        for n in EXEMPLAR_NOTES:
+            session.add(
+                ResearchNote(
+                    canonical_key=n["canonical_key"],
+                    section_key=n["section_key"],
+                    anchor_quote=n["anchor_quote"],
+                    title=n["title"],
+                    content_md=n["content_md"],
+                    tags_json=json.dumps(n["tags"], ensure_ascii=False),
+                    is_pinned=bool(n["is_pinned"]),
+                )
+            )
 
     ensure_research_briefings(session)
     session.flush()

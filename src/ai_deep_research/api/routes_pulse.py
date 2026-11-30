@@ -41,7 +41,13 @@ def get_research_pulse(
     - Bilingual Direction Shift Digest
     """
     with session_scope() as session:
-        reviewed_ids = set(session.scalars(select(DeepReview.artifact_id)).all())
+        from ai_deep_research.reviewer import AI_REVIEW_MODES
+
+        reviewed_ids = set(
+            session.scalars(
+                select(DeepReview.artifact_id).where(DeepReview.review_mode.in_(AI_REVIEW_MODES))
+            ).all()
+        )
         rows = session.scalars(select(TechArtifact).where(TechArtifact.is_filtered_out.is_(False))).all()
         edges = session.scalars(select(LineageEdge)).all()
 

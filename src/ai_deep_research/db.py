@@ -109,6 +109,11 @@ def init_db(database_url: str | None = None) -> Engine:
             ]:
                 if col_name not in hyp_cols:
                     conn.exec_driver_sql(f"ALTER TABLE research_hypotheses ADD COLUMN {col_name} {ddl}")
+
+            # Purge legacy non-AI regex/abstract dumps (`structural_dossier`) so only AI-distilled monographs remain
+            conn.exec_driver_sql(
+                "DELETE FROM deep_reviews WHERE review_mode = 'structural_dossier'"
+            )
     return engine
 
 

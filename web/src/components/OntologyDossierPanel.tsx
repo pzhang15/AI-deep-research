@@ -24,6 +24,7 @@ import {
   ResearchNoteItem,
 } from "@/lib/api";
 import { useWorkbench } from "@/lib/i18n";
+import { themeHex } from "@/lib/pillars";
 import { DisplayEquationBlock } from "./MarkdownMath";
 import { ONTOLOGY_RELATION_META } from "./OntologyAtlasCanvas";
 
@@ -47,7 +48,8 @@ export function OntologyDossierPanel({
   downstreamLinks: OntologyNeighborLink[];
   onSelectNode: (id: string) => void;
 }) {
-  const { locale, l } = useWorkbench();
+  const { locale, resolvedTheme, l } = useWorkbench();
+  const isDark = resolvedTheme === "dark";
   const [savingNote, setSavingNote] = useState(false);
   const [noteSaved, setNoteSaved] = useState(false);
 
@@ -60,7 +62,7 @@ export function OntologyDossierPanel({
         </div>
         <p className="leading-relaxed">
           {l(
-            "点击左侧本体图谱中的任意节点（例如「InfoNCE 对比损失」、「Muon 谱正交化」或「TTT / Titans 在线神经记忆」），即可查看其核心数学更新律、本质去魅、关键特质、上下游思想脉络及工作台代表文献。",
+            "点击本体图谱中的任意节点（例如「InfoNCE 对比损失」、「Muon 谱正交化」或「TTT / Titans 在线神经记忆」），即可查看其核心数学更新律、本质去魅、关键特质、上下游思想脉络及工作台代表文献。",
             "Click any concept node in the ontology canvas (e.g. InfoNCE, Muon, or TTT / Titans) to inspect its canonical equation, essence demystification, properties, classical roots, and downstream derivatives."
           )}
         </p>
@@ -75,6 +77,7 @@ export function OntologyDossierPanel({
   const properties = locale === "zh" ? node.properties_zh : node.properties_en;
   const whyImportant = locale === "zh" ? node.why_important_zh : node.why_important_en;
   const limitations = locale === "zh" ? node.limitations_zh : node.limitations_en;
+  const laneColor = lane ? themeHex(lane.hex, isDark) : "#7CB2EC";
 
   const handleSaveConceptToNotes = async () => {
     if (savingNote || noteSaved) return;
@@ -131,13 +134,13 @@ export function OntologyDossierPanel({
               <span
                 className="inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 font-medium"
                 style={{
-                  backgroundColor: `${lane.hex}18`,
-                  color: lane.hex,
+                  backgroundColor: `${laneColor}22`,
+                  color: laneColor,
                 }}
               >
                 <span
                   className="h-1.5 w-1.5 rounded-full"
-                  style={{ backgroundColor: lane.hex }}
+                  style={{ backgroundColor: laneColor }}
                 />
                 {locale === "zh" ? lane.name_zh : lane.name_en}
               </span>
@@ -241,7 +244,7 @@ export function OntologyDossierPanel({
         </div>
 
         <div className="border-t border-[var(--border-hairline)] pt-3 space-y-1.5">
-          <h3 className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[#366857]">
+          <h3 className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[var(--accent-sage)]">
             {l("为什么重要 · 历史支点", "Why It Matters · Historical Fulcrum")}
           </h3>
           <p className="text-[12.5px] leading-relaxed text-[var(--ink-body)]">
@@ -250,7 +253,7 @@ export function OntologyDossierPanel({
         </div>
 
         <div className="border-t border-[var(--border-hairline)] pt-3 space-y-1.5">
-          <h3 className="inline-flex items-center gap-1 font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[#9A6B2F]">
+          <h3 className="inline-flex items-center gap-1 font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[var(--accent-amber)]">
             <AlertTriangle className="h-3 w-3" />
             <span>{l("固有边界与下游演进推力", "Bottleneck & Evolutionary Motivation")}</span>
           </h3>
@@ -263,7 +266,7 @@ export function OntologyDossierPanel({
       {/* 5. Upstream Classical Roots */}
       <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 space-y-2.5">
         <div className="flex items-center justify-between">
-          <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[#3B5B7E]">
+          <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[var(--accent-slate)]">
             <ArrowUpLeft className="h-3.5 w-3.5" />
             {l(
               `上游思想源头 (${upstreamLinks.length})`,
@@ -288,19 +291,13 @@ export function OntologyDossierPanel({
                   key={edge.id}
                   type="button"
                   onClick={() => onSelectNode(parent.id)}
-                  className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-panel)] p-2.5 text-left hover:border-[#3B5B7E] transition-colors space-y-1"
+                  className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-2.5 text-left hover:border-[var(--accent-slate)] transition-colors space-y-1"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-[var(--ink-primary)]">
                       ← {locale === "zh" ? parent.short_zh : parent.short_en}
                     </span>
-                    <span
-                      className="rounded px-1.5 py-0.5 text-[10px] font-medium"
-                      style={{
-                        backgroundColor: `${rel.color}18`,
-                        color: rel.color,
-                      }}
-                    >
+                    <span className="rounded bg-[var(--accent-slate-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent-slate)]">
                       {locale === "zh" ? rel.zh : rel.en}
                     </span>
                   </div>
@@ -317,7 +314,7 @@ export function OntologyDossierPanel({
       {/* 6. Downstream Modern Derivatives */}
       <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 space-y-2.5">
         <div className="flex items-center justify-between">
-          <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[#366857]">
+          <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[var(--accent-sage)]">
             <ArrowDownRight className="h-3.5 w-3.5" />
             {l(
               `下游衍生与现代演化 (${downstreamLinks.length})`,
@@ -342,19 +339,13 @@ export function OntologyDossierPanel({
                   key={edge.id}
                   type="button"
                   onClick={() => onSelectNode(child.id)}
-                  className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-panel)] p-2.5 text-left hover:border-[#366857] transition-colors space-y-1"
+                  className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-2.5 text-left hover:border-[var(--accent-sage)] transition-colors space-y-1"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-[var(--ink-primary)]">
                       {locale === "zh" ? child.short_zh : child.short_en} →
                     </span>
-                    <span
-                      className="rounded px-1.5 py-0.5 text-[10px] font-medium"
-                      style={{
-                        backgroundColor: `${rel.color}18`,
-                        color: rel.color,
-                      }}
-                    >
+                    <span className="rounded bg-[var(--accent-sage-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent-sage)]">
                       {locale === "zh" ? rel.zh : rel.en}
                     </span>
                   </div>
@@ -383,12 +374,12 @@ export function OntologyDossierPanel({
               <Link
                 key={p.canonical_key}
                 href={paperHref(p.canonical_key)}
-                className="block rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-panel)] p-2.5 hover:border-[var(--accent-terracotta)] transition-colors"
+                className="block rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-2.5 hover:border-[var(--accent-terracotta)] transition-colors"
               >
                 <div className="flex items-center justify-between gap-2 text-[10.5px] text-[var(--ink-secondary)]">
                   <span className="font-mono">{p.published_ym}</span>
                   {p.has_review && (
-                    <span className="rounded bg-[#366857]/12 px-1.5 py-0.5 text-[10px] font-medium text-[#366857]">
+                    <span className="rounded bg-[var(--accent-sage-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent-sage)]">
                       {l("含 AI 精读", "AI Deep Read")}
                     </span>
                   )}

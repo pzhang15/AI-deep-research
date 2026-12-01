@@ -7,6 +7,7 @@ export interface PillarMeta {
   fullZh: string;
   fullEn: string;
   hex: string;
+  darkHex: string;
   softBg: string;
 }
 
@@ -20,6 +21,7 @@ export const PILLARS: PillarMeta[] = [
     fullZh: "序列架构、测试期记忆与潜空间深度",
     fullEn: "Sequence Architectures, Test-Time Memory & Latent Depth",
     hex: "#3B5B7E",
+    darkHex: "#7CB2EC",
     softBg: "#EEF2F6",
   },
   {
@@ -31,6 +33,7 @@ export const PILLARS: PillarMeta[] = [
     fullZh: "矩阵正交优化、缩放定律与可验证强化学习",
     fullEn: "Matrix Optimizers, Scaling Theory & Verifiable RL",
     hex: "#366857",
+    darkHex: "#69CCA9",
     softBg: "#EDF3F0",
   },
   {
@@ -42,6 +45,7 @@ export const PILLARS: PillarMeta[] = [
     fullZh: "潜空间预测世界模型与长程智能体交互",
     fullEn: "Latent Predictive World Models & Long-Horizon Agents",
     hex: "#A86434",
+    darkHex: "#EC9E65",
     softBg: "#F6EFE9",
   },
   {
@@ -53,6 +57,7 @@ export const PILLARS: PillarMeta[] = [
     fullZh: "神经可塑性恢复、上下文内学习与元优化",
     fullEn: "Neural Plasticity Repair, In-Context RL & Meta-Optimization",
     hex: "#68567A",
+    darkHex: "#BD9FE8",
     softBg: "#F1EFF4",
   },
   {
@@ -64,6 +69,7 @@ export const PILLARS: PillarMeta[] = [
     fullZh: "程序进化搜索、自动化科研与自修改智能体",
     fullEn: "Program Evolution, Automated Science & Self-Modifying Agents",
     hex: "#B44C3E",
+    darkHex: "#F08575",
     softBg: "#F7EEEC",
   },
 ];
@@ -74,6 +80,26 @@ export const PILLAR_MAP: Record<string, PillarMeta> = Object.fromEntries(
 
 export function getPillarMeta(id: string): PillarMeta {
   return PILLAR_MAP[id] || PILLARS[0];
+}
+
+export function pillarColor(pm: PillarMeta, isDark: boolean): string {
+  return isDark ? pm.darkHex : pm.hex;
+}
+
+const DARK_HEX_MAP: Record<string, string> = {
+  "#3B5B7E": "#7CB2EC",
+  "#366857": "#69CCA9",
+  "#A86434": "#EC9E65",
+  "#68567A": "#BD9FE8",
+  "#6B5284": "#C2A1F0",
+  "#B44C3E": "#F08575",
+  "#B85A3A": "#F28E6B",
+  "#9A6B2F": "#EAB95C",
+};
+
+export function themeHex(hex: string, isDark: boolean): string {
+  if (!isDark) return hex;
+  return DARK_HEX_MAP[hex.toUpperCase()] || DARK_HEX_MAP[hex] || hex;
 }
 
 export const SHACKLE_META: Record<

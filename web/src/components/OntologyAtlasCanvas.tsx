@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { OntologyEdge, OntologyEra, OntologyLane, OntologyNode } from "@/lib/api";
 import { useWorkbench } from "@/lib/i18n";
+import { themeHex } from "@/lib/pillars";
 
 export const ONTOLOGY_RELATION_META: Record<
   OntologyEdge["relation"],
@@ -79,7 +80,7 @@ export function OntologyAtlasCanvas({
   const isDark = resolvedTheme === "dark";
   const viewportRef = useRef<HTMLDivElement>(null);
 
-  const [scale, setScale] = useState(0.88);
+  const [scale, setScale] = useState(0.9);
   const [pan, setPan] = useState({ x: 18, y: 14 });
   const [isPanning, setIsPanning] = useState(false);
   const dragRef = useRef<{
@@ -91,20 +92,44 @@ export function OntologyAtlasCanvas({
   } | null>(null);
 
   const [collapsedLanes, setCollapsedLanes] = useState<Set<string>>(new Set());
-  const [maxEraIndex, setMaxEraIndex] = useState<number>(Math.max(0, eras.length - 1));
+  const [maxColIdx, setMaxColIdx] = useState<number>(Math.max(0, eras.length - 1));
   const [playing, setPlaying] = useState(false);
   const [showMinimap, setShowMinimap] = useState(true);
   const [canvasQuery, setCanvasQuery] = useState("");
   const [hoveredEdge, setHoveredEdge] = useState<OntologyEdge | null>(null);
   const [hoveredNode, setHoveredNode] = useState<OntologyNode | null>(null);
 
+  // Dynamically compact & re-render ONLY eras and lanes that survive filtering!
+  const activeEras = useMemo(() => {
+    if (eras.length === 0) return [];
+    const presentEraIndices = new Set(nodes.map((n) => n.era_index));
+    const nonEmpty = eras.filter((e) => presentEraIndices.has(e.index));
+    return nonEmpty.length > 0 ? nonEmpty : eras;
+  }, [eras, nodes]);
+
+  const activeLanes = useMemo(() => {
+    const presentLanes = new Set(nodes.map((n) => n.lane));
+    const nonEmpty = lanes.filter((ln) => presentLanes.has(ln.id));
+    return nonEmpty.length > 0 ? nonEmpty : lanes;
+  }, [lanes, nodes]);
+
   useEffect(() => {
-    setMaxEraIndex(Math.max(0, eras.length - 1));
-  }, [eras.length]);
+    setMaxColIdx(Math.max(0, activeEras.length - 1));
+  }, [activeEras.length]);
+
+  const eraIndexToCol = useMemo(() => {
+    const m = new Map<number, number>();
+    activeEras.forEach((era, idx) => m.set(era.index, idx));
+    return m;
+  }, [activeEras]);
 
   const timeFilteredNodes = useMemo(
-    () => nodes.filter((n) => n.era_index <= maxEraIndex),
-    [nodes, maxEraIndex]
+    () =>
+      nodes.filter((n) => {
+        const col = eraIndexToCol.get(n.era_index);
+        return col !== undefined && col <= maxColIdx;
+      }),
+    [nodes, eraIndexToCol, maxColIdx]
   );
 
   const visibleIdSet = useMemo(
@@ -120,33 +145,33 @@ export function OntologyAtlasCanvas({
   useEffect(() => {
     if (!playing) return;
     const id = window.setInterval(() => {
-      setMaxEraIndex((prev) => {
-        if (prev >= eras.length - 1) {
+      setMaxColIdx((prev) => {
+        if (prev >= activeEras.length - 1) {
           setPlaying(false);
-          return eras.length - 1;
+          return Math.max(0, activeEras.length - 1);
         }
         return prev + 1;
       });
     }, 1050);
     return () => window.clearInterval(id);
-  }, [playing, eras.length]);
+  }, [playing, activeEras.length]);
 
   const layout = useMemo(() => {
-    const leftRailW = 196;
+    const leftRailW = 200;
     const colW = 248;
     const headerH = 74;
-    const totalWidth = leftRailW + eras.length * colW + 44;
+    const totalWidth = leftRailW + Math.max(1, activeEras.length) * colW + 44;
 
-    const laneMeta = lanes.map((lane) => {
+    const laneMeta = activeLanes.map((lane) => {
       const collapsed = collapsedLanes.has(lane.id);
       const laneNodes = timeFilteredNodes.filter((n) => n.lane === lane.id);
       const cellCounts = new Map<number, number>();
       laneNodes.forEach((n) => {
-        const c = (cellCounts.get(n.era_index) || 0) + 1;
-        cellCounts.set(n.era_index, c);
+        const col = eraIndexToCol.get(n.era_index) ?? 0;
+        cellCounts.set(col, (cellCounts.get(col) || 0) + 1);
       });
       const maxStack = Math.max(1, ...Array.from(cellCounts.values()));
-      const height = collapsed ? 46 : Math.max(118, 30 + maxStack * 76);
+      const height = collapsed ? 46 : Math.max(116, 30 + maxStack * 76);
       return { lane, collapsed, laneNodes, height };
     });
 
@@ -165,14 +190,15 @@ export function OntologyAtlasCanvas({
     >();
 
     for (const band of laneBands) {
-      const byEra = new Map<number, OntologyNode[]>();
+      const byCol = new Map<number, OntologyNode[]>();
       for (const n of band.laneNodes) {
-        const col = Math.min(Math.max(0, n.era_index), eras.length - 1);
-        if (!byEra.has(col)) byEra.set(col, []);
-        byEra.get(col)!.push(n);
+        const col = eraIndexToCol.get(n.era_index) ?? 0;
+        if (!byCol.has(col)) byCol.set(col, []);
+        byCol.get(col)!.push(n);
       }
 
-      for (const [colIdx, cellNodes] of byEra.entries()) {
+      const lColor = themeHex(band.lane.hex, isDark);
+      for (const [colIdx, cellNodes] of byCol.entries()) {
         const cx = leftRailW + colIdx * colW + colW * 0.5;
         cellNodes.forEach((node, stackIdx) => {
           const cy = band.collapsed
@@ -180,7 +206,7 @@ export function OntologyAtlasCanvas({
             : band.top + 48 + stackIdx * 74;
           posMap.set(node.id, {
             node,
-            laneColor: band.lane.hex,
+            laneColor: lColor,
             x: cx,
             y: cy,
             collapsed: band.collapsed,
@@ -190,7 +216,7 @@ export function OntologyAtlasCanvas({
     }
 
     return { leftRailW, colW, headerH, totalWidth, totalHeight, laneBands, posMap };
-  }, [eras, lanes, timeFilteredNodes, collapsedLanes]);
+  }, [activeEras, activeLanes, timeFilteredNodes, collapsedLanes, eraIndexToCol, isDark]);
 
   const fitToViewport = useCallback(() => {
     const el = viewportRef.current;
@@ -198,42 +224,40 @@ export function OntologyAtlasCanvas({
     const rect = el.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
     const fitScale = Math.min(
-      (rect.width - 24) / layout.totalWidth,
-      (rect.height - 24) / layout.totalHeight,
+      (rect.width - 28) / layout.totalWidth,
+      (rect.height - 28) / layout.totalHeight,
       1.12
     );
-    const clamped = Math.max(0.45, Math.min(1.6, fitScale));
+    const clamped = Math.max(0.45, Math.min(1.5, fitScale));
     const nx = (rect.width - layout.totalWidth * clamped) * 0.5;
     const ny = Math.max(8, (rect.height - layout.totalHeight * clamped) * 0.5);
     setScale(clamped);
     setPan({ x: nx, y: ny });
   }, [layout.totalWidth, layout.totalHeight]);
 
+  // Re-fit smoothly whenever filtered subgraph dimensions or fullscreen state changes!
   useEffect(() => {
-    const t = window.setTimeout(fitToViewport, 50);
+    const t = window.setTimeout(fitToViewport, 45);
     return () => window.clearTimeout(t);
-  }, [isMaximized, fitToViewport]);
+  }, [isMaximized, fitToViewport, activeEras.length, activeLanes.length, nodes.length]);
 
-  const handleWheel = useCallback(
-    (e: WheelEvent) => {
-      e.preventDefault();
-      const el = viewportRef.current;
-      if (!el) return;
-      const rect = el.getBoundingClientRect();
-      const mx = e.clientX - rect.left;
-      const my = e.clientY - rect.top;
-      const factor = e.deltaY < 0 ? 1.09 : 0.91;
-      setScale((prevScale) => {
-        const nextScale = Math.max(0.42, Math.min(2.2, prevScale * factor));
-        setPan((prevPan) => ({
-          x: mx - ((mx - prevPan.x) / prevScale) * nextScale,
-          y: my - ((my - prevPan.y) / prevScale) * nextScale,
-        }));
-        return nextScale;
-      });
-    },
-    []
-  );
+  const handleWheel = useCallback((e: WheelEvent) => {
+    e.preventDefault();
+    const el = viewportRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    const factor = e.deltaY < 0 ? 1.09 : 0.91;
+    setScale((prevScale) => {
+      const nextScale = Math.max(0.42, Math.min(2.2, prevScale * factor));
+      setPan((prevPan) => ({
+        x: mx - ((mx - prevPan.x) / prevScale) * nextScale,
+        y: my - ((my - prevPan.y) / prevScale) * nextScale,
+      }));
+      return nextScale;
+    });
+  }, []);
 
   useEffect(() => {
     const el = viewportRef.current;
@@ -318,9 +342,9 @@ export function OntologyAtlasCanvas({
   };
 
   const relevantSet = useMemo(() => {
-    if (!focusId) return new Set<string>();
+    if (!focusId || !visibleIdSet.has(focusId)) return new Set<string>();
     return new Set<string>([focusId, ...ancestorIds, ...descendantIds]);
-  }, [focusId, ancestorIds, descendantIds]);
+  }, [focusId, visibleIdSet, ancestorIds, descendantIds]);
 
   const hasSpotlight = Boolean(focusId && relevantSet.size > 0);
 
@@ -332,8 +356,7 @@ export function OntologyAtlasCanvas({
     >
       {/* Top Interactive Ontology Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[var(--border-hairline)] bg-[var(--bg-panel)] px-3.5 py-2 text-xs">
-        <div className="flex flex-wrap items-center gap-3">
-          {/* In-Canvas Concept Search */}
+        <div className="flex flex-wrap items-center gap-2.5">
           <div className="relative flex items-center">
             <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[var(--ink-muted)]" />
             <input
@@ -342,16 +365,14 @@ export function OntologyAtlasCanvas({
               onChange={(e) => setCanvasQuery(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && matchedSearchIds.size > 0) {
-                  const first = Array.from(matchedSearchIds)[0];
-                  flyToNode(first);
+                  flyToNode(Array.from(matchedSearchIds)[0]);
                 }
               }}
-              placeholder={l("检索工具原语（如 InfoNCE、Muon、快权重）...", "Locate concept (e.g. InfoNCE, Muon, Fast Weights)...")}
-              className="w-56 sm:w-64 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] py-1 pl-8 pr-2.5 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--ink-primary)] focus:outline-none"
+              placeholder={l("画布内定位节点（回车跳转）...", "Fly to node (Enter)...")}
+              className="w-48 sm:w-56 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] py-1 pl-8 pr-2.5 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--ink-primary)] focus:outline-none"
             />
           </div>
 
-          {/* Demystify Modern Buzzwords Spotlight Toggle */}
           <button
             type="button"
             onClick={onToggleDemystify}
@@ -362,30 +383,15 @@ export function OntologyAtlasCanvas({
             }`}
           >
             <Sparkles className="h-3 w-3" />
-            <span>
-              {l("高亮 2025+ 合流新概念", "Highlight 2025+ Syntheses")}
-            </span>
+            <span>{l("聚光 2025+ 合流概念", "Spotlight 2025+")}</span>
           </button>
 
-          {/* Relation Legend */}
-          <div className="hidden 2xl:flex items-center gap-3 text-[11px] text-[var(--ink-secondary)]">
-            <span className="inline-flex items-center gap-1">
-              <span className="inline-block h-[2px] w-4 bg-[#3B5B7E]" />
-              {l("广义化升级", "Generalizes")}
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="inline-block h-[2px] w-4 border-t-2 border-dashed border-[#6B5284]" />
-              {l("跨脉重组", "Recombines")}
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="inline-block h-[2px] w-4 bg-[#B85A3A]" />
-              {l("突破瓶颈", "Fixes Bottleneck")}
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="inline-block h-[2px] w-4 border-t-2 border-dotted border-[#366857]" />
-              {l("数学对偶", "Dual Form")}
-            </span>
-          </div>
+          <span className="hidden xl:inline font-mono text-[11px] text-[var(--ink-muted)]">
+            {l(
+              `当前渲染：${nodes.length} 个节点 · ${edges.length} 条演化边 · ${activeLanes.length} 泳道`,
+              `Rendered: ${nodes.length} nodes · ${edges.length} edges · ${activeLanes.length} lanes`
+            )}
+          </span>
         </div>
 
         {/* Camera & Fullscreen Controls */}
@@ -396,7 +402,7 @@ export function OntologyAtlasCanvas({
               onClick={() => onSelectNode(null)}
               className="mr-1.5 rounded-md border border-[var(--accent-terracotta)]/40 bg-[var(--accent-terracotta-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--accent-terracotta)] hover:opacity-90"
             >
-              {l("显示全景工具谱系 ×", "Show Full Ontology ×")}
+              {l("取消聚焦 ×", "Clear Focus ×")}
             </button>
           )}
 
@@ -523,7 +529,7 @@ export function OntologyAtlasCanvas({
               refY="3"
               orient="auto"
             >
-              <path d="M0,0.6 L5.5,3 L0,5.4 z" fill="#9A968B" />
+              <path d="M0,0.6 L5.5,3 L0,5.4 z" fill={isDark ? "#9E9A8D" : "#8A867A"} />
             </marker>
             <marker
               id="ont-arrow-active"
@@ -533,7 +539,7 @@ export function OntologyAtlasCanvas({
               refY="3.5"
               orient="auto"
             >
-              <path d="M0,0.5 L6.2,3.5 L0,6.5 z" fill="#B85A3A" />
+              <path d="M0,0.5 L6.2,3.5 L0,6.5 z" fill={isDark ? "#F28E6B" : "#B85A3A"} />
             </marker>
             <marker
               id="ont-arrow-recombine"
@@ -543,15 +549,15 @@ export function OntologyAtlasCanvas({
               refY="3.5"
               orient="auto"
             >
-              <path d="M0,0.5 L6.2,3.5 L0,6.5 z" fill="#6B5284" />
+              <path d="M0,0.5 L6.2,3.5 L0,6.5 z" fill={isDark ? "#C2A1F0" : "#6B5284"} />
             </marker>
           </defs>
 
           <g transform={`translate(${pan.x}, ${pan.y}) scale(${scale})`}>
-            {/* Era Column Guides & Headers */}
-            {eras.map((era) => {
-              const x0 = layout.leftRailW + era.index * layout.colW;
-              const futureDim = era.index > maxEraIndex;
+            {/* Compact Filtered Era Column Guides & Headers */}
+            {activeEras.map((era, colIdx) => {
+              const x0 = layout.leftRailW + colIdx * layout.colW;
+              const futureDim = colIdx > maxColIdx;
               return (
                 <g key={era.index} opacity={futureDim ? 0.28 : 1}>
                   <rect
@@ -560,10 +566,10 @@ export function OntologyAtlasCanvas({
                     width={layout.colW}
                     height={layout.totalHeight}
                     fill={
-                      era.index % 2 === 1
+                      colIdx % 2 === 1
                         ? isDark
-                          ? "#171714"
-                          : "#F6F3EB"
+                          ? "#171715"
+                          : "#F5F2EA"
                         : isDark
                         ? "#121210"
                         : "#FAF8F4"
@@ -574,14 +580,14 @@ export function OntologyAtlasCanvas({
                     y1={0}
                     x2={x0}
                     y2={layout.totalHeight}
-                    stroke={isDark ? "#282824" : "#EAE6DC"}
+                    stroke={isDark ? "#2C2B26" : "#E6E2D6"}
                     strokeWidth={1}
                   />
                   <text
                     x={x0 + layout.colW * 0.5}
                     y={30}
                     textAnchor="middle"
-                    fill={isDark ? "#ECE9E0" : "#161614"}
+                    fill={isDark ? "#F5F3EC" : "#161614"}
                     fontSize="12"
                     fontWeight="600"
                   >
@@ -591,7 +597,7 @@ export function OntologyAtlasCanvas({
                     x={x0 + layout.colW * 0.5}
                     y={50}
                     textAnchor="middle"
-                    fill={isDark ? "#9E9A8F" : "#7D7A71"}
+                    fill={isDark ? "#B5B1A3" : "#6B6961"}
                     fontSize="10.2"
                   >
                     {locale === "zh" ? era.subtitle_zh : era.subtitle_en}
@@ -600,11 +606,12 @@ export function OntologyAtlasCanvas({
               );
             })}
 
-            {/* Swimlane Rows (5 Tool Families) */}
+            {/* Active Swimlane Rows */}
             {layout.laneBands.map((band) => {
               const midY = band.top + band.height * 0.5;
               const laneLabel = locale === "zh" ? band.lane.name_zh : band.lane.name_en;
               const laneDesc = locale === "zh" ? band.lane.desc_zh : band.lane.desc_en;
+              const lColor = themeHex(band.lane.hex, isDark);
               return (
                 <g key={band.lane.id}>
                   <line
@@ -612,7 +619,7 @@ export function OntologyAtlasCanvas({
                     y1={band.top}
                     x2={layout.totalWidth}
                     y2={band.top}
-                    stroke={isDark ? "#2D2C27" : "#E4E0D4"}
+                    stroke={isDark ? "#302F2A" : "#E4E0D4"}
                     strokeWidth={1}
                   />
                   <line
@@ -620,13 +627,12 @@ export function OntologyAtlasCanvas({
                     y1={midY}
                     x2={layout.totalWidth - 20}
                     y2={midY}
-                    stroke={band.lane.hex}
-                    strokeOpacity={band.collapsed ? 0.35 : 0.14}
+                    stroke={lColor}
+                    strokeOpacity={band.collapsed ? 0.45 : 0.2}
                     strokeWidth={band.collapsed ? 2.2 : 1.2}
                     strokeDasharray="3 5"
                   />
 
-                  {/* Clickable Left Swimlane Pill */}
                   <g
                     onClick={(e) => {
                       e.stopPropagation();
@@ -640,21 +646,20 @@ export function OntologyAtlasCanvas({
                       width={layout.leftRailW - 20}
                       height={band.height - 16}
                       rx={8}
-                      fill={isDark ? "#1C1C19" : "#FFFFFF"}
-                      fillOpacity={0.92}
-                      stroke={isDark ? "#32312B" : "#E6E2D6"}
+                      fill={isDark ? "#1F1E1B" : "#FFFFFF"}
+                      stroke={isDark ? "#3B3932" : "#E6E2D6"}
                       strokeWidth={1}
                     />
                     <circle
                       cx={24}
                       cy={band.collapsed ? midY : band.top + 28}
                       r={4.5}
-                      fill={band.lane.hex}
+                      fill={lColor}
                     />
                     <text
                       x={35}
                       y={band.collapsed ? midY + 4 : band.top + 32}
-                      fill={isDark ? "#ECE9E0" : "#161614"}
+                      fill={isDark ? "#F5F3EC" : "#161614"}
                       fontSize="11.5"
                       fontWeight="600"
                     >
@@ -664,7 +669,7 @@ export function OntologyAtlasCanvas({
                       <text
                         x={24}
                         y={band.top + 52}
-                        fill={isDark ? "#9E9A8F" : "#7D7A71"}
+                        fill={isDark ? "#B5B1A3" : "#7D7A71"}
                         fontSize="9.8"
                       >
                         {laneDesc.length > 18 ? `${laneDesc.slice(0, 17)}…` : laneDesc}
@@ -674,7 +679,7 @@ export function OntologyAtlasCanvas({
                       x={layout.leftRailW - 22}
                       y={band.collapsed ? midY + 4 : band.top + 32}
                       textAnchor="end"
-                      fill={isDark ? "#8E8A7F" : "#8A877E"}
+                      fill={isDark ? "#A4A093" : "#8A877E"}
                       fontSize="10"
                       fontFamily="JetBrains Mono, monospace"
                     >
@@ -704,21 +709,22 @@ export function OntologyAtlasCanvas({
               const isSpotlightEdge = hasSpotlight && activeEdgeIds.has(edge.id);
               const isHovered = hoveredEdge?.id === edge.id;
               const relMeta = ONTOLOGY_RELATION_META[edge.relation];
+              const baseRelColor = themeHex(relMeta.color, isDark);
 
-              let opacity = 0.48;
+              let opacity = isDark ? 0.58 : 0.48;
               if (hasSpotlight) {
-                opacity = isSpotlightEdge ? 0.96 : 0.08;
+                opacity = isSpotlightEdge ? 0.96 : 0.1;
               } else if (demystifyMode) {
-                opacity = dst.node.is_modern_synthesis ? 0.85 : 0.22;
+                opacity = dst.node.is_modern_synthesis ? 0.88 : 0.24;
               }
               if (isHovered) opacity = 1;
 
               const strokeColor =
                 isSpotlightEdge || isHovered
                   ? edge.relation === "recombines"
-                    ? "#6B5284"
-                    : "#B85A3A"
-                  : relMeta.color;
+                    ? themeHex("#6B5284", isDark)
+                    : themeHex("#B85A3A", isDark)
+                  : baseRelColor;
 
               const markerEnd =
                 isSpotlightEdge || isHovered
@@ -743,7 +749,7 @@ export function OntologyAtlasCanvas({
                     d={dPath}
                     fill="none"
                     stroke={strokeColor}
-                    strokeWidth={isSpotlightEdge || isHovered ? 2.4 : 1.45}
+                    strokeWidth={isSpotlightEdge || isHovered ? 2.5 : 1.5}
                     strokeDasharray={relMeta.dash}
                     opacity={opacity}
                     markerEnd={markerEnd}
@@ -751,22 +757,22 @@ export function OntologyAtlasCanvas({
                   {(isSpotlightEdge || isHovered) && !src.collapsed && !dst.collapsed && (
                     <g transform={`translate(${midX}, ${midY})`}>
                       <rect
-                        x={-36}
+                        x={-38}
                         y={-10}
-                        width={72}
-                        height={18}
+                        width={76}
+                        height={19}
                         rx={4}
-                        fill={isDark ? "#1E1E1B" : "#FAF8F4"}
+                        fill={isDark ? "#24231F" : "#FAF8F4"}
                         stroke={strokeColor}
-                        strokeOpacity={0.55}
-                        strokeWidth={0.9}
+                        strokeOpacity={0.75}
+                        strokeWidth={1}
                       />
                       <text
                         x={0}
-                        y={2.5}
+                        y={3}
                         textAnchor="middle"
-                        fill={isDark ? "#ECE9E0" : "#161614"}
-                        fontSize="9.2"
+                        fill={isDark ? "#F5F3EC" : "#161614"}
+                        fontSize="9.4"
                         fontWeight="600"
                       >
                         {deltaShort}
@@ -792,7 +798,7 @@ export function OntologyAtlasCanvas({
                   <g
                     key={node.id}
                     transform={`translate(${x}, ${y})`}
-                    opacity={isRelevant ? 1 : 0.18}
+                    opacity={isRelevant ? 1 : 0.2}
                     onClick={(e) => {
                       e.stopPropagation();
                       onSelectNode(node.id);
@@ -801,8 +807,8 @@ export function OntologyAtlasCanvas({
                   >
                     <circle
                       r={isFocus ? 7.5 : 5.5}
-                      fill={isFocus ? "#B85A3A" : laneColor}
-                      stroke={isDark ? "#1C1C19" : "#FFFFFF"}
+                      fill={isFocus ? themeHex("#B85A3A", isDark) : laneColor}
+                      stroke={isDark ? "#1D1D1A" : "#FFFFFF"}
                       strokeWidth={1.5}
                     />
                   </g>
@@ -818,7 +824,7 @@ export function OntologyAtlasCanvas({
                 <g
                   key={node.id}
                   transform={`translate(${x - w / 2}, ${y - h / 2})`}
-                  opacity={!isRelevant ? 0.14 : dimForDemystify ? 0.42 : 1}
+                  opacity={!isRelevant ? 0.16 : dimForDemystify ? 0.42 : 1}
                   onMouseEnter={() => setHoveredNode(node)}
                   onMouseLeave={() =>
                     setHoveredNode((prev) => (prev?.id === node.id ? null : prev))
@@ -838,9 +844,9 @@ export function OntologyAtlasCanvas({
                       height={h + 7}
                       rx={12}
                       fill="none"
-                      stroke={isSearchHit ? "#9A6B2F" : "#B85A3A"}
-                      strokeOpacity={isFocus ? 0.55 : 0.4}
-                      strokeWidth={1.8}
+                      stroke={isSearchHit ? themeHex("#9A6B2F", isDark) : themeHex("#B85A3A", isDark)}
+                      strokeOpacity={isFocus ? 0.65 : 0.45}
+                      strokeWidth={1.9}
                     />
                   )}
 
@@ -851,67 +857,62 @@ export function OntologyAtlasCanvas({
                     fill={
                       isFocus
                         ? isDark
-                          ? "#261B17"
+                          ? "#2C201B"
                           : "#FFFDF9"
                         : isDark
-                        ? "#1C1C19"
+                        ? "#201F1C"
                         : "#FFFFFF"
                     }
                     stroke={
                       isFocus
-                        ? "#B85A3A"
+                        ? themeHex("#B85A3A", isDark)
                         : isAncestor
-                        ? "#3B5B7E"
+                        ? themeHex("#3B5B7E", isDark)
                         : isDescendant
-                        ? "#366857"
+                        ? themeHex("#366857", isDark)
                         : isDark
-                        ? "#36352E"
+                        ? "#424038"
                         : "#DDD8CC"
                     }
-                    strokeWidth={isFocus ? 2 : isAncestor || isDescendant ? 1.5 : 1}
+                    strokeWidth={isFocus ? 2.1 : isAncestor || isDescendant ? 1.6 : 1.1}
                   />
 
-                  {/* Left family color accent */}
-                  <rect x={0} y={8} width={3.5} height={h - 16} rx={1.8} fill={laneColor} />
+                  <rect x={0} y={8} width={3.8} height={h - 16} rx={1.9} fill={laneColor} />
 
-                  {/* Modern synthesis indicator badge */}
                   {node.is_modern_synthesis && (
                     <circle
                       cx={w - 11}
                       cy={40}
                       r={3.5}
-                      fill="#B85A3A"
+                      fill={themeHex("#B85A3A", isDark)}
                     />
                   )}
 
-                  {/* Concept Moniker */}
                   <text
                     x={11}
                     y={20}
-                    fill={isDark ? "#F0EDE4" : "#161614"}
+                    fill={isDark ? "#F5F3EC" : "#161614"}
                     fontSize="11.5"
                     fontWeight="600"
                   >
                     {shortTitle.length > 15 ? `${shortTitle.slice(0, 14)}…` : shortTitle}
                   </text>
 
-                  {/* Year Badge */}
                   <text
                     x={w - 9}
                     y={19.5}
                     textAnchor="end"
-                    fill={isDark ? "#9E9A8F" : "#8A877E"}
+                    fill={isDark ? "#B5B1A3" : "#8A877E"}
                     fontSize="9.2"
                     fontFamily="JetBrains Mono, monospace"
                   >
                     {node.year_hint}
                   </text>
 
-                  {/* Essence Subtitle */}
                   <text
                     x={11}
                     y={39}
-                    fill={isDark ? "#A6A297" : "#6B6961"}
+                    fill={isDark ? "#C7C3B6" : "#6B6961"}
                     fontSize="9.8"
                   >
                     {subText.length > 17 ? `${subText.slice(0, 16)}…` : subText}
@@ -973,8 +974,8 @@ export function OntologyAtlasCanvas({
                   cx={x}
                   cy={y}
                   r={focusId === node.id ? 18 : 11}
-                  fill={focusId === node.id ? "#B85A3A" : laneColor}
-                  opacity={0.85}
+                  fill={focusId === node.id ? themeHex("#B85A3A", isDark) : laneColor}
+                  opacity={0.9}
                 />
               ))}
               {viewportRef.current && (
@@ -989,8 +990,8 @@ export function OntologyAtlasCanvas({
                     layout.totalHeight,
                     viewportRef.current.clientHeight / scale
                   )}
-                  fill="rgba(184, 90, 58, 0.08)"
-                  stroke="#B85A3A"
+                  fill="rgba(242, 142, 107, 0.12)"
+                  stroke={themeHex("#B85A3A", isDark)}
                   strokeWidth={12}
                 />
               )}
@@ -1005,8 +1006,8 @@ export function OntologyAtlasCanvas({
           <button
             type="button"
             onClick={() => {
-              if (!playing && maxEraIndex >= eras.length - 1) {
-                setMaxEraIndex(0);
+              if (!playing && maxColIdx >= activeEras.length - 1) {
+                setMaxColIdx(0);
               }
               setPlaying((v) => !v);
             }}
@@ -1029,18 +1030,18 @@ export function OntologyAtlasCanvas({
             <input
               type="range"
               min={0}
-              max={Math.max(0, eras.length - 1)}
-              value={maxEraIndex}
+              max={Math.max(0, activeEras.length - 1)}
+              value={Math.min(maxColIdx, Math.max(0, activeEras.length - 1))}
               onChange={(e) => {
                 setPlaying(false);
-                setMaxEraIndex(Number(e.target.value));
+                setMaxColIdx(Number(e.target.value));
               }}
               className="w-28 sm:w-36 accent-[#B85A3A] cursor-pointer"
             />
             <span className="font-mono text-[11px] text-[var(--ink-secondary)]">
               {locale === "zh"
-                ? eras[maxEraIndex]?.short_zh
-                : eras[maxEraIndex]?.short_en}
+                ? activeEras[maxColIdx]?.short_zh
+                : activeEras[maxColIdx]?.short_en}
             </span>
           </div>
         </div>
@@ -1060,8 +1061,8 @@ export function OntologyAtlasCanvas({
           ) : (
             <span>
               {l(
-                "点击任意工具节点查看「本质去魅 · 数学形式 · 思想源头与下游衍生」· 滚轮缩放 · 拖拽平移",
-                "Click any tool node to inspect Essence Demystified, canonical equation, classical roots & modern derivatives"
+                "左侧筛选栏可按家族/时期/关系裁剪并重排整张本体图 · 点击节点展开数学与去魅拆解",
+                "Use the left filter panel to prune & re-layout the ontology subgraph · Click any node for dossier"
               )}
             </span>
           )}

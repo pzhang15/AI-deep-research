@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { ArtifactItem, EraColumn, LineageEdgeItem, paperHref } from "@/lib/api";
 import { useWorkbench } from "@/lib/i18n";
-import { getPillarMeta, PILLARS, RELATION_META } from "@/lib/pillars";
+import { getPillarMeta, pillarColor, PILLARS, RELATION_META } from "@/lib/pillars";
 
 interface MetroLineageCanvasProps {
   eras: EraColumn[];
@@ -91,17 +91,38 @@ export function MetroLineageCanvas({
 
   // Interactive workbench controls
   const [collapsedLanes, setCollapsedLanes] = useState<Set<string>>(new Set());
-  const [maxEraIndex, setMaxEraIndex] = useState<number>(5);
+  // Dynamically compact & re-render ONLY eras that contain filtered nodes!
+  const activeEras = useMemo(() => {
+    if (eras.length === 0) return [];
+    const present = new Set(nodes.map((n) => n.era_index));
+    const filtered = eras.filter((e) => present.has(e.index));
+    return filtered.length > 0 ? filtered : eras;
+  }, [eras, nodes]);
+
+  const [maxColIdx, setMaxColIdx] = useState<number>(Math.max(0, activeEras.length - 1));
   const [playing, setPlaying] = useState(false);
   const [showMinimap, setShowMinimap] = useState(true);
   const [canvasQuery, setCanvasQuery] = useState("");
   const [hoveredEdge, setHoveredEdge] = useState<LineageEdgeItem | null>(null);
   const [hoveredNode, setHoveredNode] = useState<ArtifactItem | null>(null);
 
-  // Filter nodes & edges by active Temporal Horizon Scrubber
+  useEffect(() => {
+    setMaxColIdx(Math.max(0, activeEras.length - 1));
+  }, [activeEras.length]);
+
+  const eraIndexToCol = useMemo(() => {
+    const m = new Map<number, number>();
+    activeEras.forEach((e, idx) => m.set(e.index, idx));
+    return m;
+  }, [activeEras]);
+
   const timeFilteredNodes = useMemo(
-    () => nodes.filter((n) => n.era_index <= maxEraIndex),
-    [nodes, maxEraIndex]
+    () =>
+      nodes.filter((n) => {
+        const col = eraIndexToCol.get(n.era_index);
+        return col !== undefined && col <= maxColIdx;
+      }),
+    [nodes, eraIndexToCol, maxColIdx]
   );
 
   const visibleKeySet = useMemo(
@@ -126,7 +147,8 @@ export function MetroLineageCanvas({
     const cellMap = new Map<string, ArtifactItem[]>();
     timeFilteredNodes.forEach((n) => {
       if (collapsedLanes.has(n.primary_pillar)) return;
-      const key = `${n.primary_pillar}::${n.era_index}`;
+      const col = eraIndexToCol.get(n.era_index) ?? 0;
+      const key = `${n.primary_pillar}::${col}`;
       if (!cellMap.has(key)) cellMap.set(key, []);
       cellMap.get(key)!.push(n);
     });
@@ -153,12 +175,13 @@ export function MetroLineageCanvas({
       const laneNodeCount = timeFilteredNodes.filter(
         (n) => n.primary_pillar === pillar.id
       ).length;
+      const pHex = pillarColor(pillar, isDark);
 
       if (isCollapsed) {
         laneBands.push({
           id: pillar.id,
           name: locale === "zh" ? pillar.nameZh : pillar.nameEn,
-          hex: pillar.hex,
+          hex: pHex,
           y: cursorY,
           height: COLLAPSED_LANE_H,
           collapsed: true,
@@ -169,8 +192,8 @@ export function MetroLineageCanvas({
       }
 
       let maxStack = 1;
-      eras.forEach((era) => {
-        const count = cellMap.get(`${pillar.id}::${era.index}`)?.length || 0;
+      activeEras.forEach((_era, colIdx) => {
+        const count = cellMap.get(`${pillar.id}::${colIdx}`)?.length || 0;
         if (count > maxStack) maxStack = count;
       });
 
@@ -178,15 +201,15 @@ export function MetroLineageCanvas({
       laneBands.push({
         id: pillar.id,
         name: locale === "zh" ? pillar.nameZh : pillar.nameEn,
-        hex: pillar.hex,
+        hex: pHex,
         y: cursorY,
         height: laneHeight,
         collapsed: false,
         count: laneNodeCount,
       });
 
-      eras.forEach((era, colIdx) => {
-        const list = cellMap.get(`${pillar.id}::${era.index}`) || [];
+      activeEras.forEach((_era, colIdx) => {
+        const list = cellMap.get(`${pillar.id}::${colIdx}`) || [];
         if (list.length === 0) return;
         const totalStackH = (list.length - 1) * ROW_PITCH;
         const startCenterY = cursorY + laneHeight / 2 - totalStackH / 2;
@@ -208,10 +231,10 @@ export function MetroLineageCanvas({
       cursorY += laneHeight;
     });
 
-    const totalWidth = LEFT_GUTTER + eras.length * COL_WIDTH + 32;
+    const totalWidth = LEFT_GUTTER + Math.max(1, activeEras.length) * COL_WIDTH + 32;
     const totalHeight = cursorY + 28;
     return { laneBands, posMap, totalWidth, totalHeight };
-  }, [eras, nodes, timeFilteredNodes, collapsedLanes, locale]);
+  }, [activeEras, eraIndexToCol, nodes, timeFilteredNodes, collapsedLanes, locale, isDark]);
 
   // Fit-to-Viewport calculation
   const fitToViewport = useCallback(() => {
@@ -249,13 +272,13 @@ export function MetroLineageCanvas({
     [layout.posMap, scale, onSelectNode]
   );
 
-  // Auto-fit on mount and when Maximize toggles
+  // Auto-fit on mount, Maximize toggle, AND whenever filtered subgraph dimensions change!
   useEffect(() => {
     const id = setTimeout(() => fitToViewport(), 40);
     return () => clearTimeout(id);
-  }, [isMaximized, fitToViewport]);
+  }, [isMaximized, fitToViewport, activeEras.length, nodes.length]);
 
-  // Native non-passive wheel listener for smooth cursor-centered zoom & trackpad pan
+  // Native non-passive wheel listener for smooth cursor-centered zoom
   useEffect(() => {
     const el = viewportRef.current;
     if (!el) return;
@@ -307,16 +330,16 @@ export function MetroLineageCanvas({
   useEffect(() => {
     if (!playing) return;
     const timer = setInterval(() => {
-      setMaxEraIndex((prev) => {
-        if (prev >= eras.length - 1) {
+      setMaxColIdx((prev) => {
+        if (prev >= activeEras.length - 1) {
           setPlaying(false);
-          return eras.length - 1;
+          return Math.max(0, activeEras.length - 1);
         }
         return prev + 1;
       });
     }, 1050);
     return () => clearInterval(timer);
-  }, [playing, eras.length]);
+  }, [playing, activeEras.length]);
 
   const toggleLaneCollapse = (laneId: string) => {
     setCollapsedLanes((prev) => {
@@ -358,20 +381,20 @@ export function MetroLineageCanvas({
   return (
     <div className="card-elevated rounded-2xl overflow-hidden flex flex-col h-full">
       {/* Top Interactive Canvas Control Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[#EAE6DC] bg-[#F7F4EC]/85 px-4 py-2.5 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[var(--border-hairline)] bg-[var(--bg-panel)] px-4 py-2 text-xs">
         {/* Left: In-Canvas Spotlight Search & Legend */}
         <div className="flex flex-wrap items-center gap-3">
           <div className="relative">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#8A877E]" />
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--ink-muted)]" />
             <input
               type="text"
               value={canvasQuery}
               onChange={(e) => setCanvasQuery(e.target.value)}
               placeholder={l("定位站点 (如 Titans)...", "Jump to node...")}
-              className="w-44 rounded-lg border border-[#DFDBD0] bg-white py-1 pl-8 pr-2.5 text-xs text-[#161614] placeholder:text-[#9A978E] focus:border-[#B85A3A] focus:outline-none"
+              className="w-44 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] py-1 pl-8 pr-2.5 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent-terracotta)] focus:outline-none"
             />
             {quickSearchMatches.length > 0 && (
-              <div className="absolute left-0 top-full mt-1 z-30 w-64 rounded-xl border border-[#DFDBD0] bg-white p-1 shadow-lg">
+              <div className="absolute left-0 top-full mt-1 z-30 w-64 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-1 shadow-xl">
                 {quickSearchMatches.map((m) => (
                   <button
                     key={m.canonical_key}
@@ -380,12 +403,12 @@ export function MetroLineageCanvas({
                       setCanvasQuery("");
                       flyToNode(m.canonical_key);
                     }}
-                    className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-[#FAF8F4]"
+                    className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-[var(--bg-hover)]"
                   >
-                    <span className="font-medium text-[#161614] truncate">
+                    <span className="font-medium text-[var(--ink-primary)] truncate">
                       {m.short_moniker}
                     </span>
-                    <span className="font-mono text-[10px] text-[#8A877E]">
+                    <span className="font-mono text-[10px] text-[var(--ink-muted)]">
                       {m.published_ym}
                     </span>
                   </button>
@@ -394,23 +417,23 @@ export function MetroLineageCanvas({
             )}
           </div>
 
-          <div className="hidden md:flex items-center gap-3 text-[11px] text-[#6B6961]">
+          <div className="hidden xl:flex items-center gap-3 text-[11px] text-[var(--ink-secondary)]">
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-[2px] w-3.5 bg-[#4E4D48]" />
+              <span className="h-[2px] w-3.5 bg-[var(--ink-secondary)]" />
               {l("延续/合流", "Extends/Unifies")}
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-[2px] w-3.5 border-t-2 border-dashed border-[#B85A3A]" />
+              <span className="h-[2px] w-3.5 border-t-2 border-dashed border-[var(--accent-terracotta)]" />
               {l("跨脉嫁接", "Cross-Bridge")}
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-[2px] w-3.5 border-t-2 border-dotted border-[#9E3B33]" />
+              <span className="h-[2px] w-3.5 border-t-2 border-dotted border-[#D6685E]" />
               {l("范式争鸣", "Challenges")}
             </span>
           </div>
         </div>
 
-        {/* Right: Clear Focus, Zoom, Fit-to-View & Working Fullscreen Maximize */}
+        {/* Right: Clear Focus, Zoom, Fit-to-View & Fullscreen Maximize */}
         <div className="flex items-center gap-1">
           {(focusKey || compareKey) && (
             <button
@@ -419,9 +442,9 @@ export function MetroLineageCanvas({
                 onSelectNode(null, false);
                 onSetCompare(null);
               }}
-              className="mr-1.5 rounded-md border border-[#DFC5B9] bg-[#FBF4F0] px-2.5 py-1 text-[11px] font-medium text-[#B85A3A] hover:bg-[#F5E6DE]"
+              className="mr-1.5 rounded-md border border-[var(--accent-terracotta)]/40 bg-[var(--accent-terracotta-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--accent-terracotta)] hover:opacity-90"
             >
-              {l("显示全部脉络 ×", "Show All ×")}
+              {l("取消聚焦 ×", "Clear Focus ×")}
             </button>
           )}
 
@@ -429,49 +452,46 @@ export function MetroLineageCanvas({
             type="button"
             onClick={() => zoomStep(0.86)}
             title={l("缩小", "Zoom out")}
-            className="rounded-md p-1.5 text-[#6B6961] hover:bg-white hover:text-[#161614]"
+            className="rounded-md p-1.5 text-[var(--ink-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)]"
           >
             <ZoomOut className="h-3.5 w-3.5" />
           </button>
-          <span className="w-11 text-center font-mono text-[10.5px] text-[#6B6961]">
+          <span className="w-11 text-center font-mono text-[10.5px] text-[var(--ink-secondary)]">
             {Math.round(scale * 100)}%
           </span>
           <button
             type="button"
             onClick={() => zoomStep(1.16)}
             title={l("放大", "Zoom in")}
-            className="rounded-md p-1.5 text-[#6B6961] hover:bg-white hover:text-[#161614]"
+            className="rounded-md p-1.5 text-[var(--ink-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)]"
           >
             <ZoomIn className="h-3.5 w-3.5" />
           </button>
 
-          {/* Dedicated Fit-to-Viewport Button */}
           <button
             type="button"
             id="lineage-fit-btn"
             onClick={fitToViewport}
-            title={l("适配画布视口 (快捷键 0)", "Fit to viewport (Shortcut 0)")}
-            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] text-[#5A5852] hover:bg-white hover:text-[#161614]"
+            title={l("适配画布视口 (0)", "Fit to viewport (0)")}
+            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] text-[var(--ink-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)]"
           >
             <Scan className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">{l("适配", "Fit")}</span>
           </button>
 
-          {/* Minimap Toggle */}
           <button
             type="button"
             onClick={() => setShowMinimap((v) => !v)}
             title={l("开关导航小地图", "Toggle minimap")}
             className={`rounded-md p-1.5 transition-colors ${
               showMinimap
-                ? "bg-white text-[#161614] shadow-2xs"
-                : "text-[#7D7A71] hover:bg-white"
+                ? "bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-2xs"
+                : "text-[var(--ink-muted)] hover:bg-[var(--bg-surface)]"
             }`}
           >
             <MapIcon className="h-3.5 w-3.5" />
           </button>
 
-          {/* TRUE Fullscreen Maximize / Restore Button (Fixed!) */}
           <button
             type="button"
             id="lineage-maximize-btn"
@@ -479,12 +499,12 @@ export function MetroLineageCanvas({
             title={
               isMaximized
                 ? l("退出全屏画布 (F / Esc)", "Exit fullscreen (F / Esc)")
-                : l("全屏最大化画布 (快捷键 F)", "Maximize canvas fullscreen (Shortcut F)")
+                : l("全屏最大化画布 (F)", "Maximize canvas fullscreen (F)")
             }
             className={`ml-1 inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors ${
               isMaximized
-                ? "border-[#161614] bg-[#161614] text-[#FAF8F4]"
-                : "border-[#DFDBD0] bg-white text-[#161614] hover:border-[#161614]"
+                ? "border-[var(--ink-primary)] bg-[var(--ink-primary)] text-[var(--bg-canvas)]"
+                : "border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--ink-primary)] hover:border-[var(--ink-primary)]"
             }`}
           >
             {isMaximized ? (
@@ -675,9 +695,9 @@ export function MetroLineageCanvas({
             {l("研究泳道 \\ 发表时期", "Streams \\ Era")}
           </text>
 
-          {eras.map((era, colIdx) => {
+          {activeEras.map((era, colIdx) => {
             const colX = LEFT_GUTTER + colIdx * COL_WIDTH;
-            const dimmedEra = era.index > maxEraIndex;
+            const dimmedEra = colIdx > maxColIdx;
             const subLabel =
               locale === "zh"
                 ? era.label.split("·")[1]?.trim() || era.label
@@ -689,7 +709,7 @@ export function MetroLineageCanvas({
                   y1={0}
                   x2={colX}
                   y2={layout.totalHeight}
-                  stroke={isDark ? "#282721" : "#EAE6DC"}
+                  stroke={isDark ? "#2C2B26" : "#EAE6DC"}
                   strokeWidth={1}
                   strokeDasharray={colIdx === 0 ? undefined : "3 4"}
                 />
@@ -697,7 +717,7 @@ export function MetroLineageCanvas({
                   x={colX + COL_WIDTH / 2}
                   y={23}
                   textAnchor="middle"
-                  fill={isDark ? "#EDEAE2" : "#161614"}
+                  fill={isDark ? "#F5F3EC" : "#161614"}
                   fontSize="12"
                   fontWeight={600}
                   fontFamily="JetBrains Mono, monospace"
@@ -708,7 +728,7 @@ export function MetroLineageCanvas({
                   x={colX + COL_WIDTH / 2}
                   y={39}
                   textAnchor="middle"
-                  fill={isDark ? "#8E8A7F" : "#8A877E"}
+                  fill={isDark ? "#B5B1A3" : "#8A877E"}
                   fontSize="10"
                 >
                   {subLabel}
@@ -753,18 +773,18 @@ export function MetroLineageCanvas({
 
             const strokeColor = isBridge
               ? isDark
-                ? "#DF7D5B"
+                ? "#F28E6B"
                 : "#B85A3A"
               : isChallenge
               ? isDark
-                ? "#D6685E"
+                ? "#E87A70"
                 : "#9E3B33"
               : hasSpotlight && isEdgeActive
               ? isDark
-                ? "#EDEAE2"
+                ? "#F5F3EC"
                 : "#161614"
               : isDark
-              ? "#7E7A70"
+              ? "#949083"
               : "#7A776E";
 
             const dash = isBridge ? "6 3.5" : isChallenge ? "3 3" : undefined;
@@ -773,8 +793,8 @@ export function MetroLineageCanvas({
                 ? 0.96
                 : 0.12
               : isBridge
-              ? 0.78
-              : 0.68;
+              ? 0.82
+              : 0.7;
 
             const shortLbl = edgeShortDelta(edge);
 
@@ -819,14 +839,14 @@ export function MetroLineageCanvas({
                       width={152}
                       height={19}
                       rx={5}
-                      fill={isDark ? "#23221D" : "#FFFDF9"}
+                      fill={isDark ? "#24231F" : "#FFFDF9"}
                       stroke={
                         isBridge
                           ? isDark
-                            ? "#7E4B39"
+                            ? "#8E5540"
                             : "#DFC5B9"
                           : isDark
-                          ? "#3A3830"
+                          ? "#46443C"
                           : "#DCD8CC"
                       }
                       strokeWidth={1}
@@ -835,7 +855,7 @@ export function MetroLineageCanvas({
                       x={0}
                       y={3}
                       textAnchor="middle"
-                      fill={isDark ? "#DFDCD3" : "#2E2D2A"}
+                      fill={isDark ? "#F5F3EC" : "#2E2D2A"}
                       fontSize="9.5"
                     >
                       {shortLbl.length > 18
@@ -851,6 +871,7 @@ export function MetroLineageCanvas({
           {/* 4. Station Nodes */}
           {Array.from(layout.posMap.values()).map(({ item, x, y, w, h }) => {
             const pm = getPillarMeta(item.primary_pillar);
+            const pHex = pillarColor(pm, isDark);
             const isFocus = focusKey === item.canonical_key;
             const isCompare = compareKey === item.canonical_key;
             const isInChain = !hasSpotlight || relevantKeys.has(item.canonical_key);
@@ -882,10 +903,10 @@ export function MetroLineageCanvas({
                     stroke={
                       isCompare
                         ? isDark
-                          ? "#6C9AD0"
+                          ? "#82B6EC"
                           : "#3B5B7E"
                         : isDark
-                        ? "#DF7D5B"
+                        ? "#F28E6B"
                         : "#B85A3A"
                     }
                     strokeWidth={1.9}
@@ -898,10 +919,10 @@ export function MetroLineageCanvas({
                   fill={
                     isDark
                       ? isFocus
-                        ? "#2A211D"
+                        ? "#2D211C"
                         : isCompare
-                        ? "#1E2630"
-                        : "#21211C"
+                        ? "#1F2833"
+                        : "#21201C"
                       : isFocus
                       ? "#FFF9F6"
                       : isCompare
@@ -911,30 +932,30 @@ export function MetroLineageCanvas({
                   stroke={
                     isFocus
                       ? isDark
-                        ? "#DF7D5B"
+                        ? "#F28E6B"
                         : "#B85A3A"
                       : isCompare
                       ? isDark
-                        ? "#6C9AD0"
+                        ? "#82B6EC"
                         : "#3B5B7E"
                       : isFoundational
                       ? isDark
-                        ? "#9E9A8E"
+                        ? "#B8B4A7"
                         : "#2E2D2A"
                       : isDark
-                      ? "#38362F"
+                      ? "#424038"
                       : "#D8D3C6"
                   }
                   strokeWidth={
-                    isFocus || isCompare ? 1.65 : isFoundational ? 1.45 : 1
+                    isFocus || isCompare ? 1.75 : isFoundational ? 1.45 : 1.05
                   }
                 />
 
-                <circle cx={12} cy={17} r={3.5} fill={pm.hex} />
+                <circle cx={12} cy={17} r={3.5} fill={pHex} />
                 <text
                   x={21}
                   y={20.5}
-                  fill={isDark ? "#EDEAE2" : "#161614"}
+                  fill={isDark ? "#F5F3EC" : "#161614"}
                   fontSize="12"
                   fontWeight={600}
                 >
@@ -946,14 +967,14 @@ export function MetroLineageCanvas({
                   x={w - 9}
                   y={19.5}
                   textAnchor="end"
-                  fill={isDark ? "#8E8A7F" : "#8A877E"}
+                  fill={isDark ? "#B5B1A3" : "#8A877E"}
                   fontSize="9.5"
                   fontFamily="JetBrains Mono, monospace"
                 >
                   {item.published_ym.slice(2)}
                 </text>
 
-                <text x={12} y={37} fill={isDark ? "#9E9A8F" : "#6B6961"} fontSize="10">
+                <text x={12} y={37} fill={isDark ? "#C7C3B6" : "#6B6961"} fontSize="10">
                   {subLabel.length > 16 ? `${subLabel.slice(0, 15)}…` : subLabel}
                 </text>
                 {item.has_review && (
@@ -961,7 +982,7 @@ export function MetroLineageCanvas({
                     cx={w - 11}
                     cy={35}
                     r={3}
-                    fill={isDark ? "#62A88E" : "#366857"}
+                    fill={isDark ? "#6FD0AE" : "#366857"}
                   />
                 )}
               </g>
@@ -994,7 +1015,7 @@ export function MetroLineageCanvas({
                 <button
                   type="button"
                   onClick={() => onSetCompare(hoveredNode.canonical_key)}
-                  className="inline-flex items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-panel)] px-2 py-0.5 font-medium text-[#3B5B7E] hover:border-[#3B5B7E]"
+                  className="inline-flex items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-panel)] px-2 py-0.5 font-medium text-[var(--accent-slate)] hover:border-[var(--accent-slate)]"
                 >
                   <GitCompare className="h-3 w-3" />
                   <span>{l("与当前焦点对比", "Compare")}</span>
@@ -1026,7 +1047,7 @@ export function MetroLineageCanvas({
               });
             }}
             title={l("点击小地图快速跳转视口", "Click minimap to jump viewport")}
-            className="absolute right-3.5 bottom-3.5 z-20 w-44 rounded-lg border border-[#D8D3C6] bg-[#FAF8F4]/92 p-1.5 shadow-sm backdrop-blur-xs cursor-crosshair"
+            className="absolute right-3.5 bottom-3.5 z-20 w-44 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-panel)]/92 p-1.5 shadow-sm backdrop-blur-xs cursor-crosshair"
           >
             <svg
               viewBox={`0 0 ${layout.totalWidth} ${layout.totalHeight}`}
@@ -1041,9 +1062,13 @@ export function MetroLineageCanvas({
                     cy={y}
                     r={focusKey === item.canonical_key ? 18 : 11}
                     fill={
-                      focusKey === item.canonical_key ? "#B85A3A" : pm.hex
+                      focusKey === item.canonical_key
+                        ? isDark
+                          ? "#F28E6B"
+                          : "#B85A3A"
+                        : pillarColor(pm, isDark)
                     }
-                    opacity={0.85}
+                    opacity={0.9}
                   />
                 );
               })}
@@ -1059,8 +1084,8 @@ export function MetroLineageCanvas({
                     layout.totalHeight,
                     viewportRef.current.clientHeight / scale
                   )}
-                  fill="rgba(184, 90, 58, 0.08)"
-                  stroke="#B85A3A"
+                  fill="rgba(242, 142, 107, 0.12)"
+                  stroke={isDark ? "#F28E6B" : "#B85A3A"}
                   strokeWidth={12}
                 />
               )}
@@ -1070,27 +1095,26 @@ export function MetroLineageCanvas({
       </div>
 
       {/* Bottom Temporal Horizon Scrubber & Edge Readout Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-[#EAE6DC] bg-white px-4 py-2.5 text-xs">
-        {/* Temporal Playback & Scrubber */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-2.5 text-xs">
         <div className="flex items-center gap-3">
           <button
             type="button"
             onClick={() => {
-              if (!playing && maxEraIndex >= eras.length - 1) {
-                setMaxEraIndex(0);
+              if (!playing && maxColIdx >= activeEras.length - 1) {
+                setMaxColIdx(0);
               }
               setPlaying((v) => !v);
             }}
-            className="inline-flex items-center gap-1 rounded-lg border border-[#DFDBD0] bg-[#FAF8F4] px-2.5 py-1 text-[11px] font-medium text-[#161614] hover:border-[#161614]"
+            className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-panel)] px-2.5 py-1 text-[11px] font-medium text-[var(--ink-primary)] hover:border-[var(--ink-primary)]"
           >
             {playing ? (
               <>
-                <Pause className="h-3 w-3 text-[#B85A3A]" />
+                <Pause className="h-3 w-3 text-[var(--accent-terracotta)]" />
                 <span>{l("暂停回放", "Pause")}</span>
               </>
             ) : (
               <>
-                <Play className="h-3 w-3 text-[#B85A3A]" />
+                <Play className="h-3 w-3 text-[var(--accent-terracotta)]" />
                 <span>{l("演化回放", "Play Timeline")}</span>
               </>
             )}
@@ -1100,26 +1124,27 @@ export function MetroLineageCanvas({
             <input
               type="range"
               min={0}
-              max={Math.max(0, eras.length - 1)}
-              value={maxEraIndex}
+              max={Math.max(0, activeEras.length - 1)}
+              value={Math.min(maxColIdx, Math.max(0, activeEras.length - 1))}
               onChange={(e) => {
                 setPlaying(false);
-                setMaxEraIndex(Number(e.target.value));
+                setMaxColIdx(Number(e.target.value));
               }}
               className="w-28 sm:w-36 accent-[#B85A3A] cursor-pointer"
             />
-            <span className="font-mono text-[11px] text-[#5A5852]">
+            <span className="font-mono text-[11px] text-[var(--ink-secondary)]">
               {l("至 ", "Up to ")}
-              <strong>{eras[maxEraIndex]?.short || "2025+"}</strong>
+              <strong className="text-[var(--ink-primary)]">
+                {activeEras[maxColIdx]?.short || "2025+"}
+              </strong>
             </span>
           </div>
         </div>
 
-        {/* Live Edge Hover or Interaction Tip */}
-        <div className="truncate text-[11.5px] text-[#6B6961]">
+        <div className="truncate text-[11.5px] text-[var(--ink-secondary)]">
           {hoveredEdge ? (
-            <span className="text-[#161614]">
-              <strong className="text-[#B85A3A] mr-1.5">
+            <span className="text-[var(--ink-primary)]">
+              <strong className="text-[var(--accent-terracotta)] mr-1.5">
                 [
                 {locale === "zh"
                   ? RELATION_META[hoveredEdge.relation_type]?.zh
@@ -1131,8 +1156,8 @@ export function MetroLineageCanvas({
           ) : (
             <span>
               {l(
-                "拖拽平移 · 滚轮光标缩放 · 点击节点溯源 · 按住 Shift 点击第二节点开启双篇对比",
-                "Drag to pan · Scroll to zoom · Click node to trace · Shift+Click second node to compare"
+                "左侧筛选栏可按范式/时期/标签重绘整张演化子图 · 点击溯源 · Shift+点击双篇机制对比",
+                "Use the left filter panel to prune & re-layout the lineage subgraph · Shift+Click to diff two works"
               )}
             </span>
           )}

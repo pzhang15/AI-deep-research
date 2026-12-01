@@ -162,16 +162,18 @@ def add_custom_source(body: CustomSourceCreateRequest):
     with session_scope() as session:
         custom_list: list[dict[str, Any]] = _get_json_setting(session, "custom_sources", [])
         sid = f"custom_{slug}_{len(custom_list) + 1}"
+        valid_kinds = {"rss", "arxiv", "openalex", "dblp", "s2_search", "openreview"}
         entry = {
             "id": sid,
             "family": body.family or "custom",
             "name": body.name.strip(),
             "name_en": body.name.strip(),
             "lang": "zh" if body.lang == "zh" else "en",
-            "kind": body.kind if body.kind in ("rss", "arxiv") else "rss",
+            "kind": body.kind if body.kind in valid_kinds else "rss",
             "url": body.url.strip(),
             "enabled": True,
             "query_terms": body.query_terms,
+            "queries": body.query_terms,
         }
         custom_list.append(entry)
         _save_json_setting(session, "custom_sources", custom_list)

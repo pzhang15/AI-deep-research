@@ -24,7 +24,7 @@ export default function RootLayout({
           rel="stylesheet"
         />
       </head>
-      <body className="bg-[#FAF8F4] text-[#161614] antialiased selection:bg-[#EFE4DC] selection:text-[#161614]">
+      <body className="bg-[var(--bg-canvas)] text-[var(--ink-primary)] antialiased selection:bg-[var(--accent-terracotta-soft)] selection:text-[var(--ink-primary)]">
         <WorkbenchProvider>
           <AppShell>{children}</AppShell>
         </WorkbenchProvider>

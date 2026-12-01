@@ -9,6 +9,8 @@ __pycache__/
 # Local runtime state (reproducible via `uv run research init && radar`)
 data/*.db
 data/*.db-journal
+data/*.db-wal
+data/*.db-shm
 cache/
 vault/
 

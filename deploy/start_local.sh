@@ -7,8 +7,20 @@ cd "${ROOT_DIR}"
 echo "==> [1/4] Syncing Python environment (uv)..."
 uv sync --extra gcp
 
-echo "==> [2/4] Upgrading SQLite schema, backfilling highlights & briefings..."
+echo "==> [2/4] Upgrading SQLite WAL schema, backfilling highlights & checking corpus..."
 uv run research init
+uv run python -c "
+from sqlalchemy import select
+from ai_deep_research.db import session_scope
+from ai_deep_research.models import TechArtifact
+from ai_deep_research.ingestors.radar import run_radar_ingestion
+with session_scope() as s:
+    cnt = len(s.scalars(select(TechArtifact.id).where(TechArtifact.is_filtered_out.is_(False))).all())
+    if cnt < 50:
+        print(f'    Bootstrapping multi-source research corpus (current={cnt})...')
+        res = run_radar_ingestion(s)
+        print(f'    Harvested +{res[\"new_inserted\"]} papers -> {res[\"total_active_corpus\"]} active papers!')
+" || true
 
 # Cleanly stop any stale backend on :8000 before starting fresh API
 if lsof -ti tcp:8000 >/dev/null 2>&1; then

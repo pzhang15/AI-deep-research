@@ -135,8 +135,15 @@ def radar_stats():
             entry["top_scores"] = scs[:8]
             del entry["scores"]
 
+        from ai_deep_research.ingestors.radar import get_effective_sources
+
+        eff_sources = get_effective_sources(session)
+        enabled_sources_count = sum(1 for s in eff_sources if s.get("enabled", True))
+
         return {
-            "sources_scanned": max(sources_count, 4),
+            "sources_scanned": max(sources_count, enabled_sources_count),
+            "enabled_sources_count": enabled_sources_count,
+            "total_sources_count": len(eff_sources),
             "total_kept": len(kept),
             "deep_dive_count": len(deep_dive_queue),
             "radar_count": len(radar_tier),

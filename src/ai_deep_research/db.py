@@ -13,15 +13,29 @@ _engine: Engine | None = None
 _session_factory: sessionmaker[Session] | None = None
 
 
+def _configure_sqlite_engine(eng: Engine) -> Engine:
+    from sqlalchemy import event
+
+    if eng.dialect.name == "sqlite":
+        @event.listens_for(eng, "connect")
+        def _set_sqlite_pragma(dbapi_conn, _conn_record) -> None:
+            cursor = dbapi_conn.cursor()
+            cursor.execute("PRAGMA journal_mode=WAL")
+            cursor.execute("PRAGMA synchronous=NORMAL")
+            cursor.execute("PRAGMA busy_timeout=15000")
+            cursor.close()
+    return eng
+
+
 def get_engine(database_url: str | None = None) -> Engine:
     global _engine
     if database_url:
-        connect_args = {"check_same_thread": False} if database_url.startswith("sqlite") else {}
-        return create_engine(database_url, future=True, connect_args=connect_args)
+        connect_args = {"check_same_thread": False, "timeout": 15} if database_url.startswith("sqlite") else {}
+        return _configure_sqlite_engine(create_engine(database_url, future=True, connect_args=connect_args))
     if _engine is None:
         url = settings.resolved_database_url
-        connect_args = {"check_same_thread": False} if url.startswith("sqlite") else {}
-        _engine = create_engine(url, future=True, connect_args=connect_args)
+        connect_args = {"check_same_thread": False, "timeout": 15} if url.startswith("sqlite") else {}
+        _engine = _configure_sqlite_engine(create_engine(url, future=True, connect_args=connect_args))
     return _engine
 
 
@@ -115,6 +129,16 @@ def init_db(database_url: str | None = None) -> Engine:
             # Purge legacy non-AI regex/abstract dumps (`structural_dossier`) so only AI-distilled monographs remain
             conn.exec_driver_sql(
                 "DELETE FROM deep_reviews WHERE review_mode = 'structural_dossier'"
+            )
+            # Production query indexes for fast multi-thousand paper filtering & sorting
+            conn.exec_driver_sql(
+                "CREATE INDEX IF NOT EXISTS ix_tech_artifacts_kept_pub ON tech_artifacts (is_filtered_out, published_at DESC)"
+            )
+            conn.exec_driver_sql(
+                "CREATE INDEX IF NOT EXISTS ix_tech_artifacts_pillar ON tech_artifacts (primary_pillar)"
+            )
+            conn.exec_driver_sql(
+                "CREATE INDEX IF NOT EXISTS ix_source_runs_sid_ran ON source_runs (source_id, ran_at DESC)"
             )
     return engine
 

@@ -108,6 +108,7 @@ export interface ArtifactItem {
   shackles: string[];
   semantic_tags?: PaperSemanticTag[];
   custom_tags?: string[];
+  source_channels?: string[];
   subtopic_id: string;
   subtopic: string;
   subtopic_en: string;
@@ -181,12 +182,22 @@ export interface ResearchBriefingData {
 export interface PapersFeedResponse {
   items: ArtifactItem[];
   total: number;
+  total_matching?: number;
+  total_corpus?: number;
+  offset?: number;
+  limit?: number;
   facets: {
+    streams?: Record<string, number>;
+    eras?: Record<string, number>;
+    sources?: Record<string, number>;
     subtopics: Record<string, number>;
     shackles: Record<string, number>;
     tags?: PaperTagFacet[];
     deep_read_count: number;
     bookmarked_count: number;
+    with_code_count?: number;
+    with_notes_count?: number;
+    bilingual_count?: number;
   };
 }
 
@@ -253,6 +264,8 @@ export interface RecentDossierItem {
 
 export interface RadarStats {
   sources_scanned: number;
+  enabled_sources_count?: number;
+  total_sources_count?: number;
   total_kept?: number;
   deep_dive_count: number;
   radar_count: number;
@@ -509,6 +522,71 @@ export interface KnowledgeOntologyResponse {
   lanes: OntologyLane[];
   nodes: OntologyNode[];
   edges: OntologyEdge[];
+}
+
+export interface PipelineConfigData {
+  scale_profile: string;
+  arxiv_max_per_source: number;
+  arxiv_page_size: number;
+  openalex_per_query: number;
+  dblp_per_query: number;
+  s2_search_per_query: number;
+  openreview_per_query: number;
+  s2_citations_per_seed: number;
+  openalex_citations_per_seed: number;
+  hf_backfill_weeks: number;
+  hf_per_day_limit: number;
+  github_per_query: number;
+  hn_per_query: number;
+  rss_limit_per_feed: number;
+  concurrency: number;
+  request_timeout_sec: number;
+  min_admission_score: number;
+  require_abstract_min_chars: number;
+  auto_wire_lineage: boolean;
+  auto_distill_headlines: boolean;
+  custom_negative_keywords: string[];
+  custom_boost_keywords: string[];
+  auto_sync_enabled: boolean;
+  auto_sync_interval_hours: number;
+}
+
+export interface PipelineConsoleResponse {
+  config: PipelineConfigData;
+  presets: Record<string, { label_zh: string; label_en: string; [k: string]: unknown }>;
+  families: Array<{ id: string; name_zh: string; name_en: string }>;
+  sources: Array<WorkbenchSourceItem & { query_count: number }>;
+  corpus: {
+    total_in_db: number;
+    kept_papers: number;
+    seed_papers: number;
+    harvested_papers: number;
+    quarantined_count: number;
+    lineage_edges: number;
+    enabled_sources: number;
+    total_sources: number;
+    by_channel: Record<string, number>;
+    by_pillar: Record<string, number>;
+  };
+  recent_runs: Array<{
+    id: number;
+    source_id: string;
+    source_name: string;
+    lang: string;
+    status: string;
+    items_fetched: number;
+    items_kept: number;
+    items_filtered: number;
+    error_message: string | null;
+    ran_at: string | null;
+  }>;
+  quarantine_items: ArtifactItem[];
+  runtime: {
+    database_backend: string;
+    vertex_ready: boolean;
+    triage_model: string;
+    deep_read_model: string;
+  };
 }
 
 export function paperHref(canonicalKey: string): string {

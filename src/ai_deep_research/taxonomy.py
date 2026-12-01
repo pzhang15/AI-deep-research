@@ -32,11 +32,20 @@ def load_taxonomy(path: Path | None = None) -> dict[str, Any]:
         return yaml.safe_load(fh)
 
 
-@lru_cache(maxsize=1)
+_sources_cache: tuple[float, dict[str, Any]] | None = None
+
+
 def load_sources_config(path: Path | None = None) -> dict[str, Any]:
+    global _sources_cache
     target = path or (settings.config_dir / "sources.yaml")
+    mtime = target.stat().st_mtime
+    if path is None and _sources_cache is not None and _sources_cache[0] == mtime:
+        return _sources_cache[1]
     with target.open("r", encoding="utf-8") as fh:
-        return yaml.safe_load(fh)
+        data = yaml.safe_load(fh)
+    if path is None:
+        _sources_cache = (mtime, data)
+    return data
 
 
 def classify_and_score(
@@ -48,6 +57,9 @@ def classify_and_score(
     zh_mentions: list[dict[str, Any]] | None = None,
     hf_upvotes: int = 0,
     hn_points: int = 0,
+    custom_negative_keywords: list[str] | None = None,
+    custom_boost_keywords: list[str] | None = None,
+    min_admission_score: float = 0.0,
 ) -> ClassificationResult:
     """Classify an artifact into the 5 ASI pillars, apply the anti-noise gate, and compute 3D scores."""
     tax = load_taxonomy()
@@ -74,13 +86,26 @@ def classify_and_score(
         if hits:
             matched_keywords[pillar_id] = hits
 
+    custom_boost_bonus = 0.0
+    for bkw in custom_boost_keywords or []:
+        if bkw.strip() and bkw.strip().lower() in text:
+            custom_boost_bonus += 12.0
+            strong_hits_total += 1
+
     # Anti-inference / anti-wrapper negative filter gateway
     neg_cfg = tax.get("negative_filters", {})
     override_threshold = int(neg_cfg.get("override_if_strong_pillar_hits", 2))
     is_filtered_out = False
     filter_reason: str | None = None
 
-    if strong_hits_total < override_threshold:
+    for cneg in custom_negative_keywords or []:
+        pat = cneg.strip().lower()
+        if pat and pat in text and strong_hits_total < override_threshold:
+            is_filtered_out = True
+            filter_reason = f"[custom_blocklist] Matched '{cneg.strip()}'"
+            break
+
+    if not is_filtered_out and strong_hits_total < override_threshold:
         for bucket_name in ("inference_serving", "shallow_wrapper"):
             bucket = neg_cfg.get(bucket_name, {})
             for pat in bucket.get("patterns", []):
@@ -113,7 +138,7 @@ def classify_and_score(
         shackles.append("static_weights")
 
     # 3-Dimensional scoring (0-100 each)
-    top_pillar_raw = ranked[0][1] if ranked else 0.0
+    top_pillar_raw = (ranked[0][1] if ranked else 0.0) + custom_boost_bonus
     cross_pillar_bonus = 10.0 * len(secondary_pillars)
     paradigm_score = min(98.0, round(38.0 + top_pillar_raw * 1.15 + cross_pillar_bonus, 1))
 
@@ -148,6 +173,10 @@ def classify_and_score(
         + resonance_score * weights["resonance"],
         1,
     )
+
+    if not is_filtered_out and min_admission_score > 0 and total_score < min_admission_score:
+        is_filtered_out = True
+        filter_reason = f"[admission_threshold] Score {total_score} < min {min_admission_score}"
 
     thresholds = tax.get("tier_thresholds", {"deep_dive": 72.0, "radar": 45.0})
     if is_filtered_out:

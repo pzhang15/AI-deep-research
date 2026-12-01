@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { PulseBucket } from "@/lib/api";
 import { useWorkbench } from "@/lib/i18n";
-import { PILLARS } from "@/lib/pillars";
+import { pillarColor, PILLARS } from "@/lib/pillars";
 
 interface TopicStreamgraphProps {
   buckets: PulseBucket[];
@@ -76,7 +76,6 @@ export function TopicStreamgraph({
     for (let col = 0; col < n; col++) {
       const colTotal = totals[col];
       if (mode === "river") {
-        // Centered symmetric ThemeRiver silhouette
         const totalHeight = (colTotal / maxTotal) * (plotH * 0.86);
         let cursor = PAD.t + plotH / 2 + totalHeight / 2;
         PILLARS.forEach((p, pIdx) => {
@@ -87,7 +86,6 @@ export function TopicStreamgraph({
           cursor -= h;
         });
       } else {
-        // Normalized 0–100% Share Stacked Area
         let cursor = PAD.t + plotH;
         PILLARS.forEach((p, pIdx) => {
           const val = buckets[col].by_pillar[p.id] || 0;
@@ -125,12 +123,12 @@ export function TopicStreamgraph({
   return (
     <div className="card-elevated rounded-2xl overflow-hidden">
       {/* Header & Mode Switcher */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EAE6DC] bg-[#F7F4EC]/75 px-5 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-5 py-3">
         <div>
-          <h2 className="font-serif-editorial text-[16px] font-semibold text-[#161614]">
+          <h2 className="font-serif-editorial text-[16px] font-semibold text-[var(--ink-primary)]">
             {l("研究方向潮汐流图", "Research Stream Momentum River")}
           </h2>
-          <p className="text-[11.5px] text-[#6B6961]">
+          <p className="text-[11.5px] text-[var(--ink-secondary)]">
             {l(
               "悬停检视各周期方向份额偏移，点击任意波峰或时间切片在右侧展开对应文献",
               "Hover to inspect directional share shifts; click any wave or time slice to inspect its papers"
@@ -143,20 +141,20 @@ export function TopicStreamgraph({
             <button
               type="button"
               onClick={() => onSelectSlice(null, null)}
-              className="rounded-md border border-[#DFC5B9] bg-[#FBF4F0] px-2.5 py-1 text-[11px] font-medium text-[#B85A3A] hover:bg-[#F5E6DE]"
+              className="rounded-md border border-[var(--accent-terracotta)]/40 bg-[var(--accent-terracotta-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--accent-terracotta)] hover:opacity-90"
             >
               {l("清除切片筛选 ×", "Clear Filter ×")}
             </button>
           )}
 
-          <div className="inline-flex rounded-lg bg-[#EFECE3] p-0.5 text-xs">
+          <div className="inline-flex rounded-lg bg-[var(--bg-subtle)] p-0.5 text-xs">
             <button
               type="button"
               onClick={() => setMode("river")}
               className={`rounded-md px-2.5 py-1 transition-colors ${
                 mode === "river"
-                  ? "bg-white font-medium text-[#161614] shadow-xs"
-                  : "text-[#6B6961] hover:text-[#161614]"
+                  ? "bg-[var(--bg-surface)] font-medium text-[var(--ink-primary)] shadow-2xs"
+                  : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
               }`}
             >
               {l("潮汐体量", "Volume River")}
@@ -166,8 +164,8 @@ export function TopicStreamgraph({
               onClick={() => setMode("share")}
               className={`rounded-md px-2.5 py-1 transition-colors ${
                 mode === "share"
-                  ? "bg-white font-medium text-[#161614] shadow-xs"
-                  : "text-[#6B6961] hover:text-[#161614]"
+                  ? "bg-[var(--bg-surface)] font-medium text-[var(--ink-primary)] shadow-2xs"
+                  : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
               }`}
             >
               {l("方向占比 %", "Share %")}
@@ -177,9 +175,10 @@ export function TopicStreamgraph({
       </div>
 
       {/* Stream Legend */}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-[#F0ECE2] bg-[#FCFBF8] px-5 py-2 text-xs">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-[var(--border-hairline)] bg-[var(--bg-panel)] px-5 py-2 text-xs">
         {PILLARS.map((p) => {
           const isPinned = selectedPillar === p.id;
+          const pColor = pillarColor(p, isDark);
           return (
             <button
               key={p.id}
@@ -191,13 +190,13 @@ export function TopicStreamgraph({
               }
               className={`inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 transition-colors ${
                 isPinned
-                  ? "bg-[#EFECE3] font-semibold text-[#161614]"
-                  : "text-[#5A5852] hover:text-[#161614]"
+                  ? "bg-[var(--bg-subtle)] font-semibold text-[var(--ink-primary)]"
+                  : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
               }`}
             >
               <span
                 className="h-2.5 w-2.5 rounded-xs"
-                style={{ backgroundColor: p.hex }}
+                style={{ backgroundColor: pColor }}
               />
               <span>{locale === "zh" ? p.shortZh : p.shortEn}</span>
             </button>
@@ -215,7 +214,6 @@ export function TopicStreamgraph({
             setHoverPillar(null);
           }}
         >
-          {/* Vertical Time Guidelines */}
           {geometry.xs.map((x, idx) => {
             const b = buckets[idx];
             const isSelected = selectedBucketKey === b.key;
@@ -227,15 +225,31 @@ export function TopicStreamgraph({
                   y1={PAD.t}
                   x2={x}
                   y2={H - PAD.b}
-                  stroke={isSelected ? (isDark ? "#DF7D5B" : "#B85A3A") : isDark ? "#2D2C26" : "#EFECE3"}
-                  strokeWidth={isSelected ? 1.5 : 1}
+                  stroke={
+                    isSelected
+                      ? isDark
+                        ? "#F28E6B"
+                        : "#B85A3A"
+                      : isDark
+                      ? "#35342E"
+                      : "#EAE6DC"
+                  }
+                  strokeWidth={isSelected ? 1.6 : 1}
                   strokeDasharray={isSelected ? undefined : "2 3"}
                 />
                 <text
                   x={x}
                   y={H - 12}
                   textAnchor="middle"
-                  fill={isSelected || isHovered ? (isDark ? "#EDEAE2" : "#161614") : isDark ? "#8A867A" : "#8A877E"}
+                  fill={
+                    isSelected || isHovered
+                      ? isDark
+                        ? "#F5F3EC"
+                        : "#161614"
+                      : isDark
+                      ? "#A6A295"
+                      : "#7D7A71"
+                  }
                   fontWeight={isSelected || isHovered ? 600 : 400}
                   fontSize="10.5"
                   fontFamily="JetBrains Mono, monospace"
@@ -246,7 +260,6 @@ export function TopicStreamgraph({
             );
           })}
 
-          {/* Organic Stream Ribbons */}
           {geometry.layers.map(({ pillar, path }) => {
             const activeP = hoverPillar || selectedPillar;
             const dimmed = activeP !== null && activeP !== pillar.id;
@@ -254,10 +267,10 @@ export function TopicStreamgraph({
               <path
                 key={pillar.id}
                 d={path}
-                fill={pillar.hex}
-                fillOpacity={dimmed ? 0.22 : isDark ? 0.88 : 0.84}
-                stroke={isDark ? "#1A1A17" : "#FFFFFF"}
-                strokeWidth={1}
+                fill={pillarColor(pillar, isDark)}
+                fillOpacity={dimmed ? 0.2 : isDark ? 0.88 : 0.84}
+                stroke={isDark ? "#1D1D1A" : "#FFFFFF"}
+                strokeWidth={1.1}
                 className="cursor-pointer transition-[fill-opacity,d] duration-250"
                 onMouseEnter={() => setHoverPillar(pillar.id)}
                 onClick={() => {
@@ -272,20 +285,18 @@ export function TopicStreamgraph({
             );
           })}
 
-          {/* Active Crosshair Line */}
           {activeBucketIdx !== null && geometry.xs[activeBucketIdx] !== undefined && (
             <line
               x1={geometry.xs[activeBucketIdx]}
               y1={PAD.t - 4}
               x2={geometry.xs[activeBucketIdx]}
               y2={H - PAD.b + 4}
-              stroke={isDark ? "#EDEAE2" : "#161614"}
-              strokeWidth={1.2}
+              stroke={isDark ? "#F5F3EC" : "#161614"}
+              strokeWidth={1.3}
               pointerEvents="none"
             />
           )}
 
-          {/* Invisible Column Hit Strips for Smooth Week Scrubbing */}
           {geometry.xs.map((x, idx) => {
             const sliceW = buckets.length > 1 ? plotW / (buckets.length - 1) : plotW;
             return (
@@ -310,12 +321,12 @@ export function TopicStreamgraph({
 
       {/* Live Slice Readout Footer */}
       {activeBucket && (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#EAE6DC] bg-[#FAF8F4] px-5 py-2.5 text-xs">
-          <div className="flex items-center gap-2 font-medium text-[#161614]">
-            <span className="font-mono text-[#B85A3A]">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-5 py-2.5 text-xs">
+          <div className="flex items-center gap-2 font-medium text-[var(--ink-primary)]">
+            <span className="font-mono text-[var(--accent-terracotta)]">
               {locale === "zh" ? activeBucket.label_zh : activeBucket.label_en}
             </span>
-            <span className="text-[#8A877E]">·</span>
+            <span className="text-[var(--ink-muted)]">·</span>
             <span>
               {l(
                 `共 ${activeBucket.total} 篇文献`,
@@ -324,7 +335,7 @@ export function TopicStreamgraph({
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] text-[#5A5852]">
+          <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] text-[var(--ink-secondary)]">
             {PILLARS.map((p) => {
               const c = activeBucket.by_pillar[p.id] || 0;
               const pct =
@@ -335,7 +346,7 @@ export function TopicStreamgraph({
                 <span key={p.id} className="inline-flex items-center gap-1">
                   <span
                     className="h-2 w-2 rounded-full"
-                    style={{ backgroundColor: p.hex }}
+                    style={{ backgroundColor: pillarColor(p, isDark) }}
                   />
                   <span>
                     {c} ({pct}%)

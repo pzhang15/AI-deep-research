@@ -16,6 +16,7 @@ import {
   PanelLeftOpen,
   Search,
   Settings,
+  SlidersHorizontal,
   Sun,
 } from "lucide-react";
 import { apiFetch, consumeSSE, paperHref, RadarStats } from "@/lib/api";
@@ -114,21 +115,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const handleSyncFeeds = useCallback(async () => {
     setAgentRunning(true);
-    setAgentStep(l("正在采集多源学术情报...", "Syncing multi-source feeds..."));
+    setAgentStep(l("正在并行采集 8 大通道学术情报...", "Running concurrent multi-source harvest..."));
     try {
-      const res = await apiFetch<{ kept: number; sources_scanned: number }>(
-        "/api/settings/sources/all/sync?max_arxiv=15",
-        { method: "POST" }
-      );
+      const res = await apiFetch<{
+        kept: number;
+        new_inserted: number;
+        sources_scanned: number;
+        total_active_corpus: number;
+      }>("/api/pipeline/run", {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
       await refreshSidebar();
       window.dispatchEvent(new CustomEvent("observatory:refresh"));
       setToastMsg({
         text: l(
-          `已扫描 ${res.sources_scanned} 个信源 · 收录 ${res.kept} 篇文献`,
-          `Scanned ${res.sources_scanned} sources · Kept ${res.kept} works`
+          `扫描 ${res.sources_scanned} 信源 · 新增 +${res.new_inserted} 篇 · 总有效库 ${res.total_active_corpus} 篇`,
+          `Scanned ${res.sources_scanned} sources · +${res.new_inserted} new (${res.total_active_corpus} total)`
         ),
+        href: "/pipeline",
       });
-      setTimeout(() => setToastMsg(null), 4500);
+      setTimeout(() => setToastMsg(null), 5000);
     } finally {
       setAgentRunning(false);
       setAgentStep("");
@@ -142,10 +149,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     { href: "/ontology", label: l("方法论本体", "Ontology"), icon: Network, badge: 24 },
     { href: "/reads", label: l("深度精读", "Deep Reads"), icon: BookOpen, badge: stats?.reviewed_count },
     { href: "/notes", label: l("研究笔记", "Notes"), icon: NotebookPen, badge: stats?.note_count },
+    {
+      href: "/pipeline",
+      label: l("管线控制台", "Pipeline"),
+      icon: SlidersHorizontal,
+      badge: stats?.enabled_sources_count ?? 25,
+    },
   ];
 
   const dossiers = stats?.recent_dossiers || [];
-  const settingsActive = pathname.startsWith("/settings") || pathname.startsWith("/ops");
+  const settingsActive = pathname.startsWith("/settings");
 
   return (
     <div className="flex h-screen w-full overflow-hidden bg-[var(--bg-canvas)] text-[var(--ink-primary)]">

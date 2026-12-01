@@ -520,4 +520,87 @@ def test_v50_distilled_headlines_paper_tags_and_knowledge_ontology(isolated_db):
     assert any(lp["canonical_key"] == "arxiv:2501.00663" for lp in ttt_node["linked_papers"])
 
 
+def test_v60_production_pipeline_console_and_high_capacity_pagination(isolated_db):
+    from datetime import UTC, datetime
+
+    client = TestClient(app)
+
+    # 1. Production Pipeline Console state (/api/pipeline) with 25 sources across 8+ families
+    pipe = client.get("/api/pipeline")
+    assert pipe.status_code == 200
+    pjson = pipe.json()
+    assert len(pjson["sources"]) >= 25
+    source_kinds = {s["kind"] for s in pjson["sources"]}
+    assert {
+        "arxiv",
+        "openalex",
+        "openalex_citations",
+        "dblp",
+        "s2_search",
+        "openreview",
+        "s2_citations",
+        "huggingface",
+        "github_repos",
+        "hn",
+        "rss",
+    }.issubset(source_kinds)
+
+    # 2. Apply Production Preset & Custom Boost/Negative Keywords
+    upd = client.put(
+        "/api/pipeline/config",
+        json={
+            "apply_preset": "production",
+            "config": {
+                "concurrency": 8,
+                "custom_boost_keywords": ["kanerva machine"],
+                "custom_negative_keywords": ["shallow prompt wrapper"],
+            },
+        },
+    )
+    assert upd.status_code == 200
+    ucfg = upd.json()["config"]
+    assert ucfg["scale_profile"] == "production"
+    assert ucfg["arxiv_max_per_source"] == 120
+    assert "kanerva machine" in ucfg["custom_boost_keywords"]
+
+    # 3. High-Capacity Corpus Pagination (> 220 papers!) & Multi-Facet Filtering
+    with session_scope() as session:
+        for i in range(210):
+            session.add(
+                TechArtifact(
+                    canonical_key=f"arxiv:2608.{10000 + i}",
+                    arxiv_id=f"2608.{10000 + i}",
+                    artifact_type="paper",
+                    title=f"Scalable Neural Memory Architecture Variant {i}",
+                    title_zh=f"Variant {i} · 可扩展神经记忆架构变体",
+                    headline_en=f"Variant {i} · Scalable Neural Memory Variant",
+                    summary_text="We study test-time training neural memory with linear attention state spaces.",
+                    primary_url=f"https://arxiv.org/abs/2608.{10000 + i}",
+                    published_at=datetime.now(UTC),
+                    primary_pillar="P1_architecture_extensions",
+                    en_mentions_json='[{"source":"OpenAlex","url":"https://openalex.org/W1","label":"OpenAlex"}]',
+                    is_filtered_out=(i == 209),
+                    filter_reason="Test quarantine" if i == 209 else None,
+                )
+            )
+
+    page1 = client.get("/api/papers", params={"offset": 0, "limit": 100}).json()
+    assert page1["total_corpus"] >= 230
+    assert page1["total_matching"] >= 230
+    assert len(page1["items"]) == 100
+    assert "OpenAlex" in page1["facets"]["sources"]
+
+    # Multi-source & multi-stream filtering
+    oa_only = client.get("/api/papers", params={"sources": "OpenAlex", "limit": 500}).json()
+    assert oa_only["total_matching"] == 209
+
+    # 4. Quarantine Rescue
+    rescue = client.post("/api/pipeline/quarantine/arxiv:2608.10209/rescue")
+    assert rescue.status_code == 200
+    assert rescue.json()["rescued"] is True
+    oa_after = client.get("/api/papers", params={"sources": "OpenAlex", "limit": 500}).json()
+    assert oa_after["total_matching"] == 210
+
+
+
 

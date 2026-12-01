@@ -74,6 +74,23 @@ def serialize_artifact(
     )
     semantic_tags = extract_semantic_tags(a.title, a.summary_text, a.primary_pillar, shackles)
 
+    channels: list[str] = []
+    if a.arxiv_id:
+        channels.append("arXiv")
+    for m in en_mentions:
+        s = str(m.get("source") or "").strip()
+        if s in ("arXiv", "OpenAlex", "DBLP", "OpenReview", "Semantic Scholar", "HF Papers", "GitHub", "HN"):
+            if s not in channels:
+                channels.append(s)
+        elif s and "Lab & Blogs" not in channels:
+            channels.append("Lab & Blogs")
+    if zh_mentions and "中文研究社区" not in channels:
+        channels.append("中文研究社区")
+    if a.github_repo and "GitHub" not in channels:
+        channels.append("GitHub")
+    if not channels:
+        channels.append("arXiv" if a.is_seed_lineage else "Lab & Blogs")
+
     payload: dict[str, Any] = {
         "id": a.id,
         "canonical_key": a.canonical_key,
@@ -93,6 +110,7 @@ def serialize_artifact(
         "shackles": shackles,
         "semantic_tags": semantic_tags,
         "custom_tags": custom_tags,
+        "source_channels": channels,
         "subtopic_id": sub_entry["id"],
         "subtopic": sub_entry["zh"],
         "subtopic_en": sub_entry["en"],

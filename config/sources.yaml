@@ -1,33 +1,141 @@
 sources:
-  # Family 1: Academic Preprint Streams
-  - id: arxiv_core
+  # ============================================================================
+  # Family 1: Academic Preprint Harvesters (Paginated Multi-Stream arXiv API)
+  # ============================================================================
+  - id: arxiv_arch_memory
     family: "preprints"
-    name: "arXiv 核心理论流 (cs.LG / AI / CL / NE / stat.ML)"
-    name_en: "arXiv Core Streams (cs.LG / AI / CL / NE / stat.ML)"
+    name: "arXiv 架构演进与状态记忆流 (Attention / SSM / Fast-Weights)"
+    name_en: "arXiv Architecture, Attention & Neural Memory"
     lang: "en"
     kind: "arxiv"
     enabled: true
     url: "https://export.arxiv.org/api/query"
-    categories: ["cs.LG", "cs.AI", "cs.CL", "cs.NE", "stat.ML"]
+    categories: ["cs.LG", "cs.CL", "cs.NE"]
     query_terms:
       - "test-time training"
       - "neural memory"
       - "linear attention"
+      - "sparse attention"
+      - "state space model"
+      - "delta rule"
+      - "fast weights"
+      - "mixture of experts"
+
+  - id: arxiv_rl_reasoning
+    family: "preprints"
+    name: "arXiv 强化学习、潜推理与矩阵优化流 (RLVR / Latent CoT / Muon)"
+    name_en: "arXiv RL Post-Training, Latent Reasoning & Matrix Optimizers"
+    lang: "en"
+    kind: "arxiv"
+    enabled: true
+    url: "https://export.arxiv.org/api/query"
+    categories: ["cs.LG", "cs.AI", "cs.CL", "stat.ML"]
+    query_terms:
+      - "verifiable rewards"
       - "latent reasoning"
       - "recurrent depth"
-      - "second-order optimizer"
-      - "verifiable rewards"
+      - "continuous thought"
+      - "orthogonal optimizer"
+      - "preconditioned"
+      - "policy optimization"
+      - "entropy collapse"
+
+  - id: arxiv_world_agents
+    family: "preprints"
+    name: "arXiv 世界模型、长程智能体与开放自进化流 (JEPA / Agents / RSI)"
+    name_en: "arXiv World Models, Autonomous Agents & Open-Endedness"
+    lang: "en"
+    kind: "arxiv"
+    enabled: true
+    url: "https://export.arxiv.org/api/query"
+    categories: ["cs.AI", "cs.LG", "cs.CV", "cs.RO"]
+    query_terms:
       - "world model"
+      - "joint-embedding"
+      - "self-improving"
+      - "self-modifying"
+      - "open-endedness"
+      - "evolutionary search"
+      - "automated scientific discovery"
+      - "agentic reinforcement learning"
+
+  - id: arxiv_plasticity_theory
+    family: "preprints"
+    name: "arXiv 持续学习、神经可塑性与尺度律理论流 (Plasticity / μP / Grokking)"
+    name_en: "arXiv Continual Plasticity, Meta-Learning & Scaling Theory"
+    lang: "en"
+    kind: "arxiv"
+    enabled: true
+    url: "https://export.arxiv.org/api/query"
+    categories: ["cs.LG", "cs.NE", "stat.ML"]
+    query_terms:
       - "loss of plasticity"
       - "continual learning"
-      - "self-improving"
-      - "open-endedness"
+      - "dormant neurons"
+      - "meta-learning"
+      - "in-context reinforcement learning"
+      - "maximal update parametrization"
+      - "scaling laws"
+      - "grokking"
 
-  # Family 2: Peer-Reviewed Conference Forums
+  # ============================================================================
+  # Family 2: Production Open Scholarly Graph Indexes (OpenAlex / DBLP / S2)
+  # ============================================================================
+  - id: openalex_frontier
+    family: "academic_indexes"
+    name: "OpenAlex 全球开放学术图谱检索 (高吞吐免密钥索引)"
+    name_en: "OpenAlex Global Scholarly Works Index"
+    lang: "en"
+    kind: "openalex"
+    enabled: true
+    url: "https://api.openalex.org/works"
+    queries:
+      - "test-time training neural memory"
+      - "linear attention state space model"
+      - "reinforcement learning verifiable reasoning"
+      - "latent world model predictive"
+      - "continual learning plasticity loss"
+      - "second order matrix optimizer"
+      - "self-improving evolutionary agent"
+
+  - id: dblp_conferences
+    family: "academic_indexes"
+    name: "DBLP 计算机顶会文献库 (ICLR / NeurIPS / ICML / ACL / COLM)"
+    name_en: "DBLP Computer Science Bibliography (Top Venues)"
+    lang: "en"
+    kind: "dblp"
+    enabled: true
+    url: "https://dblp.org/search/publ/api"
+    queries:
+      - "state space attention"
+      - "latent reasoning language model"
+      - "continual learning plasticity"
+      - "world model reinforcement"
+      - "meta-learning optimizer"
+      - "mixture of experts routing"
+
+  - id: s2_keyword_search
+    family: "academic_indexes"
+    name: "Semantic Scholar 前沿主题语义检索"
+    name_en: "Semantic Scholar Frontier Paper Search"
+    lang: "en"
+    kind: "s2_search"
+    enabled: true
+    url: "https://api.semanticscholar.org/graph/v1/paper/search"
+    queries:
+      - "test time training fast weights"
+      - "gated deltanet linear attention"
+      - "muon shampoo optimizer"
+      - "group relative policy optimization"
+      - "open ended self improving agents"
+
+  # ============================================================================
+  # Family 3: Peer-Reviewed Conference Forums (OpenReview API v2)
+  # ============================================================================
   - id: openreview_venues
     family: "conferences"
-    name: "OpenReview 顶会审稿流 (ICLR / NeurIPS / ICML)"
-    name_en: "OpenReview Venues (ICLR / NeurIPS / ICML)"
+    name: "OpenReview 顶会审稿论坛 (ICLR / NeurIPS / ICML / TMLR / COLM)"
+    name_en: "OpenReview Conference Forums (ICLR / NeurIPS / ICML / TMLR)"
     lang: "en"
     kind: "openreview"
     enabled: true
@@ -35,16 +143,23 @@ sources:
     queries:
       - "test-time memory"
       - "linear attention delta"
+      - "sparse attention kv cache"
       - "latent space reasoning"
+      - "recurrent depth transformer"
       - "matrix orthogonal optimizer"
+      - "verifiable reward reinforcement"
       - "loss of plasticity continual"
-      - "world model latent"
-      - "self-improving agent"
+      - "world model latent action"
+      - "self-improving agent evolution"
+      - "in-context meta-learning"
+      - "scaling law parametrization"
 
-  # Family 3: Seed Forward-Citation Graph Radar
+  # ============================================================================
+  # Family 4: Forward-Citation & Snowballing Graph Radars
+  # ============================================================================
   - id: s2_seed_citations
     family: "citations"
-    name: "Semantic Scholar 奠基文献前向引用雷达"
+    name: "Semantic Scholar 奠基文献前向引用雪球雷达"
     name_en: "Semantic Scholar Seed Forward-Citation Radar"
     lang: "en"
     kind: "s2_citations"
@@ -54,16 +169,39 @@ sources:
       - "2501.00663"
       - "2407.04620"
       - "2412.06464"
+      - "2412.06769"
+      - "2502.07864"
       - "2502.16982"
       - "2501.12948"
+      - "2503.14476"
       - "2306.13812"
+      - "2402.15391"
+      - "2312.00752"
       - "2505.22954"
 
-  # Family 4: Community Daily & Multi-Week Paper Rankings + Research Code
+  - id: openalex_seed_citations
+    family: "citations"
+    name: "OpenAlex 引用网络扩展追踪 (高可用前向引用备份)"
+    name_en: "OpenAlex Forward-Citation Graph Tracker"
+    lang: "en"
+    kind: "openalex_citations"
+    enabled: true
+    url: "https://api.openalex.org/works"
+    seed_dois:
+      - "10.48550/arXiv.2312.00752"
+      - "10.48550/arXiv.2407.04620"
+      - "10.48550/arXiv.2306.13812"
+      - "10.48550/arXiv.2301.08243"
+      - "10.48550/arXiv.2412.06769"
+      - "10.48550/arXiv.2501.00663"
+
+  # ============================================================================
+  # Family 5: Community Daily/Weekly Paper Rankings & Research Code
+  # ============================================================================
   - id: hf_daily_papers
     family: "community_code"
-    name: "HuggingFace 每日与周度热门论文"
-    name_en: "HuggingFace Daily & Weekly Papers"
+    name: "HuggingFace 每日与多周历史热门论文流"
+    name_en: "HuggingFace Daily & Multi-Week Papers"
     lang: "en"
     kind: "huggingface"
     enabled: true
@@ -71,8 +209,8 @@ sources:
 
   - id: github_research_repos
     family: "community_code"
-    name: "GitHub 新兴底层研究代码库 (PyTorch / JAX)"
-    name_en: "GitHub Emerging Research Repositories"
+    name: "GitHub 新兴底层研究代码库 (PyTorch / JAX / Triton)"
+    name_en: "GitHub Emerging Research Repositories (PyTorch / JAX / Triton)"
     lang: "en"
     kind: "github_repos"
     enabled: true
@@ -83,20 +221,32 @@ sources:
       - "grpo rlvr language:Python"
       - "world-model jepa language:Python"
       - "continual-backprop plasticity language:Python"
+      - "linear-attention triton language:Python"
+      - "latent-reasoning language:Python"
+      - "self-improving agent language:Python"
 
   - id: hacker_news
     family: "community_code"
-    name: "Hacker News 前沿论文讨论"
-    name_en: "Hacker News Research Discussions"
+    name: "Hacker News 硬核论文讨论流"
+    name_en: "Hacker News Research Paper Discussions"
     lang: "en"
     kind: "hn"
     enabled: true
     url: "https://hn.algolia.com/api/v1/search_by_date"
-    queries: ["arxiv.org", "Titans", "Muon", "world model", "continual learning", "ARC-AGI"]
+    queries:
+      - "arxiv.org/abs"
+      - "Titans memory"
+      - "Muon optimizer"
+      - "world model"
+      - "continual learning"
+      - "DeepSeek R1"
+      - "state space model"
 
-  # Family 5: Frontier AI Lab & Researcher Primary Blogs
+  # ============================================================================
+  # Family 6: Official Frontier AI Lab Research Blogs
+  # ============================================================================
   - id: deepmind_blog
-    family: "lab_blogs"
+    family: "frontier_labs"
     name: "Google DeepMind 官方研究博客"
     name_en: "Google DeepMind Research Blog"
     lang: "en"
@@ -104,39 +254,125 @@ sources:
     enabled: true
     url: "https://deepmind.google/blog/rss.xml"
 
-  - id: lilian_weng_blog
-    family: "lab_blogs"
-    name: "Lil'Log (Lilian Weng 深度综述)"
-    name_en: "Lil'Log (Lilian Weng)"
+  - id: openai_news
+    family: "frontier_labs"
+    name: "OpenAI 官方研究与技术动态"
+    name_en: "OpenAI Research & News Feed"
     lang: "en"
     kind: "rss"
     enabled: true
-    url: "https://lilianweng.github.io/index.xml"
-
-  - id: interconnects_blog
-    family: "lab_blogs"
-    name: "Interconnects (强化学习与后训练专栏)"
-    name_en: "Interconnects (RL & Post-Training)"
-    lang: "en"
-    kind: "rss"
-    enabled: true
-    url: "https://www.interconnects.ai/feed"
+    url: "https://openai.com/news/rss.xml"
 
   - id: bair_blog
-    family: "lab_blogs"
-    name: "BAIR 伯克利人工智能研究博客"
+    family: "frontier_labs"
+    name: "BAIR 伯克利人工智能研究实验室"
     name_en: "Berkeley AI Research (BAIR) Blog"
     lang: "en"
     kind: "rss"
     enabled: true
     url: "https://bair.berkeley.edu/blog/feed.xml"
 
-  # Family 6: Chinese Hardcore Mathematical & Research Derivations
+  - id: google_research_blog
+    family: "frontier_labs"
+    name: "Google Research 全球研究院官方博客"
+    name_en: "Google Research Official Blog"
+    lang: "en"
+    kind: "rss"
+    enabled: true
+    url: "https://research.google/blog/rss/"
+
+  - id: apple_ml_research
+    family: "frontier_labs"
+    name: "Apple Machine Learning 官方研究论文流"
+    name_en: "Apple Machine Learning Research"
+    lang: "en"
+    kind: "rss"
+    enabled: true
+    url: "https://machinelearning.apple.com/rss.xml"
+
+  - id: huggingface_blog
+    family: "frontier_labs"
+    name: "HuggingFace 官方深度技术博客"
+    name_en: "HuggingFace Official Research & Engineering Blog"
+    lang: "en"
+    kind: "rss"
+    enabled: true
+    url: "https://huggingface.co/blog/feed.xml"
+
+  - id: jmlr_journal
+    family: "academic_indexes"
+    name: "JMLR 机器学习顶级期刊论文流 (Journal of ML Research)"
+    name_en: "Journal of Machine Learning Research (JMLR)"
+    lang: "en"
+    kind: "rss"
+    enabled: true
+    url: "https://www.jmlr.org/jmlr.xml"
+
+  # ============================================================================
+  # Family 7: Principal AI Researcher & Technical Columnists
+  # ============================================================================
+  - id: lilian_weng_blog
+    family: "research_columnists"
+    name: "Lil'Log (Lilian Weng 经典长文综述)"
+    name_en: "Lil'Log (Lilian Weng Deep Surveys)"
+    lang: "en"
+    kind: "rss"
+    enabled: true
+    url: "https://lilianweng.github.io/index.xml"
+
+  - id: interconnects_blog
+    family: "research_columnists"
+    name: "Interconnects (Nathan Lambert 强化学习与后训练)"
+    name_en: "Interconnects (Nathan Lambert · RL & Post-Training)"
+    lang: "en"
+    kind: "rss"
+    enabled: true
+    url: "https://www.interconnects.ai/feed"
+
+  - id: sebastian_raschka_blog
+    family: "research_columnists"
+    name: "Ahead of AI (Sebastian Raschka 架构拆解专栏)"
+    name_en: "Ahead of AI (Sebastian Raschka · LLM Research)"
+    lang: "en"
+    kind: "rss"
+    enabled: true
+    url: "https://magazine.sebastianraschka.com/feed"
+
+  - id: simon_willison_blog
+    family: "research_columnists"
+    name: "Simon Willison 前沿模型与智能体实测"
+    name_en: "Simon Willison's AI & Agent Engineering Notes"
+    lang: "en"
+    kind: "rss"
+    enabled: true
+    url: "https://simonwillison.net/atom/everything/"
+
+  # ============================================================================
+  # Family 8: Chinese Hardcore Mathematical & AI Research Channels
+  # ============================================================================
   - id: kexue_fm
     family: "zh_research"
-    name: "科学空间 (苏剑林数学与架构推导)"
+    name: "科学空间 (苏剑林数学与注意力/优化器推导)"
     name_en: "Scientific Spaces (Su Jianlin / kexue.fm)"
     lang: "zh"
     kind: "rss"
     enabled: true
     url: "https://kexue.fm/feed"
+
+  - id: qbitai_rss
+    family: "zh_research"
+    name: "量子位 QbitAI (中文前沿论文快讯)"
+    name_en: "QbitAI Chinese AI Research Feed"
+    lang: "zh"
+    kind: "rss"
+    enabled: true
+    url: "https://www.qbitai.com/feed"
+
+  - id: ruanyifeng_weekly
+    family: "zh_research"
+    name: "科技爱好者周刊 (中文技术与 AI 工具精选)"
+    name_en: "Ruan Yifeng Tech & AI Weekly"
+    lang: "zh"
+    kind: "rss"
+    enabled: true
+    url: "https://www.ruanyifeng.com/blog/atom.xml"

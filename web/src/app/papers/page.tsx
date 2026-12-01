@@ -10,15 +10,16 @@ import {
   Bookmark,
   BookOpen,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Code2,
-  Filter,
   GitFork,
   Loader2,
   NotebookPen,
   Plus,
   Search,
+  SlidersHorizontal,
   Sparkles,
-  Tag,
   X,
 } from "lucide-react";
 import {
@@ -30,8 +31,14 @@ import {
   ResearchBriefingData,
 } from "@/lib/api";
 import { useWorkbench } from "@/lib/i18n";
-import { getPillarMeta, PILLARS } from "@/lib/pillars";
+import { getPillarMeta, pillarColor, PILLARS } from "@/lib/pillars";
 import { AIBriefingHero } from "@/components/AIBriefingHero";
+import {
+  CollapsibleFilterSidebar,
+  FilterCheckItem,
+  FilterSection,
+  FilterSidebarToggleButton,
+} from "@/components/CollapsibleFilterSidebar";
 import {
   CollapsibleInspector,
   InspectorToggleButton,
@@ -41,12 +48,28 @@ import { PaperHighlightsPanel } from "@/components/PaperHighlightsPanel";
 
 type SortColumn = "date" | "title" | "stream";
 type SortDir = "desc" | "asc";
-type QuickStatusLens = "all" | "deep_read" | "with_code" | "bookmarked" | "with_notes";
+type QuickStatusLens =
+  | "all"
+  | "deep_read"
+  | "with_code"
+  | "bookmarked"
+  | "with_notes"
+  | "bilingual";
+
+const ERA_LABELS: Array<{ index: number; label: string }> = [
+  { index: 5, label: "2025 Q2+" },
+  { index: 4, label: "2025 Q1" },
+  { index: 3, label: "2024 H2" },
+  { index: 2, label: "2024 H1" },
+  { index: 1, label: "2023" },
+  { index: 0, label: "≤2022" },
+];
 
 export default function PapersWorkbenchPage() {
   const router = useRouter();
   const {
     locale,
+    resolvedTheme,
     inspectorOpen,
     setInspectorOpen,
     toggleInspector,
@@ -55,25 +78,39 @@ export default function PapersWorkbenchPage() {
     paperSecondaryTitle,
     paperThesis,
   } = useWorkbench();
+  const isDark = resolvedTheme === "dark";
 
   const [papers, setPapers] = useState<ArtifactItem[]>([]);
+  const [totalCorpus, setTotalCorpus] = useState<number>(0);
   const [tagFacets, setTagFacets] = useState<PaperTagFacet[]>([]);
+  const [sourceFacets, setSourceFacets] = useState<Record<string, number>>({});
+  const [streamFacets, setStreamFacets] = useState<Record<string, number>>({});
+  const [eraFacets, setEraFacets] = useState<Record<string, number>>({});
   const [briefing, setBriefing] = useState<ResearchBriefingData | null>(null);
   const [loading, setLoading] = useState(true);
   const [showBriefingDrawer, setShowBriefingDrawer] = useState(false);
-  const [showAllTags, setShowAllTags] = useState(false);
 
-  // Filter + Table state
-  const [streamFilter, setStreamFilter] = useState<string>("global");
+  // Full-height Left Filter Sidebar state
+  const [filterOpen, setFilterOpen] = useState(true);
+  const [search, setSearch] = useState("");
+  const [tagQuery, setTagQuery] = useState("");
+  const [selectedStreams, setSelectedStreams] = useState<string[]>([]);
+  const [selectedSources, setSelectedSources] = useState<string[]>([]);
+  const [selectedEras, setSelectedEras] = useState<number[]>([]);
   const [statusLens, setStatusLens] = useState<QuickStatusLens>("all");
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
-  const [search, setSearch] = useState("");
+
+  // Sort & Pagination
   const [sortCol, setSortCol] = useState<SortColumn>("date");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
+  const [pageSize, setPageSize] = useState<number>(100);
+  const [pageIdx, setPageIdx] = useState<number>(0);
 
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [inlineTagKey, setInlineTagKey] = useState<string | null>(null);
   const [inlineTagValue, setInlineTagValue] = useState("");
+
+  const briefingScope = selectedStreams.length === 1 ? selectedStreams[0] : "global";
 
   const loadBriefing = useCallback(
     async (targetScope: string) => {
@@ -90,9 +127,13 @@ export default function PapersWorkbenchPage() {
   const loadPapers = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await apiFetch<PapersFeedResponse>("/api/papers?limit=260");
+      const res = await apiFetch<PapersFeedResponse>("/api/papers?limit=2000");
       setPapers(res.items);
+      setTotalCorpus(res.total_corpus ?? res.items.length);
       setTagFacets(res.facets.tags || []);
+      setSourceFacets(res.facets.sources || {});
+      setStreamFacets(res.facets.streams || {});
+      setEraFacets(res.facets.eras || {});
       setSelectedKey((prev) => {
         if (prev && res.items.some((i) => i.canonical_key === prev)) return prev;
         return res.items[0]?.canonical_key || null;
@@ -106,19 +147,19 @@ export default function PapersWorkbenchPage() {
     loadPapers();
     const onRefresh = () => {
       loadPapers();
-      loadBriefing(streamFilter);
+      loadBriefing(briefingScope);
     };
     window.addEventListener("observatory:refresh", onRefresh);
     return () => window.removeEventListener("observatory:refresh", onRefresh);
-  }, [loadPapers, loadBriefing, streamFilter]);
+  }, [loadPapers, loadBriefing, briefingScope]);
 
   useEffect(() => {
-    loadBriefing(streamFilter);
-  }, [streamFilter, loadBriefing]);
+    loadBriefing(briefingScope);
+  }, [briefingScope, loadBriefing]);
 
   const handleRefreshBriefing = async () => {
     const res = await apiFetch<{ briefing: ResearchBriefingData }>(
-      `/api/briefing/refresh?scope=${encodeURIComponent(streamFilter)}&lang=${locale}`,
+      `/api/briefing/refresh?scope=${encodeURIComponent(briefingScope)}&lang=${locale}`,
       { method: "POST" }
     );
     setBriefing(res.briefing);
@@ -154,41 +195,66 @@ export default function PapersWorkbenchPage() {
             : p
         )
       );
-      // Refresh tag facets cleanly
-      const refreshed = await apiFetch<PapersFeedResponse>("/api/papers?limit=260");
+      const refreshed = await apiFetch<PapersFeedResponse>("/api/papers?limit=2000");
       setTagFacets(refreshed.facets.tags || []);
     },
     []
   );
 
+  const toggleArr = <T,>(
+    arr: T[],
+    val: T,
+    setter: React.Dispatch<React.SetStateAction<T[]>>
+  ) => {
+    setter(arr.includes(val) ? arr.filter((x) => x !== val) : [...arr, val]);
+    setPageIdx(0);
+  };
+
   const toggleTagFilter = useCallback((tagId: string) => {
     setSelectedTags((prev) =>
       prev.includes(tagId) ? prev.filter((x) => x !== tagId) : [...prev, tagId]
     );
+    setPageIdx(0);
   }, []);
 
-  const hasActiveFilters =
-    streamFilter !== "global" ||
-    statusLens !== "all" ||
-    selectedTags.length > 0 ||
-    search.trim().length > 0;
+  const activeFilterCount =
+    (search.trim() ? 1 : 0) +
+    selectedStreams.length +
+    selectedSources.length +
+    selectedEras.length +
+    selectedTags.length +
+    (statusLens !== "all" ? 1 : 0);
 
   const clearAllFilters = () => {
-    setStreamFilter("global");
+    setSearch("");
+    setTagQuery("");
+    setSelectedStreams([]);
+    setSelectedSources([]);
+    setSelectedEras([]);
     setStatusLens("all");
     setSelectedTags([]);
-    setSearch("");
+    setPageIdx(0);
   };
 
   const filteredAndSorted = useMemo(() => {
     const q = search.trim().toLowerCase();
     const matched = papers.filter((p) => {
-      if (streamFilter !== "global" && p.primary_pillar !== streamFilter) return false;
+      if (selectedStreams.length > 0 && !selectedStreams.includes(p.primary_pillar))
+        return false;
+      if (selectedEras.length > 0 && !selectedEras.includes(p.era_index))
+        return false;
+      if (
+        selectedSources.length > 0 &&
+        !(p.source_channels || []).some((ch) => selectedSources.includes(ch))
+      ) {
+        return false;
+      }
       if (statusLens === "deep_read" && !p.has_review) return false;
       if (statusLens === "with_code" && !p.github_repo) return false;
       if (statusLens === "bookmarked" && !p.is_bookmarked) return false;
       if (statusLens === "with_notes" && !(p.note_count && p.note_count > 0))
         return false;
+      if (statusLens === "bilingual" && !p.is_bilingual) return false;
 
       if (selectedTags.length > 0) {
         const paperTagSet = new Set<string>([
@@ -196,7 +262,6 @@ export default function PapersWorkbenchPage() {
           ...(p.custom_tags || []).map((ct) => `custom:${ct}`),
           ...(p.custom_tags || []),
         ]);
-        // Match ALL selected tags (faceted AND narrowing)
         if (!selectedTags.every((tg) => paperTagSet.has(tg))) {
           return false;
         }
@@ -227,7 +292,9 @@ export default function PapersWorkbenchPage() {
     return matched;
   }, [
     papers,
-    streamFilter,
+    selectedStreams,
+    selectedEras,
+    selectedSources,
     statusLens,
     selectedTags,
     search,
@@ -236,32 +303,53 @@ export default function PapersWorkbenchPage() {
     paperTitle,
   ]);
 
+  const totalPages = Math.max(1, Math.ceil(filteredAndSorted.length / pageSize));
+  const safePageIdx = Math.min(pageIdx, totalPages - 1);
+  const pagedRows = useMemo(
+    () =>
+      filteredAndSorted.slice(
+        safePageIdx * pageSize,
+        (safePageIdx + 1) * pageSize
+      ),
+    [filteredAndSorted, safePageIdx, pageSize]
+  );
+
   const selectedPaper = useMemo(
     () =>
       papers.find((p) => p.canonical_key === selectedKey) ||
-      filteredAndSorted[0] ||
+      pagedRows[0] ||
       null,
-    [papers, filteredAndSorted, selectedKey]
+    [papers, pagedRows, selectedKey]
   );
 
-  // Keyboard navigation (`j`/`k` rows, `Enter` open studio, `b` bookmark)
+  // Keyboard navigation (`j`/`k`, `Enter`, `b`, `[`, `]`)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || e.metaKey || e.ctrlKey || e.altKey) {
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.metaKey || e.ctrlKey || e.altKey) {
         return;
       }
-      if (filteredAndSorted.length === 0) return;
-      const curKey = selectedPaper?.canonical_key || filteredAndSorted[0].canonical_key;
-      const idx = filteredAndSorted.findIndex((p) => p.canonical_key === curKey);
+      if (e.key === "]") {
+        e.preventDefault();
+        toggleInspector();
+        return;
+      }
+      if (e.key === "[") {
+        e.preventDefault();
+        setFilterOpen((v) => !v);
+        return;
+      }
+      if (pagedRows.length === 0) return;
+      const curKey = selectedPaper?.canonical_key || pagedRows[0].canonical_key;
+      const idx = pagedRows.findIndex((p) => p.canonical_key === curKey);
 
       if (e.key === "j") {
         e.preventDefault();
-        const next = filteredAndSorted[Math.min(filteredAndSorted.length - 1, idx + 1)];
+        const next = pagedRows[Math.min(pagedRows.length - 1, idx + 1)];
         if (next) setSelectedKey(next.canonical_key);
       } else if (e.key === "k") {
         e.preventDefault();
-        const prev = filteredAndSorted[Math.max(0, idx - 1)];
+        const prev = pagedRows[Math.max(0, idx - 1)];
         if (prev) setSelectedKey(prev.canonical_key);
       } else if (e.key === "Enter" && selectedPaper) {
         e.preventDefault();
@@ -273,7 +361,7 @@ export default function PapersWorkbenchPage() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [filteredAndSorted, selectedPaper, router, handleToggleBookmark]);
+  }, [pagedRows, selectedPaper, router, handleToggleBookmark, toggleInspector]);
 
   const selectAndScroll = (canonicalKey: string) => {
     setSelectedKey(canonicalKey);
@@ -294,54 +382,196 @@ export default function PapersWorkbenchPage() {
     }
   };
 
-  const visibleTagFacets = showAllTags ? tagFacets : tagFacets.slice(0, 11);
+  const visibleSidebarTags = useMemo(() => {
+    const q = tagQuery.trim().toLowerCase();
+    if (!q) return tagFacets;
+    return tagFacets.filter((tf) =>
+      `${tf.zh} ${tf.en} ${tf.id}`.toLowerCase().includes(q)
+    );
+  }, [tagFacets, tagQuery]);
+
+  const sortedSources = useMemo(
+    () => Object.entries(sourceFacets).sort((a, b) => b[1] - a[1]),
+    [sourceFacets]
+  );
 
   return (
     <div className="flex h-full w-full overflow-hidden">
-      {/* Left/Center Filter + Table Main Stage */}
+      {/* 100vh Left Faceted Filter Panel (Matching /lineage & /ontology) */}
+      <CollapsibleFilterSidebar
+        open={filterOpen}
+        onToggle={() => setFilterOpen((v) => !v)}
+        onReset={clearAllFilters}
+        activeFilterCount={activeFilterCount}
+        title={l("文献检索过滤栏", "Paper Facets")}
+        subtitle={l(
+          `匹配 ${filteredAndSorted.length} / 总库 ${totalCorpus} 篇`,
+          `Matched ${filteredAndSorted.length} / ${totalCorpus} total`
+        )}
+      >
+        {/* 1. Full-Text Query */}
+        <FilterSection title={l("全字段关键词检索", "Full-Text Search")}>
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--ink-muted)]" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPageIdx(0);
+              }}
+              placeholder={l("标题、作者、机构、摘要...", "Title, authors, abstract...")}
+              className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] py-1.5 pl-8 pr-7 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent-terracotta)] focus:outline-none"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch("");
+                  setPageIdx(0);
+                }}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            )}
+          </div>
+        </FilterSection>
+
+        {/* 2. Quick Status Lens */}
+        <FilterSection title={l("文献精读与状态切片", "Status & Lenses")}>
+          {(
+            [
+              { id: "all", zh: "全部入库文献", en: "All Active Papers" },
+              { id: "deep_read", zh: "AI 已深度精读", en: "AI Monograph Ready" },
+              { id: "with_code", zh: "附开源训练代码", en: "Open-Source Code" },
+              { id: "bookmarked", zh: "个人星标收藏", en: "Bookmarked" },
+              { id: "with_notes", zh: "含个人研究笔记", en: "With Research Notes" },
+              { id: "bilingual", zh: "中英双语社区共振", en: "EN × ZH Resonance" },
+            ] as const
+          ).map((st) => (
+            <button
+              key={st.id}
+              type="button"
+              onClick={() => {
+                setStatusLens(st.id);
+                setPageIdx(0);
+              }}
+              className={`w-full rounded-lg px-2.5 py-1.5 text-left text-[12px] transition-colors ${
+                statusLens === st.id
+                  ? "bg-[var(--bg-surface)] font-medium text-[var(--ink-primary)] border border-[var(--border-strong)]"
+                  : "text-[var(--ink-body)] hover:bg-[var(--bg-hover)] border border-transparent"
+              }`}
+            >
+              {locale === "zh" ? st.zh : st.en}
+            </button>
+          ))}
+        </FilterSection>
+
+        {/* 3. Research Streams (Multi-Select) */}
+        <FilterSection title={l("研究范式主脉 (多选)", "Research Streams")}>
+          {PILLARS.map((p) => (
+            <FilterCheckItem
+              key={p.id}
+              checked={selectedStreams.includes(p.id)}
+              onToggle={() => toggleArr(selectedStreams, p.id, setSelectedStreams)}
+              label={locale === "zh" ? p.shortZh : p.shortEn}
+              count={streamFacets[p.id] || 0}
+              dotColor={pillarColor(p, isDark)}
+            />
+          ))}
+        </FilterSection>
+
+        {/* 4. Mechanism & Custom Filter Tags */}
+        <FilterSection title={l("机制标签与自定义标签", "Mechanism & Custom Tags")}>
+          <input
+            type="text"
+            value={tagQuery}
+            onChange={(e) => setTagQuery(e.target.value)}
+            placeholder={l("过滤标签名称...", "Filter tag list...")}
+            className="mb-1.5 w-full rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1 text-[11px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none"
+          />
+          <div className="max-h-52 overflow-y-auto space-y-1 pr-0.5">
+            {visibleSidebarTags.map((tf) => (
+              <FilterCheckItem
+                key={tf.id}
+                checked={selectedTags.includes(tf.id)}
+                onToggle={() => toggleTagFilter(tf.id)}
+                label={`#${locale === "zh" ? tf.zh : tf.en}`}
+                count={tf.count}
+                dotColor={tf.is_custom ? "var(--accent-terracotta)" : undefined}
+              />
+            ))}
+          </div>
+        </FilterSection>
+
+        {/* 5. Source Origin Channels */}
+        {sortedSources.length > 0 && (
+          <FilterSection title={l("采集来源渠道 (多选)", "Source Channels")}>
+            {sortedSources.map(([ch, cnt]) => (
+              <FilterCheckItem
+                key={ch}
+                checked={selectedSources.includes(ch)}
+                onToggle={() => toggleArr(selectedSources, ch, setSelectedSources)}
+                label={ch}
+                count={cnt}
+              />
+            ))}
+          </FilterSection>
+        )}
+
+        {/* 6. Publication Eras */}
+        <FilterSection title={l("发表时期 (多选)", "Publication Period")}>
+          {ERA_LABELS.map((er) => (
+            <FilterCheckItem
+              key={er.index}
+              checked={selectedEras.includes(er.index)}
+              onToggle={() => toggleArr(selectedEras, er.index, setSelectedEras)}
+              label={er.label}
+              count={eraFacets[String(er.index)] || 0}
+            />
+          ))}
+        </FilterSection>
+      </CollapsibleFilterSidebar>
+
+      {/* Center High-Density Data Table Stage */}
       <div className="flex-1 min-w-0 h-full overflow-y-auto">
-        <div className="mx-auto max-w-[1440px] px-5 sm:px-7 py-5 space-y-4 animate-workbench-in pb-12">
+        <div className="mx-auto max-w-[1520px] px-4 sm:px-6 py-4 space-y-3.5 animate-workbench-in pb-12">
           {/* Top Bar */}
-          <header className="flex flex-col gap-3 border-b border-[var(--border-hairline)] pb-3.5 lg:flex-row lg:items-center lg:justify-between">
+          <header className="flex flex-col gap-2.5 border-b border-[var(--border-hairline)] pb-3 lg:flex-row lg:items-center lg:justify-between">
             <div>
-              <h1 className="font-serif-editorial text-2xl sm:text-[25px] font-semibold text-[var(--ink-primary)]">
-                {l("文献筛选与检索工作台", "Research Papers Filter & Table")}
+              <h1 className="font-serif-editorial text-2xl sm:text-[24px] font-semibold text-[var(--ink-primary)]">
+                {l("文献检索与标签数据台", "Research Papers Filter & Data Table")}
               </h1>
               <p className="mt-0.5 text-[12.5px] text-[var(--ink-secondary)]">
                 {l(
-                  "基于多维机制标签、脉络与状态进行组合过滤；所有长标题均已提炼为核心机制概括，并保留原题对照",
-                  "Faceted tag filtering + high-density research table with distilled conceptual headlines and inline custom tagging"
+                  `当前总库收录 ${totalCorpus} 篇文献 · 支持多维机制标签交叉检索与自定义打标`,
+                  `Tracking ${totalCorpus} works across multi-source channels with distilled headlines and custom tags`
                 )}
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <div className="relative w-full sm:w-64">
-                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--ink-muted)]" />
-                <input
-                  type="text"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder={l("搜索概括标题、原题、标签、作者…", "Search headlines, tags, authors…")}
-                  className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] py-1.5 pl-8 pr-7 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent-terracotta)] focus:outline-none"
-                />
-                {search && (
-                  <button
-                    type="button"
-                    onClick={() => setSearch("")}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-                  >
-                    <X className="h-3 w-3" />
-                  </button>
-                )}
-              </div>
+              <FilterSidebarToggleButton
+                open={filterOpen}
+                onToggle={() => setFilterOpen((v) => !v)}
+                activeCount={activeFilterCount}
+              />
+
+              <Link
+                href="/pipeline"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs text-[var(--ink-body)] hover:border-[var(--accent-terracotta)] hover:text-[var(--ink-primary)] transition-colors"
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5 text-[var(--accent-terracotta)]" />
+                <span>{l("扩容采集管线", "Scale Pipeline")}</span>
+              </Link>
 
               <button
                 type="button"
                 onClick={() => setShowBriefingDrawer((v) => !v)}
                 className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 transition-colors ${
                   showBriefingDrawer
-                    ? "border-[var(--accent-terracotta)]/40 bg-[var(--accent-terracotta)]/10 text-[var(--accent-terracotta)]"
+                    ? "border-[var(--accent-terracotta)]/40 bg-[var(--accent-terracotta-soft)] text-[var(--accent-terracotta)]"
                     : "border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--ink-body)] hover:border-[var(--ink-primary)]"
                 }`}
               >
@@ -361,153 +591,51 @@ export default function PapersWorkbenchPage() {
             </div>
           </header>
 
+          {/* Active Filter Pill Strip (When Filters Applied) */}
+          {activeFilterCount > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              <span className="font-mono text-[11px] text-[var(--ink-muted)]">
+                {l("已启用筛选：", "Active filters:")}
+              </span>
+              {selectedTags.map((tg) => {
+                const meta = tagFacets.find((x) => x.id === tg);
+                const lbl = meta ? (locale === "zh" ? meta.zh : meta.en) : tg;
+                return (
+                  <button
+                    key={tg}
+                    type="button"
+                    onClick={() => toggleTagFilter(tg)}
+                    className="inline-flex items-center gap-1 rounded-md bg-[var(--accent-terracotta-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent-terracotta)]"
+                  >
+                    <span>#{lbl}</span>
+                    <X className="h-2.5 w-2.5" />
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={clearAllFilters}
+                className="text-[11px] font-medium text-[var(--ink-secondary)] hover:text-[var(--accent-terracotta)] underline underline-offset-3 ml-1"
+              >
+                {l("清除全部", "Clear all")}
+              </button>
+            </div>
+          )}
+
           {/* Optional Smooth Collapsible AI Field Synthesis Drawer */}
           <SmoothCollapse open={showBriefingDrawer}>
             <div className="pb-1">
               <AIBriefingHero
                 briefing={briefing}
-                activeScope={streamFilter}
-                onSelectScope={setStreamFilter}
+                activeScope={briefingScope}
+                onSelectScope={(sc) =>
+                  setSelectedStreams(sc === "global" ? [] : [sc])
+                }
                 onSelectCitedPaper={selectAndScroll}
                 onRefreshBriefing={handleRefreshBriefing}
               />
             </div>
           </SmoothCollapse>
-
-          {/* Multi-Dimensional Filter Panel */}
-          <section className="card-elevated rounded-2xl p-4 space-y-3 text-xs">
-            {/* Row 1: Stream Filter + Status Lenses */}
-            <div className="flex flex-wrap items-center justify-between gap-2.5">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="inline-flex items-center gap-1 font-mono text-[10.5px] uppercase tracking-wider text-[var(--ink-muted)] mr-1">
-                  <Filter className="h-3 w-3" />
-                  {l("研究脉络", "Stream")}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setStreamFilter("global")}
-                  className={`rounded-md px-2.5 py-1 transition-colors ${
-                    streamFilter === "global"
-                      ? "bg-[var(--ink-primary)] font-medium text-[var(--bg-canvas)]"
-                      : "text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
-                  }`}
-                >
-                  {l("全部", "All")}
-                </button>
-                {PILLARS.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() =>
-                      setStreamFilter((prev) => (prev === p.id ? "global" : p.id))
-                    }
-                    className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 transition-colors ${
-                      streamFilter === p.id
-                        ? "bg-[var(--ink-primary)] font-medium text-[var(--bg-canvas)]"
-                        : "text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
-                    }`}
-                  >
-                    <span
-                      className="h-1.5 w-1.5 rounded-full"
-                      style={{ backgroundColor: p.hex }}
-                    />
-                    <span>{locale === "zh" ? p.shortZh : p.shortEn}</span>
-                  </button>
-                ))}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1">
-                {(
-                  [
-                    { id: "all", label: l("全部状态", "All") },
-                    { id: "deep_read", label: l("AI 已精读", "AI Distilled") },
-                    { id: "with_code", label: l("开源代码", "Code") },
-                    { id: "bookmarked", label: l("已收藏", "Saved") },
-                    { id: "with_notes", label: l("含笔记", "Noted") },
-                  ] as const
-                ).map((st) => (
-                  <button
-                    key={st.id}
-                    type="button"
-                    onClick={() => setStatusLens(st.id)}
-                    className={`rounded-full px-2.5 py-0.5 text-[11.5px] transition-colors ${
-                      statusLens === st.id
-                        ? "bg-[var(--bg-subtle)] font-semibold text-[var(--ink-primary)] border border-[var(--border-strong)]"
-                        : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
-                    }`}
-                  >
-                    {st.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Row 2: Faceted Filter Tags Bar (Multi-Select!) */}
-            {tagFacets.length > 0 && (
-              <div className="border-t border-[var(--border-hairline)] pt-2.5 flex flex-wrap items-center gap-1.5">
-                <span className="inline-flex items-center gap-1 font-mono text-[10.5px] uppercase tracking-wider text-[var(--ink-muted)] mr-1">
-                  <Tag className="h-3 w-3" />
-                  {l("标签过滤", "Tags")}
-                </span>
-
-                {visibleTagFacets.map((tf) => {
-                  const active = selectedTags.includes(tf.id);
-                  const lbl = locale === "zh" ? tf.zh : tf.en;
-                  return (
-                    <button
-                      key={tf.id}
-                      type="button"
-                      onClick={() => toggleTagFilter(tf.id)}
-                      className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] transition-all ${
-                        active
-                          ? "bg-[var(--accent-terracotta)] font-medium text-white shadow-2xs"
-                          : tf.is_custom
-                          ? "border border-[var(--accent-terracotta)]/35 bg-[var(--accent-terracotta)]/10 text-[var(--accent-terracotta)] hover:bg-[var(--accent-terracotta)]/18"
-                          : "border border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--ink-body)] hover:border-[var(--border-strong)]"
-                      }`}
-                    >
-                      <span>#{lbl}</span>
-                      <span
-                        className={`font-mono text-[10px] ${
-                          active ? "opacity-90" : "text-[var(--ink-muted)]"
-                        }`}
-                      >
-                        {tf.count}
-                      </span>
-                    </button>
-                  );
-                })}
-
-                {tagFacets.length > 11 && (
-                  <button
-                    type="button"
-                    onClick={() => setShowAllTags((v) => !v)}
-                    className="px-2 py-0.5 text-[11px] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] underline underline-offset-3"
-                  >
-                    {showAllTags
-                      ? l("收起标签", "Fewer tags")
-                      : l(`更多标签 (+${tagFacets.length - 11})`, `More (+${tagFacets.length - 11})`)}
-                  </button>
-                )}
-
-                {hasActiveFilters && (
-                  <button
-                    type="button"
-                    onClick={clearAllFilters}
-                    className="ml-auto inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium text-[var(--accent-terracotta)] hover:bg-[var(--accent-terracotta)]/10 transition-colors"
-                  >
-                    <X className="h-3 w-3" />
-                    <span>
-                      {l(
-                        `清除筛选（当前匹配 ${filteredAndSorted.length}/${papers.length}）`,
-                        `Reset (${filteredAndSorted.length}/${papers.length})`
-                      )}
-                    </span>
-                  </button>
-                )}
-              </div>
-            )}
-          </section>
 
           {/* Precision Research Data Table */}
           <div className="card-elevated rounded-2xl overflow-hidden">
@@ -518,8 +646,13 @@ export default function PapersWorkbenchPage() {
               </div>
             ) : filteredAndSorted.length === 0 ? (
               <div className="px-6 py-16 text-center space-y-2 text-xs text-[var(--ink-secondary)]">
-                <p>{l("当前组合过滤条件下暂无匹配文献。", "No papers match the active filter combination.")}</p>
-                {hasActiveFilters && (
+                <p>
+                  {l(
+                    "当前组合过滤条件下暂无匹配文献。",
+                    "No papers match the active filter combination."
+                  )}
+                </p>
+                {activeFilterCount > 0 && (
                   <button
                     type="button"
                     onClick={clearAllFilters}
@@ -558,7 +691,12 @@ export default function PapersWorkbenchPage() {
                           onClick={() => handleSortClick("title")}
                           className="inline-flex items-center gap-1 hover:text-[var(--ink-primary)]"
                         >
-                          <span>{l("概括标题与学术原题", "Distilled Headline & Citation")}</span>
+                          <span>
+                            {l(
+                              "概括标题与学术原题",
+                              "Distilled Headline & Citation"
+                            )}
+                          </span>
                           {sortCol === "title" ? (
                             sortDir === "desc" ? (
                               <ArrowDown className="h-3 w-3 text-[var(--accent-terracotta)]" />
@@ -593,9 +731,11 @@ export default function PapersWorkbenchPage() {
                   </thead>
 
                   <tbody className="divide-y divide-[var(--border-hairline)] text-xs">
-                    {filteredAndSorted.map((it) => {
+                    {pagedRows.map((it) => {
                       const pm = getPillarMeta(it.primary_pillar);
-                      const isSelected = selectedPaper?.canonical_key === it.canonical_key;
+                      const pHex = pillarColor(pm, isDark);
+                      const isSelected =
+                        selectedPaper?.canonical_key === it.canonical_key;
                       const secondary = paperSecondaryTitle(it);
                       const semTags = it.semantic_tags || [];
                       const customTags = it.custom_tags || [];
@@ -609,10 +749,12 @@ export default function PapersWorkbenchPage() {
                             setSelectedKey(it.canonical_key);
                             if (!inspectorOpen) setInspectorOpen(true);
                           }}
-                          onDoubleClick={() => router.push(paperHref(it.canonical_key))}
+                          onDoubleClick={() =>
+                            router.push(paperHref(it.canonical_key))
+                          }
                           className={`group cursor-pointer transition-colors align-top ${
                             isSelected
-                              ? "bg-[var(--bg-subtle)]"
+                              ? "bg-[var(--accent-terracotta-soft)]"
                               : "bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)]"
                           }`}
                         >
@@ -646,12 +788,14 @@ export default function PapersWorkbenchPage() {
 
                           {/* Col 3: Research Stream */}
                           <td className="py-3.5 px-3 hidden xl:table-cell whitespace-nowrap">
-                            <span className="inline-flex items-center gap-1.5 rounded-md bg-[var(--bg-subtle)]/75 px-2 py-0.5 text-[11px] text-[var(--ink-body)]">
+                            <span className="inline-flex items-center gap-1.5 rounded-md bg-[var(--bg-subtle)] px-2 py-0.5 text-[11px] text-[var(--ink-body)]">
                               <span
                                 className="h-1.5 w-1.5 rounded-full shrink-0"
-                                style={{ backgroundColor: pm.hex }}
+                                style={{ backgroundColor: pHex }}
                               />
-                              <span>{locale === "zh" ? pm.shortZh : pm.shortEn}</span>
+                              <span>
+                                {locale === "zh" ? pm.shortZh : pm.shortEn}
+                              </span>
                             </span>
                           </td>
 
@@ -670,7 +814,7 @@ export default function PapersWorkbenchPage() {
                                     onClick={() => toggleTagFilter(st.id)}
                                     className={`rounded px-1.5 py-0.5 text-[10.5px] transition-colors ${
                                       active
-                                        ? "bg-[var(--accent-terracotta)] font-medium text-white"
+                                        ? "bg-[var(--accent-terracotta)] font-medium text-white dark:text-[#141412]"
                                         : "border border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)] hover:border-[var(--accent-terracotta)] hover:text-[var(--ink-primary)]"
                                     }`}
                                   >
@@ -689,8 +833,8 @@ export default function PapersWorkbenchPage() {
                                     onClick={() => toggleTagFilter(cid)}
                                     className={`rounded px-1.5 py-0.5 text-[10.5px] font-medium transition-colors ${
                                       active
-                                        ? "bg-[var(--accent-terracotta)] text-white"
-                                        : "bg-[var(--accent-terracotta)]/14 text-[var(--accent-terracotta)]"
+                                        ? "bg-[var(--accent-terracotta)] text-white dark:text-[#141412]"
+                                        : "bg-[var(--accent-terracotta-soft)] text-[var(--accent-terracotta)]"
                                     }`}
                                   >
                                     #{ct}
@@ -703,16 +847,18 @@ export default function PapersWorkbenchPage() {
                                   type="text"
                                   autoFocus
                                   value={inlineTagValue}
-                                  onChange={(e) => setInlineTagValue(e.target.value)}
+                                  onChange={(e) =>
+                                    setInlineTagValue(e.target.value)
+                                  }
                                   onKeyDown={async (e) => {
                                     if (e.key === "Enter") {
                                       e.preventDefault();
                                       const v = inlineTagValue.trim();
                                       if (v && !customTags.includes(v)) {
-                                        await handleUpdateCustomTags(it.canonical_key, [
-                                          ...customTags,
-                                          v,
-                                        ]);
+                                        await handleUpdateCustomTags(
+                                          it.canonical_key,
+                                          [...customTags, v]
+                                        );
                                       }
                                       setInlineTagValue("");
                                       setInlineTagKey(null);
@@ -772,7 +918,10 @@ export default function PapersWorkbenchPage() {
                               {(it.note_count || 0) > 0 && (
                                 <Link
                                   href={paperHref(it.canonical_key)}
-                                  title={l(`${it.note_count} 条笔记`, `${it.note_count} notes`)}
+                                  title={l(
+                                    `${it.note_count} 条笔记`,
+                                    `${it.note_count} notes`
+                                  )}
                                   className="inline-flex items-center gap-0.5 rounded px-1 py-0.5 font-mono text-[10.5px] text-[var(--accent-terracotta)] hover:bg-[var(--bg-subtle)]"
                                 >
                                   <NotebookPen className="h-3 w-3" />
@@ -781,7 +930,9 @@ export default function PapersWorkbenchPage() {
                               )}
 
                               <Link
-                                href={`/lineage?focus=${encodeURIComponent(it.canonical_key)}`}
+                                href={`/lineage?focus=${encodeURIComponent(
+                                  it.canonical_key
+                                )}`}
                                 title={l("演化族谱定位", "Locate in Lineage")}
                                 className="rounded p-1 text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
                               >
@@ -790,7 +941,9 @@ export default function PapersWorkbenchPage() {
 
                               <button
                                 type="button"
-                                onClick={() => handleToggleBookmark(it.canonical_key)}
+                                onClick={() =>
+                                  handleToggleBookmark(it.canonical_key)
+                                }
                                 title={l("收藏", "Bookmark")}
                                 className={`rounded p-1 transition-colors ${
                                   it.is_bookmarked
@@ -813,12 +966,16 @@ export default function PapersWorkbenchPage() {
                                 }
                                 className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors ${
                                   it.has_review
-                                    ? "bg-[var(--accent-sage)]/15 text-[var(--accent-sage)] hover:bg-[var(--accent-sage)]/25"
+                                    ? "bg-[var(--accent-sage-soft)] text-[var(--accent-sage)] hover:opacity-90"
                                     : "bg-[var(--bg-subtle)] text-[var(--ink-body)] hover:text-[var(--ink-primary)]"
                                 }`}
                               >
                                 <BookOpen className="h-3 w-3" />
-                                <span>{it.has_review ? l("精读", "Read") : l("打开", "Open")}</span>
+                                <span>
+                                  {it.has_review
+                                    ? l("精读", "Read")
+                                    : l("打开", "Open")}
+                                </span>
                               </Link>
                             </div>
                           </td>
@@ -830,20 +987,73 @@ export default function PapersWorkbenchPage() {
               </div>
             )}
 
-            {/* Table Footer Count */}
-            <div className="flex items-center justify-between border-t border-[var(--border-hairline)] bg-[var(--bg-panel)] px-4 py-2 font-mono text-[11px] text-[var(--ink-muted)]">
-              <span>
-                {l(
-                  `共展示 ${filteredAndSorted.length} / ${papers.length} 篇研究文献`,
-                  `Showing ${filteredAndSorted.length} of ${papers.length} papers`
+            {/* High-Capacity Table Pagination & Shortcut Footer */}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-hairline)] bg-[var(--bg-panel)] px-4 py-2.5 font-mono text-[11px] text-[var(--ink-secondary)]">
+              <div className="flex items-center gap-3">
+                <span>
+                  {filteredAndSorted.length === 0
+                    ? l("0 篇匹配", "0 matched")
+                    : l(
+                        `第 ${safePageIdx * pageSize + 1}–${Math.min(
+                          filteredAndSorted.length,
+                          (safePageIdx + 1) * pageSize
+                        )} 篇 · 共匹配 ${filteredAndSorted.length} 篇（总库 ${totalCorpus}）`,
+                        `${safePageIdx * pageSize + 1}–${Math.min(
+                          filteredAndSorted.length,
+                          (safePageIdx + 1) * pageSize
+                        )} of ${filteredAndSorted.length} (${totalCorpus} total)`
+                      )}
+                </span>
+
+                <select
+                  value={pageSize}
+                  onChange={(e) => {
+                    setPageSize(Number(e.target.value));
+                    setPageIdx(0);
+                  }}
+                  className="rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[10.5px] text-[var(--ink-primary)]"
+                >
+                  <option value={50}>{l("每页 50 篇", "50 / page")}</option>
+                  <option value={100}>{l("每页 100 篇", "100 / page")}</option>
+                  <option value={250}>{l("每页 250 篇", "250 / page")}</option>
+                  <option value={500}>{l("每页 500 篇", "500 / page")}</option>
+                </select>
+              </div>
+
+              <div className="flex items-center gap-2">
+                {totalPages > 1 && (
+                  <div className="inline-flex items-center gap-1 mr-2">
+                    <button
+                      type="button"
+                      disabled={safePageIdx === 0}
+                      onClick={() => setPageIdx((p) => Math.max(0, p - 1))}
+                      className="rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] p-1 disabled:opacity-40 hover:border-[var(--ink-primary)]"
+                    >
+                      <ChevronLeft className="h-3 w-3" />
+                    </button>
+                    <span className="px-1.5 text-[var(--ink-primary)]">
+                      {safePageIdx + 1} / {totalPages}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={safePageIdx >= totalPages - 1}
+                      onClick={() =>
+                        setPageIdx((p) => Math.min(totalPages - 1, p + 1))
+                      }
+                      className="rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] p-1 disabled:opacity-40 hover:border-[var(--ink-primary)]"
+                    >
+                      <ChevronRight className="h-3 w-3" />
+                    </button>
+                  </div>
                 )}
-              </span>
-              <span>
-                {l(
-                  "快捷键：j/k 上下移动 · Enter 进入精读 · b 收藏 · ] 折叠侧栏",
-                  "Shortcuts: j/k navigate · Enter open · b bookmark · ] toggle panel"
-                )}
-              </span>
+
+                <span className="hidden xl:inline text-[var(--ink-muted)]">
+                  {l(
+                    "快捷键：[ 左筛选栏 · ] 右速览栏 · j/k 行跳转 · Enter 精读",
+                    "[ Filters · ] Inspector · j/k move · Enter open"
+                  )}
+                </span>
+              </div>
             </div>
           </div>
         </div>

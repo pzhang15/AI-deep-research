@@ -129,13 +129,18 @@ def refresh_research_briefing(
 @router.get("/papers")
 def list_papers(
     stream: str | None = Query(default=None),
+    streams: str | None = Query(default=None),
     shackle: str | None = Query(default=None),
     subtopic: str | None = Query(default=None),
     tag: str | None = Query(default=None),
+    tags: str | None = Query(default=None),
+    eras: str | None = Query(default=None),
+    sources: str | None = Query(default=None),
     lens: str = Query(default="all"),
     sort: str = Query(default="chronological"),
     q: str | None = Query(default=None),
-    limit: int = Query(default=220, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=500, ge=1, le=2000),
 ):
     with session_scope() as session:
         reviewed_ids = set(
@@ -167,7 +172,31 @@ def list_papers(
         else:
             rows.sort(key=lambda a: (_pub_ts(a), _disc_ts(a)), reverse=True)
 
-        items: list[dict[str, Any]] = []
+        stream_set = {
+            s.strip()
+            for s in (streams or stream or "").split(",")
+            if s.strip() and s.strip() not in ("all", "global")
+        }
+        tag_set = {
+            t.strip()
+            for t in (tags or tag or "").split(",")
+            if t.strip() and t.strip() != "all"
+        }
+        era_set = {
+            int(e.strip())
+            for e in (eras or "").split(",")
+            if e.strip().isdigit()
+        }
+        source_set = {
+            s.strip()
+            for s in (sources or "").split(",")
+            if s.strip() and s.strip() != "all"
+        }
+
+        matched_items: list[dict[str, Any]] = []
+        stream_counts: dict[str, int] = {}
+        era_counts: dict[str, int] = {}
+        source_counts: dict[str, int] = {}
         subtopic_counts: dict[str, int] = {}
         shackle_counts: dict[str, int] = {}
         tag_facets: dict[str, dict[str, Any]] = {}
@@ -180,6 +209,11 @@ def list_papers(
                 note_count=note_counts.get(a.canonical_key, 0),
                 lineage_context=lineage_lookup.get(a.canonical_key, {"predecessors": [], "successors": []}),
             )
+            stream_counts[item["primary_pillar"]] = stream_counts.get(item["primary_pillar"], 0) + 1
+            era_key = str(item["era_index"])
+            era_counts[era_key] = era_counts.get(era_key, 0) + 1
+            for ch in item.get("source_channels", []):
+                source_counts[ch] = source_counts.get(ch, 0) + 1
             subtopic_counts[item["subtopic_id"]] = subtopic_counts.get(item["subtopic_id"], 0) + 1
             for sh in item["shackles"]:
                 shackle_counts[sh] = shackle_counts.get(sh, 0) + 1
@@ -194,15 +228,23 @@ def list_papers(
                     tag_facets[cid] = {"id": cid, "zh": ct, "en": ct, "is_custom": True, "count": 0}
                 tag_facets[cid]["count"] += 1
 
-            if stream and stream != "all" and item["primary_pillar"] != stream:
+            if stream_set and item["primary_pillar"] not in stream_set:
+                continue
+            if era_set and item["era_index"] not in era_set:
+                continue
+            if source_set and not (set(item.get("source_channels", [])) & source_set):
                 continue
             if shackle and shackle != "all" and shackle not in item["shackles"]:
                 continue
             if subtopic and subtopic != "all" and item["subtopic_id"] != subtopic and item["subtopic"] != subtopic:
                 continue
-            if tag and tag != "all":
-                all_tag_ids = {t["id"] for t in item["semantic_tags"]} | {f"custom:{c}" for c in item["custom_tags"]} | set(item["custom_tags"])
-                if tag not in all_tag_ids:
+            if tag_set:
+                all_tag_ids = (
+                    {t["id"] for t in item["semantic_tags"]}
+                    | {f"custom:{c}" for c in item["custom_tags"]}
+                    | set(item["custom_tags"])
+                )
+                if not tag_set.issubset(all_tag_ids):
                     continue
             if lens == "deep_read" and not item["has_review"]:
                 continue
@@ -230,23 +272,38 @@ def list_papers(
                 if ql not in hay:
                     continue
 
-            items.append(item)
-            if len(items) >= limit:
-                break
+            matched_items.append(item)
+
+        total_matching = len(matched_items)
+        sliced_items = matched_items[offset : offset + limit]
 
         sorted_tags = sorted(
             tag_facets.values(),
             key=lambda x: (0 if x["is_custom"] else 1, -x["count"], x["id"]),
         )
         return {
-            "items": items,
-            "total": len(items),
+            "items": sliced_items,
+            "total": total_matching,
+            "total_matching": total_matching,
+            "total_corpus": len(rows),
+            "offset": offset,
+            "limit": limit,
             "facets": {
+                "streams": stream_counts,
+                "eras": era_counts,
+                "sources": source_counts,
                 "subtopics": subtopic_counts,
                 "shackles": shackle_counts,
                 "tags": sorted_tags,
                 "deep_read_count": len(reviewed_ids),
                 "bookmarked_count": sum(1 for r in rows if r.is_bookmarked),
+                "with_code_count": sum(1 for r in rows if r.github_repo),
+                "with_notes_count": sum(1 for r in rows if note_counts.get(r.canonical_key, 0) > 0),
+                "bilingual_count": sum(
+                    1
+                    for r in rows
+                    if r.en_mentions_json not in ("", "[]") and r.zh_mentions_json not in ("", "[]")
+                ),
             },
         }
 

@@ -71,6 +71,14 @@ export default function PipelineConsolePage() {
   const [newLang, setNewLang] = useState("en");
   const [newQueries, setNewQueries] = useState("");
 
+  // Entity Resolution Manual Consolidation State
+  const [consolidating, setConsolidating] = useState(false);
+  const [consolidateSummary, setConsolidateSummary] = useState<{
+    merged_duplicates_removed: number;
+    links_added: number;
+    elapsed_ms: number;
+  } | null>(null);
+
   // Custom Booster / Negative Keyword Inputs
   const [boostInput, setBoostInput] = useState("");
   const [negInput, setNegInput] = useState("");
@@ -121,6 +129,27 @@ export default function PipelineConsolePage() {
       setTimeout(() => setSavedToast(false), 2000);
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleConsolidateEntities = async () => {
+    if (consolidating || running) return;
+    setConsolidating(true);
+    try {
+      const res = await apiFetch<{
+        merged_duplicates_removed: number;
+        bilingual: { links_added: number };
+        elapsed_ms: number;
+      }>("/api/pipeline/consolidate", { method: "POST" });
+      setConsolidateSummary({
+        merged_duplicates_removed: res.merged_duplicates_removed,
+        links_added: res.bilingual?.links_added ?? 0,
+        elapsed_ms: res.elapsed_ms,
+      });
+      await loadConsole();
+      window.dispatchEvent(new CustomEvent("observatory:refresh"));
+    } finally {
+      setConsolidating(false);
     }
   };
 
@@ -240,6 +269,7 @@ export default function PipelineConsolePage() {
     progress.total > 0
       ? Math.min(100, Math.round((progress.completed / progress.total) * 100))
       : 0;
+  const er = state.entity_resolution || {};
 
   return (
     <div className="h-full w-full overflow-y-auto">
@@ -259,8 +289,8 @@ export default function PipelineConsolePage() {
             </h1>
             <p className="mt-0.5 text-[12.5px] text-[var(--ink-secondary)]">
               {l(
-                "统管 8 大信息源家族（arXiv 多路分页、OpenAlex、DBLP、Semantic Scholar、OpenReview、HF、GitHub、实验室与中文学术源）、并发采集配额及准入策略",
-                "Control 8 source families (25+ harvesters), pagination depth, parallel concurrency, admission rules, and live streaming ingestion"
+                "统管 8 大信息源家族（arXiv 多路分页、OpenAlex、DBLP、Semantic Scholar、OpenReview、HF、GitHub、实验室与中文学术源）、O(N) 跨源实体对齐归并及准入策略",
+                "Control 8 source families (27 harvesters), O(N) multi-stage entity resolution, concurrency, admission rules, and live streaming ingestion"
               )}
             </p>
           </div>
@@ -272,6 +302,22 @@ export default function PipelineConsolePage() {
                 {l("配置已保存", "Saved")}
               </span>
             )}
+
+            <button
+              type="button"
+              disabled={consolidating || running}
+              onClick={handleConsolidateEntities}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3.5 py-2 text-xs font-medium text-[var(--ink-primary)] hover:border-[var(--accent-terracotta)] disabled:opacity-50 transition-all"
+            >
+              {consolidating ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--accent-terracotta)]" />
+              ) : (
+                <Activity className="h-3.5 w-3.5 text-[var(--accent-sage)]" />
+              )}
+              <span>
+                {l("全库实体去重归并", "Consolidate Entities")}
+              </span>
+            </button>
 
             <button
               type="button"
@@ -376,6 +422,96 @@ export default function PipelineConsolePage() {
               {l("套壳/纯部署噪声可随时审查恢复", "Filtered wrappers; reversible")}
             </div>
           </div>
+        </section>
+
+        {/* Entity Resolution & Canonical Deduplication Telemetry Bar */}
+        <section className="card-elevated rounded-2xl p-4 sm:p-4.5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-serif-editorial text-[15px] font-semibold text-[var(--ink-primary)]">
+                {l(
+                  "四阶 O(N) 跨源实体对齐引擎 (Multi-Stage Entity Resolution)",
+                  "4-Stage O(N) Multi-Source Entity Resolution Engine"
+                )}
+              </h2>
+              <p className="text-[11.5px] text-[var(--ink-secondary)]">
+                {l(
+                  "自动统一 arXiv 版本号 / DOI / OpenReview 论坛 ID / GitHub 仓库与规范化标题指纹，支持主标识原地升格（url:openreview → arxiv）及双语博客代码挂载",
+                  "Unifies arXiv IDs, DOIs, OpenReview IDs, GitHub repos & normalized title fingerprints with in-place canonical promotion and O(1) inverted-index mention linking"
+                )}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-[var(--ink-muted)]">
+              {state.corpus.by_namespace && (
+                <span>
+                  arxiv:{state.corpus.by_namespace.arxiv || 0} · url:
+                  {state.corpus.by_namespace.url || 0} · repo:
+                  {state.corpus.by_namespace.repo || 0}
+                </span>
+              )}
+              {er.er_elapsed_ms !== undefined && (
+                <span className="rounded-md bg-[var(--accent-sage-soft)] px-2 py-0.5 text-[var(--accent-sage)] font-semibold">
+                  ER {er.er_elapsed_ms}ms
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6 text-xs">
+            {[
+              {
+                zh: "ID 精确合一",
+                en: "Exact ID Merges",
+                val: er.exact_id_merges ?? 0,
+              },
+              {
+                zh: "跨源标题指纹归并",
+                en: "Title Fingerprint Merges",
+                val: er.title_fingerprint_merges ?? 0,
+              },
+              {
+                zh: "倒排标题+一作归并",
+                en: "Fuzzy + Author Merges",
+                val: er.fuzzy_title_author_merges ?? 0,
+              },
+              {
+                zh: "主标识原地升格",
+                en: "Canonical Promotions",
+                val: er.db_canonical_promotions ?? 0,
+              },
+              {
+                zh: "历史库分裂合并",
+                en: "Retroactive DB Merges",
+                val: er.retroactive_db_merges ?? 0,
+              },
+              {
+                zh: "双语/代码交叉挂载",
+                en: "Cross-Source Mentions",
+                val: er.bilingual_mentions_linked ?? 0,
+              },
+            ].map((m) => (
+              <div
+                key={m.en}
+                className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 py-2"
+              >
+                <div className="text-[10.5px] text-[var(--ink-muted)] truncate">
+                  {locale === "zh" ? m.zh : m.en}
+                </div>
+                <div className="mt-0.5 font-mono text-base font-semibold text-[var(--ink-primary)]">
+                  {m.val}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {consolidateSummary && (
+            <div className="rounded-lg bg-[var(--accent-sage-soft)] px-3 py-2 font-mono text-[11.5px] text-[var(--accent-sage)]">
+              {l(
+                `✓ 全库实体归并完成：清理合并分裂实体 ${consolidateSummary.merged_duplicates_removed} 组 · 新增双语/代码交叉挂载 +${consolidateSummary.links_added} 处 · 耗时 ${consolidateSummary.elapsed_ms}ms`,
+                `✓ Consolidation complete: ${consolidateSummary.merged_duplicates_removed} split entities merged · +${consolidateSummary.links_added} cross-source links · ${consolidateSummary.elapsed_ms}ms`
+              )}
+            </div>
+          )}
         </section>
 
         {/* Scale Profile Presets + Live SSE Execution Console */}

@@ -602,5 +602,204 @@ def test_v60_production_pipeline_console_and_high_capacity_pagination(isolated_d
     assert oa_after["total_matching"] == 210
 
 
+def test_v61_entity_resolution_cross_source_dedup_and_throughput(isolated_db):
+    import time
+    from datetime import UTC, datetime
 
+    from ai_deep_research.entity_resolution import (
+        CorpusEntityIndex,
+        promote_artifact_canonical_key,
+        resolve_candidate_batch,
+    )
+    from ai_deep_research.ingestors.radar import RawCandidate
+    from ai_deep_research.models import LineageEdge, ResearchNote
 
+    client = TestClient(app)
+
+    # 1. In-flight Cross-Source Clustering: OpenReview url + versioned arXiv + GitHub repo -> 1 arxiv entity
+    in_flight = [
+        RawCandidate(
+            canonical_key="url:https://openreview.net/forum?id=XtpVQ21bcY",
+            artifact_type="paper",
+            title="PureKV: Plug-and-Play KV Cache Compression with Spatial-Temporal Importance [ICLR 2026]",
+            summary_text="OpenReview short submission abstract.",
+            primary_url="https://openreview.net/forum?id=XtpVQ21bcY",
+            authors="Z. Jiang, K. Liu",
+            en_mentions=[{"source": "OpenReview", "url": "https://openreview.net/forum?id=XtpVQ21bcY", "label": "OR"}],
+        ),
+        RawCandidate(
+            canonical_key="arxiv:2510.25600v2",
+            arxiv_id="2510.25600v2",
+            artifact_type="paper",
+            title="PureKV: Plug-and-Play KV Cache Compression with Spatial-Temporal Importance",
+            summary_text=(
+                "Full camera-ready arXiv abstract detailing spatial-temporal KV cache eviction "
+                "across 128k context windows without accuracy degradation."
+            ),
+            primary_url="https://arxiv.org/abs/2510.25600v2",
+            authors="Z. Jiang, K. Liu",
+            hf_upvotes=42,
+            en_mentions=[{"source": "arXiv", "url": "https://arxiv.org/abs/2510.25600", "label": "arXiv"}],
+        ),
+        RawCandidate(
+            canonical_key="repo:jiang-lab/purekv",
+            artifact_type="repo",
+            title="jiang-lab/PureKV: Plug-and-Play KV Cache Compression with Spatial-Temporal Importance",
+            summary_text="Official PyTorch implementation for PureKV.",
+            primary_url="https://github.com/jiang-lab/PureKV",
+            github_repo="jiang-lab/PureKV",
+            en_mentions=[{"source": "GitHub", "url": "https://github.com/jiang-lab/PureKV", "label": "GH"}],
+        ),
+    ]
+    resolved, stats = resolve_candidate_batch(in_flight)
+    assert len(resolved) == 1
+    winner = resolved[0]
+    assert winner.canonical_key == "arxiv:2510.25600"
+    assert winner.arxiv_id == "2510.25600"
+    assert winner.artifact_type == "paper"
+    assert (winner.github_repo or "").lower() == "jiang-lab/purekv"
+    assert winner.hf_upvotes == 42
+    assert len(winner.en_mentions) == 3
+    assert stats.title_fingerprint_merges >= 2
+
+    # 2. In-place Canonical Key Promotion (url:openreview -> arxiv:...) preserving Notes & LineageEdges
+    with session_scope() as session:
+        or_art = TechArtifact(
+            canonical_key="url:https://openreview.net/forum?id=PromoTest99",
+            artifact_type="paper",
+            title="Self-Refining Symbolic World Models via Surprise Gradient Memory",
+            summary_text="Initial OpenReview version.",
+            primary_url="https://openreview.net/forum?id=PromoTest99",
+            authors="Alice Zhang, Bob Chen",
+            published_at=datetime.now(UTC),
+            primary_pillar="P1_architecture_extensions",
+            is_bookmarked=True,
+        )
+        session.add(or_art)
+        session.add(
+            ResearchNote(
+                canonical_key="url:https://openreview.net/forum?id=PromoTest99",
+                section_key="general",
+                title="OpenReview Note",
+                content_md="Important note written before arXiv release.",
+            )
+        )
+        session.add(
+            LineageEdge(
+                from_key="arxiv:2501.00663",
+                to_key="url:https://openreview.net/forum?id=PromoTest99",
+                relation_type="extends",
+                delta_summary="Extends Titans surprise gradient.",
+            )
+        )
+        session.flush()
+
+        db_index = CorpusEntityIndex(session)
+        incoming_arxiv = RawCandidate(
+            canonical_key="arxiv:2611.99887",
+            arxiv_id="2611.99887",
+            artifact_type="paper",
+            title="Self-Refining Symbolic World Models via Surprise Gradient Memory",
+            summary_text="Expanded arXiv preprint.",
+            primary_url="https://arxiv.org/abs/2611.99887",
+            authors="Alice Zhang, Bob Chen",
+        )
+        matched_row, needs_promo = db_index.match_existing(incoming_arxiv)
+        assert matched_row is not None
+        assert needs_promo is True
+        promoted = promote_artifact_canonical_key(session, matched_row, "arxiv:2611.99887", "2611.99887")
+        assert promoted is True
+
+    # Verify note & lineage edge automatically rewired to arxiv:2611.99887
+    promo_detail = client.get("/api/artifacts/arxiv:2611.99887/detail")
+    assert promo_detail.status_code == 200
+    djson = promo_detail.json()
+    assert djson["artifact"]["is_bookmarked"] is True
+    assert any(n["title"] == "OpenReview Note" for n in djson["notes"])
+    assert any(e["from_key"] == "arxiv:2501.00663" for e in djson["lineage"]["predecessors"])
+
+    # 3. Retroactive Corpus Consolidation + O(1) Bilingual & English Blog Mention Linking (/api/pipeline/consolidate)
+    with session_scope() as session:
+        session.add(
+            TechArtifact(
+                canonical_key="url:https://openreview.net/forum?id=DupSplit01",
+                artifact_type="paper",
+                title="From Verifiable Dot to Reward Chain: Long-Horizon RL",
+                summary_text="OpenReview duplicate row.",
+                primary_url="https://openreview.net/forum?id=DupSplit01",
+                published_at=datetime.now(UTC),
+                primary_pillar="P2_reinforcement_and_agency",
+                custom_tags_json='["RLVR精选"]',
+                en_mentions_json='[{"source":"OpenReview","url":"https://openreview.net/forum?id=DupSplit01","label":"OR"}]',
+            )
+        )
+        session.add(
+            TechArtifact(
+                canonical_key="arxiv:2601.18533",
+                arxiv_id="2601.18533",
+                artifact_type="paper",
+                title="From Verifiable Dot to Reward Chain: Long-Horizon RL",
+                summary_text="Canonical arXiv row with full abstract.",
+                primary_url="https://arxiv.org/abs/2601.18533",
+                published_at=datetime.now(UTC),
+                primary_pillar="P2_reinforcement_and_agency",
+                en_mentions_json='[{"source":"arXiv","url":"https://arxiv.org/abs/2601.18533","label":"arXiv"}]',
+            )
+        )
+        session.add(
+            TechArtifact(
+                canonical_key="url:https://kexue.fm/archives/test-2601-18533",
+                artifact_type="blog",
+                title="深度解读 2601.18533：从可验证单点到长程奖励链",
+                summary_text="本文推导 From Verifiable Dot to Reward Chain (arxiv.org/abs/2601-18533 or arxiv.org/abs/2601.18533) 的收敛界。",
+                primary_url="https://kexue.fm/archives/test-2601-18533",
+                published_at=datetime.now(UTC),
+                primary_pillar="P2_reinforcement_and_agency",
+                zh_mentions_json='[{"source":"科学空间","url":"https://kexue.fm/archives/test-2601-18533","label":"科学空间"}]',
+            )
+        )
+
+    consol_res = client.post("/api/pipeline/consolidate")
+    assert consol_res.status_code == 200
+    cjson = consol_res.json()
+    assert cjson["merged_duplicates_removed"] >= 1
+    assert cjson["bilingual"]["links_added"] >= 1
+
+    merged_paper = client.get("/api/artifacts/arxiv:2601.18533/detail").json()["artifact"]
+    assert "RLVR精选" in merged_paper["custom_tags"]
+    assert len(merged_paper["en_mentions"]) >= 2
+    assert len(merged_paper["zh_mentions"]) >= 1
+
+    # 4. High-Throughput Benchmark: O(N) batch ER over 2,000 multi-source candidates in < 500ms
+    synthetic_batch: list[RawCandidate] = []
+    for idx in range(1500):
+        synthetic_batch.append(
+            RawCandidate(
+                canonical_key=f"arxiv:2701.{10000 + idx}",
+                arxiv_id=f"2701.{10000 + idx}",
+                artifact_type="paper",
+                title=f"High-Throughput Continual Architecture Study Number {idx} on Sparse Memory",
+                summary_text="Synthetic throughput test abstract.",
+                primary_url=f"https://arxiv.org/abs/2701.{10000 + idx}",
+                authors=f"Author{idx} Lin",
+            )
+        )
+    # Add 500 cross-source OpenReview duplicates of the first 500 papers
+    for idx in range(500):
+        synthetic_batch.append(
+            RawCandidate(
+                canonical_key=f"url:https://openreview.net/forum?id=syn{idx}",
+                artifact_type="paper",
+                title=f"High-Throughput Continual Architecture Study Number {idx} on Sparse Memory [NeurIPS 2026]",
+                summary_text="Short OpenReview note.",
+                primary_url=f"https://openreview.net/forum?id=syn{idx}",
+                authors=f"Author{idx} Lin",
+            )
+        )
+
+    t0 = time.perf_counter()
+    deduped, bench_stats = resolve_candidate_batch(synthetic_batch)
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+    assert len(deduped) == 1500
+    assert bench_stats.title_fingerprint_merges == 500
+    assert elapsed_ms < 500.0, f"Expected O(N) ER < 500ms for 2,000 items, took {elapsed_ms:.1f}ms"

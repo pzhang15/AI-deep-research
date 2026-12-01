@@ -551,6 +551,18 @@ export interface PipelineConfigData {
   auto_sync_interval_hours: number;
 }
 
+export interface EntityResolutionTelemetry {
+  raw_candidates?: number;
+  unique_entities_after_batch_er?: number;
+  exact_id_merges?: number;
+  title_fingerprint_merges?: number;
+  fuzzy_title_author_merges?: number;
+  db_canonical_promotions?: number;
+  retroactive_db_merges?: number;
+  bilingual_mentions_linked?: number;
+  er_elapsed_ms?: number;
+}
+
 export interface PipelineConsoleResponse {
   config: PipelineConfigData;
   presets: Record<string, { label_zh: string; label_en: string; [k: string]: unknown }>;
@@ -567,7 +579,10 @@ export interface PipelineConsoleResponse {
     total_sources: number;
     by_channel: Record<string, number>;
     by_pillar: Record<string, number>;
+    by_type?: Record<string, number>;
+    by_namespace?: Record<string, number>;
   };
+  entity_resolution?: EntityResolutionTelemetry;
   recent_runs: Array<{
     id: number;
     source_id: string;

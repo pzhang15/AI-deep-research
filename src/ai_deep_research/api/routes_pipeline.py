@@ -153,6 +153,19 @@ def get_pipeline_console_state():
 
         edge_count = len(session.scalars(select(LineageEdge.id)).all())
 
+        er_row = session.scalar(
+            select(WorkbenchSetting).where(WorkbenchSetting.key == "last_er_telemetry")
+        )
+        last_er: dict[str, Any] = {}
+        if er_row and er_row.value_json:
+            try:
+                last_er = json.loads(er_row.value_json)
+            except Exception:
+                last_er = {}
+
+        by_type = Counter(a.artifact_type for a in kept_arts)
+        by_id_namespace = Counter(a.canonical_key.split(":", 1)[0] for a in kept_arts)
+
         return {
             "config": cfg.model_dump(),
             "presets": PIPELINE_PRESETS,
@@ -169,7 +182,10 @@ def get_pipeline_console_state():
                 "total_sources": len(enriched_sources),
                 "by_channel": dict(channel_counts.most_common()),
                 "by_pillar": dict(pillar_counts),
+                "by_type": dict(by_type),
+                "by_namespace": dict(by_id_namespace),
             },
+            "entity_resolution": last_er,
             "recent_runs": [serialize_source_run(r) for r in recent_runs_rows[:25]],
             "quarantine_items": [serialize_artifact(a) for a in quarantined_arts[:60]],
             "runtime": {
@@ -178,6 +194,45 @@ def get_pipeline_console_state():
                 "triage_model": settings.vertex_triage_model,
                 "deep_read_model": settings.vertex_pass1_model,
             },
+        }
+
+
+@router.post("/consolidate")
+def trigger_corpus_entity_consolidation():
+    """Run full-corpus retroactive entity deduplication, canonical key promotion, and O(N) bilingual mention linking."""
+    import time
+    from ai_deep_research.entity_resolution import consolidate_existing_corpus
+    from ai_deep_research.ingestors.bilingual import align_bilingual_mentions
+
+    t0 = time.perf_counter()
+    with session_scope() as session:
+        consol = consolidate_existing_corpus(session)
+        bilingual = align_bilingual_mentions(session)
+        elapsed_ms = int((time.perf_counter() - t0) * 1000)
+
+        er_row = session.scalar(
+            select(WorkbenchSetting).where(WorkbenchSetting.key == "last_er_telemetry")
+        )
+        payload = {}
+        if er_row and er_row.value_json:
+            try:
+                payload = json.loads(er_row.value_json)
+            except Exception:
+                payload = {}
+        payload["retroactive_db_merges"] = int(payload.get("retroactive_db_merges") or 0) + consol["merged_duplicates_removed"]
+        payload["bilingual_mentions_linked"] = bilingual["links_added"]
+        payload["er_elapsed_ms"] = elapsed_ms
+
+        if er_row is None:
+            session.add(WorkbenchSetting(key="last_er_telemetry", value_json=json.dumps(payload)))
+        else:
+            er_row.value_json = json.dumps(payload)
+        session.flush()
+
+        return {
+            **consol,
+            "bilingual": bilingual,
+            "elapsed_ms": elapsed_ms,
         }
 
 

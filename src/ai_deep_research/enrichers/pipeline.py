@@ -150,8 +150,47 @@ def enrich_artifact(session: Session, artifact: TechArtifact, client: httpx.Clie
             client.close()
 
 
-def run_multi_dimensional_enrichment(session: Session, *, limit: int = 12) -> dict[str, Any]:
-    """Run bilingual ENxZH alignment + multi-dimensional enrichment on top priority papers."""
+def _fetch_enrichment_signals_parallel(
+    arxiv_id: str | None,
+    title: str,
+    authors: str,
+    artifact_type: str,
+    github_repo: str | None,
+) -> dict[str, Any]:
+    with httpx.Client(
+        timeout=12.0,
+        follow_redirects=True,
+        headers={"User-Agent": "Principia-AI-Research-Workbench/0.6"},
+    ) as client:
+        s2 = fetch_semantic_scholar(arxiv_id, client) if arxiv_id else {}
+        oa = (
+            fetch_openalex(arxiv_id, title, authors, client)
+            if arxiv_id
+            else {"labs": detect_labs_from_text(authors)}
+        )
+        openreview = fetch_openreview_signals(title, client) if artifact_type == "paper" else {}
+        alphaxiv = build_alphaxiv_signal(arxiv_id)
+        gh = fetch_github_repro_signals(github_repo, client)
+        hf = fetch_hf_assets(arxiv_id, client)
+    return {
+        "s2": s2,
+        "oa": oa,
+        "openreview": openreview,
+        "alphaxiv": alphaxiv,
+        "gh": gh,
+        "hf": hf,
+    }
+
+
+def run_multi_dimensional_enrichment(
+    session: Session,
+    *,
+    limit: int = 40,
+    concurrency: int = 6,
+) -> dict[str, Any]:
+    """Run O(N) bilingual/cross-source alignment + concurrent multi-worker enrichment."""
+    from concurrent.futures import ThreadPoolExecutor
+
     bilingual_stats = align_bilingual_mentions(session)
 
     targets = session.scalars(
@@ -165,20 +204,86 @@ def run_multi_dimensional_enrichment(session: Session, *, limit: int = 12) -> di
         .limit(limit)
     ).all()
 
-    enriched = 0
-    total_new_edges = 0
-    with httpx.Client(
-        timeout=15.0,
-        follow_redirects=True,
-        headers={"User-Agent": "AI-Deep-Research-Observatory/0.2 (+https://github.com/pzhang15/AI-deep-research)"},
-    ) as client:
-        for art in targets:
-            res = enrich_artifact(session, art, client=client)
-            enriched += 1
-            total_new_edges += int(res.get("new_citation_edges") or 0)
+    if not targets:
+        return {"bilingual": bilingual_stats, "papers_enriched": 0, "new_citation_edges": 0}
 
+    # Preload known canonical keys & edges once (zero N+1 queries!)
+    known_by_key = {
+        r.canonical_key: r
+        for r in session.scalars(select(TechArtifact)).all()
+    }
+    existing_edges = {
+        (e.from_key, e.to_key, e.relation_type)
+        for e in session.scalars(select(LineageEdge)).all()
+    }
+
+    with ThreadPoolExecutor(max_workers=max(1, min(concurrency, len(targets)))) as pool:
+        futs = [
+            (
+                art,
+                pool.submit(
+                    _fetch_enrichment_signals_parallel,
+                    art.arxiv_id,
+                    art.title,
+                    art.authors,
+                    art.artifact_type,
+                    art.github_repo,
+                ),
+            )
+            for art in targets
+        ]
+
+        total_new_edges = 0
+        for art, fut in futs:
+            sig = fut.result()
+            s2, oa, openreview, alphaxiv, gh, hf = (
+                sig["s2"],
+                sig["oa"],
+                sig["openreview"],
+                sig["alphaxiv"],
+                sig["gh"],
+                sig["hf"],
+            )
+            try:
+                enrichment: dict[str, Any] = json.loads(art.enrichment_json or "{}")
+            except Exception:
+                enrichment = {}
+
+            citation_count = max(int(s2.get("citation_count") or 0), int(oa.get("cited_by_count") or 0))
+            labs = oa.get("labs") or detect_labs_from_text(art.authors)
+            enrichment["scholar"] = {
+                "citation_count": citation_count,
+                "influential_citation_count": int(s2.get("influential_citation_count") or 0),
+                "venue": s2.get("venue") or "",
+                "labs": labs,
+                "concepts": oa.get("concepts") or [],
+                "s2_tldr": s2.get("s2_tldr") or "",
+            }
+            enrichment["discussions"] = {"openreview": openreview, "alphaxiv": alphaxiv}
+            enrichment["repro"] = {"github": gh, "huggingface": hf}
+            art.enrichment_json = json.dumps(enrichment, ensure_ascii=False)
+
+            for rid in s2.get("reference_arxiv_ids") or []:
+                ck = f"arxiv:{rid}"
+                target = known_by_key.get(ck)
+                if target and target.canonical_key != art.canonical_key:
+                    rel = "extends" if target.primary_pillar == art.primary_pillar else "transfers_to"
+                    etup = (target.canonical_key, art.canonical_key, rel)
+                    if etup not in existing_edges:
+                        existing_edges.add(etup)
+                        session.add(
+                            LineageEdge(
+                                from_key=target.canonical_key,
+                                to_key=art.canonical_key,
+                                relation_type=rel,
+                                delta_summary=f"[Semantic Scholar Verified Citation] 《{art.title[:56]}》正式引用了前置工作《{target.title[:48]}》。",
+                            )
+                        )
+                        total_new_edges += 1
+
+    session.flush()
     return {
         "bilingual": bilingual_stats,
-        "papers_enriched": enriched,
+        "papers_enriched": len(targets),
         "new_citation_edges": total_new_edges,
     }

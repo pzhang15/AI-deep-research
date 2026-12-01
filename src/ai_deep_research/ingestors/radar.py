@@ -1090,7 +1090,7 @@ def run_radar_ingestion(
             }
         )
 
-    merged: dict[str, RawCandidate] = {}
+    raw_batch: list[RawCandidate] = []
     run_stats: list[dict[str, Any]] = []
 
     workers = max(1, min(cfg.concurrency, max(1, len(target_sources))))
@@ -1102,29 +1102,7 @@ def run_radar_ingestion(
             res = fut.result()
             completed_idx += 1
             fetched_cands: list[RawCandidate] = res.pop("candidates")
-
-            for cand in fetched_cands:
-                if cand.canonical_key in merged:
-                    prev = merged[cand.canonical_key]
-                    if len(cand.summary_text) > len(prev.summary_text):
-                        prev.summary_text = cand.summary_text
-                    if cand.authors and not prev.authors:
-                        prev.authors = cand.authors
-                    if cand.github_repo and not prev.github_repo:
-                        prev.github_repo = cand.github_repo
-                    if cand.tldr_zh and not prev.tldr_zh:
-                        prev.tldr_zh = cand.tldr_zh
-                    if cand.published_at and not prev.published_at:
-                        prev.published_at = cand.published_at
-                    prev.hf_upvotes = max(prev.hf_upvotes, cand.hf_upvotes)
-                    prev.hn_points = max(prev.hn_points, cand.hn_points)
-                    prev.en_mentions.extend(cand.en_mentions)
-                    prev.zh_mentions.extend(cand.zh_mentions)
-                    for ck in cand.cited_seed_keys:
-                        if ck not in prev.cited_seed_keys:
-                            prev.cited_seed_keys.append(ck)
-                else:
-                    merged[cand.canonical_key] = cand
+            raw_batch.extend(fetched_cands)
 
             run_stats.append(res)
             if progress_cb:
@@ -1133,10 +1111,28 @@ def run_radar_ingestion(
                         "event": "source_done",
                         "completed": completed_idx,
                         "total_sources": len(target_sources),
-                        "unique_so_far": len(merged),
+                        "unique_so_far": len(raw_batch),
                         **res,
                     }
                 )
+
+    from ai_deep_research.entity_resolution import (
+        CorpusEntityIndex,
+        consolidate_existing_corpus,
+        promote_artifact_canonical_key,
+        resolve_candidate_batch,
+    )
+
+    er_t0 = time.perf_counter()
+    resolved_entities, er_stats = resolve_candidate_batch(raw_batch)
+
+    # Single bulk preload of existing corpus & edges (zero N+1 SQL queries!)
+    existing_rows = list(session.scalars(select(TechArtifact)).all())
+    corpus_index = CorpusEntityIndex(existing_rows)
+    existing_edge_set: set[tuple[str, str, str]] = {
+        (e.from_key, e.to_key, e.relation_type)
+        for e in session.scalars(select(LineageEdge)).all()
+    }
 
     kept_count = 0
     new_inserted_count = 0
@@ -1144,8 +1140,13 @@ def run_radar_ingestion(
     filtered_count = 0
     auto_lineage_edges = 0
 
-    for cand in merged.values():
-        existing = session.scalar(select(TechArtifact).where(TechArtifact.canonical_key == cand.canonical_key))
+    for cand in resolved_entities:
+        existing, needs_promotion = corpus_index.match(cand)
+        if existing is not None and needs_promotion:
+            promote_artifact_canonical_key(session, existing, cand.canonical_key, cand.arxiv_id)
+            er_stats.db_canonical_promotions += 1
+            corpus_index.register(existing)
+
         en_m = list(cand.en_mentions)
         zh_m = list(cand.zh_mentions)
         if existing is not None:
@@ -1235,12 +1236,20 @@ def run_radar_ingestion(
                 discovered_at=datetime.now(timezone.utc),
             )
             session.add(artifact)
+            session.flush()
+            corpus_index.register(artifact)
             target_art = artifact
             if not cls.is_filtered_out:
                 new_inserted_count += 1
         else:
             existing.en_mentions_json = json.dumps(en_m, ensure_ascii=False)
             existing.zh_mentions_json = json.dumps(zh_m, ensure_ascii=False)
+            if cand.artifact_type == "paper" and existing.artifact_type != "paper":
+                existing.artifact_type = "paper"
+            if len(cand.summary_text or "") > len(existing.summary_text or ""):
+                existing.summary_text = cand.summary_text
+            if cand.authors and not existing.authors:
+                existing.authors = cand.authors
             if zh_head and not existing.title_zh:
                 existing.title_zh = zh_head
             if en_head and not existing.headline_en:
@@ -1254,26 +1263,21 @@ def run_radar_ingestion(
 
         if cfg.auto_wire_lineage and not cls.is_filtered_out and cand.cited_seed_keys:
             for seed_key in cand.cited_seed_keys:
-                if seed_key == cand.canonical_key:
+                if seed_key == target_art.canonical_key:
                     continue
-                seed_art = session.scalar(select(TechArtifact).where(TechArtifact.canonical_key == seed_key))
+                seed_art = corpus_index.by_key.get(seed_key)
                 if seed_art is None:
                     continue
                 rel = "extends" if seed_art.primary_pillar == target_art.primary_pillar else "transfers_to"
-                edge_exists = session.scalar(
-                    select(LineageEdge).where(
-                        LineageEdge.from_key == seed_key,
-                        LineageEdge.to_key == cand.canonical_key,
-                        LineageEdge.relation_type == rel,
-                    )
-                )
-                if edge_exists is None:
+                edge_tuple = (seed_key, target_art.canonical_key, rel)
+                if edge_tuple not in existing_edge_set:
+                    existing_edge_set.add(edge_tuple)
                     seed_m = seed_art.short_moniker or infer_moniker(seed_art.title)
                     new_m = moniker
                     session.add(
                         LineageEdge(
                             from_key=seed_key,
-                            to_key=cand.canonical_key,
+                            to_key=target_art.canonical_key,
                             relation_type=rel,
                             mechanism_delta_short=f"基于 {seed_m} 拓展{subtopic_zh}"[:32],
                             mechanism_delta_short_en=f"Extends {seed_m} in {new_m}"[:38],
@@ -1298,9 +1302,32 @@ def run_radar_ingestion(
         )
 
     session.flush()
+    consol_stats = consolidate_existing_corpus(session)
+    er_stats.retroactive_db_merges = consol_stats["merged_duplicates_removed"]
+
     from ai_deep_research.ingestors.bilingual import align_bilingual_mentions
 
     bilingual_stats = align_bilingual_mentions(session)
+    er_stats.bilingual_mentions_linked = bilingual_stats["links_added"]
+    er_elapsed_ms = int((time.perf_counter() - er_t0) * 1000)
+
+    er_payload = {
+        **er_stats.to_dict(),
+        "er_elapsed_ms": er_elapsed_ms,
+    }
+    er_setting = session.scalar(
+        select(WorkbenchSetting).where(WorkbenchSetting.key == "last_er_telemetry")
+    )
+    if er_setting is None:
+        session.add(
+            WorkbenchSetting(
+                key="last_er_telemetry",
+                value_json=json.dumps(er_payload, ensure_ascii=False),
+            )
+        )
+    else:
+        er_setting.value_json = json.dumps(er_payload, ensure_ascii=False)
+
     ensure_research_briefings(session)
 
     total_active_in_db = len(
@@ -1308,7 +1335,8 @@ def run_radar_ingestion(
     )
     summary_payload = {
         "sources_scanned": len(run_stats),
-        "unique_candidates": len(merged),
+        "raw_fetched_total": len(raw_batch),
+        "unique_candidates": len(resolved_entities),
         "kept": kept_count,
         "new_inserted": new_inserted_count,
         "updated": updated_count,
@@ -1316,6 +1344,7 @@ def run_radar_ingestion(
         "auto_lineage_edges": auto_lineage_edges,
         "total_active_corpus": total_active_in_db,
         "bilingual_aligned": bilingual_stats,
+        "entity_resolution": er_payload,
         "source_runs": run_stats,
     }
     if progress_cb:

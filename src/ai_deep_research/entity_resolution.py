@@ -1,0 +1,611 @@
+from __future__ import annotations
+
+import json
+import re
+from collections import defaultdict
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ai_deep_research.models import LineageEdge, ResearchNote, TechArtifact
+
+if TYPE_CHECKING:
+    from ai_deep_research.ingestors.radar import RawCandidate
+
+ARXIV_NORM_RE = re.compile(
+    r"(?:arxiv\.org/(?:abs|pdf|e-print|html)/|huggingface\.co/papers/|alphaxiv\.org/abs/|arXiv:|10\.48550/arXiv\.)(\d{4}\.\d{4,5})(?:v\d+)?",
+    re.IGNORECASE,
+)
+BARE_ARXIV_RE = re.compile(r"^(\d{4}\.\d{4,5})(?:v\d+)?$")
+OPENREVIEW_ID_RE = re.compile(r"openreview\.net/(?:forum|pdf)\?id=([A-Za-z0-9_-]{6,})")
+DOI_RE = re.compile(r"(?:doi\.org/|doi:\s*)(10\.\d{4,9}/[-._;()/:A-Za-z0-9]+)", re.IGNORECASE)
+NON_ALNUM_RE = re.compile(r"[^a-z0-9\u4e00-\u9fff]+")
+VENUE_SUFFIX_RE = re.compile(
+    r"\s*[\(\[](?:iclr|neurips|nips|icml|acl|emnlp|naacl|cvpr|iccv|eccv|colm|tmlr|jmlr|aaai)\s*20\d{2}[^\)\]]*[\)\]]\s*$",
+    re.IGNORECASE,
+)
+
+GENERIC_TITLE_STOPWORDS = {
+    "a", "an", "and", "are", "as", "at", "be", "beyond", "by", "can", "deep",
+    "do", "does", "for", "from", "general", "how", "in", "into", "is", "it",
+    "large", "language", "learning", "llm", "llms", "model", "models", "more",
+    "neural", "network", "networks", "new", "of", "on", "or", "over", "paper",
+    "reasoning", "scaling", "self", "study", "the", "their", "through", "to",
+    "towards", "training", "under", "understanding", "using", "via", "we",
+    "what", "when", "why", "with", "without",
+}
+
+AMBIGUOUS_SHORT_MONIKERS = {
+    "flow", "gene", "long", "fast", "deep", "open", "next", "star", "seed",
+    "step", "plan", "code", "math", "data", "rlvr", "lora", "rope", "adam",
+    "on the", "towards", "learning to", "beyond",
+}
+
+INVALID_GH_SEGMENTS = {
+    "orgs", "topics", "trending", "collections", "sponsors", "features",
+    "settings", "notifications", "login", "pricing", "about", "blog",
+}
+
+
+def canonicalize_arxiv_id(raw: str | None) -> str | None:
+    if not raw:
+        return None
+    s = raw.strip()
+    m = BARE_ARXIV_RE.match(s)
+    if m:
+        return m.group(1)
+    m2 = ARXIV_NORM_RE.search(s)
+    return m2.group(1) if m2 else None
+
+
+def extract_openreview_id(text: str | None) -> str | None:
+    if not text:
+        return None
+    m = OPENREVIEW_ID_RE.search(text)
+    return m.group(1) if m else None
+
+
+def extract_doi(text: str | None) -> str | None:
+    if not text:
+        return None
+    m = DOI_RE.search(text)
+    if not m:
+        return None
+    doi = m.group(1).rstrip(".,);:]").lower()
+    if "10.48550/arxiv." in doi:
+        return None  # Handled via arXiv canonical ID
+    return doi
+
+
+def normalize_github_repo(repo: str | None) -> str | None:
+    if not repo:
+        return None
+    cleaned = repo.strip().rstrip("/.,);:]")
+    cleaned = re.sub(r"^https?://github\.com/", "", cleaned, flags=re.IGNORECASE)
+    if cleaned.endswith(".git"):
+        cleaned = cleaned[:-4]
+    parts = [p for p in cleaned.split("/") if p]
+    if len(parts) < 2:
+        return None
+    owner, name = parts[0], parts[1]
+    if owner.lower() in INVALID_GH_SEGMENTS or name.lower() in {"issues", "pulls", "releases", "blob", "tree"}:
+        return None
+    return f"{owner}/{name}"
+
+
+REPO_PREFIX_RE = re.compile(r"^([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)\s*(?::|—|–|-)\s*(.+)$")
+
+
+def normalize_title_fingerprint(title: str | None) -> str:
+    """Exact collision key invariant to case, punctuation, hyphens, and trailing venue tags."""
+    if not title:
+        return ""
+    s = VENUE_SUFFIX_RE.sub("", title.strip())
+    m_repo = REPO_PREFIX_RE.match(s)
+    if m_repo:
+        repo_name, rest = m_repo.group(2), m_repo.group(3)
+        repo_alpha = NON_ALNUM_RE.sub("", repo_name.lower())
+        rest_alpha = NON_ALNUM_RE.sub("", rest.lower())
+        s = rest if (repo_alpha and rest_alpha.startswith(repo_alpha)) else f"{repo_name} {rest}"
+    s = NON_ALNUM_RE.sub("", s.lower())
+    return s
+
+
+def informative_title_tokens(title: str | None) -> set[str]:
+    if not title:
+        return set()
+    s = VENUE_SUFFIX_RE.sub("", title.lower())
+    words = re.findall(r"(?:[a-z]{3,}|[a-z]*\d+[a-z]*)", s)
+    return {w for w in words if w not in GENERIC_TITLE_STOPWORDS}
+
+
+def extract_first_author_surname(authors: str | None) -> str:
+    if not authors:
+        return ""
+    first = authors.split(",")[0].strip()
+    if not first:
+        return ""
+    tokens = re.findall(r"[a-zA-Z]{2,}", first.lower())
+    return tokens[-1] if tokens else ""
+
+
+def key_authority_rank(canonical_key: str) -> int:
+    """Higher rank wins during entity merging (arxiv > doi > openreview > url > repo)."""
+    if canonical_key.startswith("arxiv:"):
+        return 50
+    if canonical_key.startswith("doi:"):
+        return 40
+    if "openreview.net/forum" in canonical_key:
+        return 30
+    if canonical_key.startswith("url:"):
+        return 20
+    if canonical_key.startswith("repo:"):
+        return 10
+    return 0
+
+
+def titles_refer_to_same_work(
+    title_a: str,
+    authors_a: str,
+    title_b: str,
+    authors_b: str,
+) -> bool:
+    fp_a = normalize_title_fingerprint(title_a)
+    fp_b = normalize_title_fingerprint(title_b)
+    if len(fp_a) >= 18 and fp_a == fp_b:
+        return True
+
+    # Never fuzzy-merge titles with conflicting numeric/scale markers (e.g. Llama 2 vs 3, 7B vs 70B, Part 1 vs 2)
+    nums_a = set(re.findall(r"\d+", VENUE_SUFFIX_RE.sub("", title_a)))
+    nums_b = set(re.findall(r"\d+", VENUE_SUFFIX_RE.sub("", title_b)))
+    if nums_a != nums_b:
+        return False
+
+    toks_a = informative_title_tokens(title_a)
+    toks_b = informative_title_tokens(title_b)
+    if len(toks_a) < 4 or len(toks_b) < 4:
+        return False
+
+    inter = len(toks_a & toks_b)
+    union = len(toks_a | toks_b)
+    if union == 0:
+        return False
+    jaccard = inter / union
+    if jaccard >= 0.90 and inter >= 5:
+        return True
+    if jaccard >= 0.80 and inter >= 4:
+        sur_a = extract_first_author_surname(authors_a)
+        sur_b = extract_first_author_surname(authors_b)
+        if sur_a and sur_b and sur_a == sur_b:
+            return True
+    return False
+
+
+def _merge_mention_lists(a: list[dict[str, Any]], b: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    seen_urls: set[str] = set()
+    for item in [*a, *b]:
+        u = str(item.get("url") or "").strip()
+        if u and u not in seen_urls:
+            seen_urls.add(u)
+            out.append(item)
+    return out
+
+
+@dataclass
+class EntityResolutionStats:
+    raw_candidates: int = 0
+    unique_entities_after_batch_er: int = 0
+    exact_id_merges: int = 0
+    title_fingerprint_merges: int = 0
+    fuzzy_title_author_merges: int = 0
+    db_canonical_promotions: int = 0
+    retroactive_db_merges: int = 0
+    bilingual_mentions_linked: int = 0
+
+    def to_dict(self) -> dict[str, int]:
+        return {
+            "raw_candidates": self.raw_candidates,
+            "unique_entities_after_batch_er": self.unique_entities_after_batch_er,
+            "exact_id_merges": self.exact_id_merges,
+            "title_fingerprint_merges": self.title_fingerprint_merges,
+            "fuzzy_title_author_merges": self.fuzzy_title_author_merges,
+            "db_canonical_promotions": self.db_canonical_promotions,
+            "retroactive_db_merges": self.retroactive_db_merges,
+            "bilingual_mentions_linked": self.bilingual_mentions_linked,
+        }
+
+
+def merge_two_candidates(primary: RawCandidate, incoming: RawCandidate) -> RawCandidate:
+    """Fold `incoming` into `primary`, electing the highest-authority canonical_key."""
+    if key_authority_rank(incoming.canonical_key) > key_authority_rank(primary.canonical_key):
+        primary, incoming = incoming, primary
+
+    if not primary.arxiv_id and incoming.arxiv_id:
+        primary.arxiv_id = incoming.arxiv_id
+        primary.canonical_key = f"arxiv:{incoming.arxiv_id}"
+        primary.primary_url = f"https://arxiv.org/abs/{incoming.arxiv_id}"
+        primary.artifact_type = "paper"
+
+    if incoming.artifact_type == "paper" and primary.artifact_type != "paper":
+        primary.artifact_type = "paper"
+
+    # Prefer cleaner academic title (avoid `owner/repo: ...` prefix if paper title exists)
+    if "/" in primary.title[:28] and ":" in primary.title[:35] and "/" not in incoming.title[:28]:
+        primary.title = incoming.title
+
+    if len(incoming.summary_text or "") > len(primary.summary_text or ""):
+        primary.summary_text = incoming.summary_text
+    if incoming.authors and (not primary.authors or len(incoming.authors) > len(primary.authors)):
+        primary.authors = incoming.authors
+
+    gh = normalize_github_repo(primary.github_repo) or normalize_github_repo(incoming.github_repo)
+    primary.github_repo = gh
+
+    if incoming.tldr_zh and not primary.tldr_zh:
+        primary.tldr_zh = incoming.tldr_zh
+    if incoming.published_at and (
+        not primary.published_at or incoming.published_at < primary.published_at
+    ):
+        primary.published_at = incoming.published_at
+
+    primary.hf_upvotes = max(primary.hf_upvotes, incoming.hf_upvotes)
+    primary.hn_points = max(primary.hn_points, incoming.hn_points)
+    primary.en_mentions = _merge_mention_lists(primary.en_mentions, incoming.en_mentions)
+    primary.zh_mentions = _merge_mention_lists(primary.zh_mentions, incoming.zh_mentions)
+    for ck in incoming.cited_seed_keys:
+        if ck not in primary.cited_seed_keys:
+            primary.cited_seed_keys.append(ck)
+    return primary
+
+
+def resolve_candidate_batch(
+    raw_candidates: list[RawCandidate],
+) -> tuple[list[RawCandidate], EntityResolutionStats]:
+    """
+    O(N) Multi-Stage In-Flight Entity Resolution across all 27 harvesters:
+    Stage 1: Canonical IDs (arXiv version-stripped, OpenReview forum ID, DOI, GitHub repo)
+    Stage 2: Normalized Title Fingerprint exact O(1) collision
+    Stage 3: Inverted-Token Blocking + Jaccard/First-Author verification
+    """
+    stats = EntityResolutionStats(raw_candidates=len(raw_candidates))
+    entities: list[RawCandidate] = []
+
+    by_key: dict[str, int] = {}
+    by_arxiv: dict[str, int] = {}
+    by_openreview: dict[str, int] = {}
+    by_doi: dict[str, int] = {}
+    by_gh_repo: dict[str, int] = {}
+    by_fingerprint: dict[str, int] = {}
+    token_inverted: dict[str, list[int]] = defaultdict(list)
+
+    def _index_entity(idx: int, ent: RawCandidate) -> None:
+        by_key[ent.canonical_key] = idx
+        if ent.arxiv_id:
+            by_arxiv[ent.arxiv_id] = idx
+        or_id = extract_openreview_id(ent.primary_url)
+        if not or_id:
+            for m in ent.en_mentions:
+                or_id = extract_openreview_id(m.get("url"))
+                if or_id:
+                    break
+        if or_id:
+            by_openreview[or_id] = idx
+
+        doi = extract_doi(ent.primary_url)
+        if doi:
+            by_doi[doi] = idx
+
+        if ent.github_repo:
+            by_gh_repo[ent.github_repo.lower()] = idx
+
+        fp = normalize_title_fingerprint(ent.title)
+        if len(fp) >= 18:
+            by_fingerprint[fp] = idx
+
+        for tok in informative_title_tokens(ent.title):
+            lst = token_inverted[tok]
+            if not lst or lst[-1] != idx:
+                lst.append(idx)
+
+    for cand in raw_candidates:
+        # Normalize candidate IDs upfront
+        aid = canonicalize_arxiv_id(cand.arxiv_id) or canonicalize_arxiv_id(cand.canonical_key) or canonicalize_arxiv_id(cand.primary_url)
+        if aid:
+            cand.arxiv_id = aid
+            cand.canonical_key = f"arxiv:{aid}"
+            cand.primary_url = f"https://arxiv.org/abs/{aid}"
+            cand.artifact_type = "paper"
+
+        cand.github_repo = normalize_github_repo(cand.github_repo)
+        or_id = extract_openreview_id(cand.primary_url)
+        doi = extract_doi(cand.primary_url)
+        fp = normalize_title_fingerprint(cand.title)
+
+        # Stage 1: Exact Identifier Lookup
+        matched_idx: int | None = None
+        if cand.canonical_key in by_key:
+            matched_idx = by_key[cand.canonical_key]
+            stats.exact_id_merges += 1
+        elif aid and aid in by_arxiv:
+            matched_idx = by_arxiv[aid]
+            stats.exact_id_merges += 1
+        elif or_id and or_id in by_openreview:
+            matched_idx = by_openreview[or_id]
+            stats.exact_id_merges += 1
+        elif doi and doi in by_doi:
+            matched_idx = by_doi[doi]
+            stats.exact_id_merges += 1
+        elif cand.artifact_type == "repo" and cand.github_repo and cand.github_repo.lower() in by_gh_repo:
+            matched_idx = by_gh_repo[cand.github_repo.lower()]
+            stats.exact_id_merges += 1
+
+        # Stage 2: Exact Normalized Title Fingerprint (resolves OpenReview/DBLP/OpenAlex <-> arXiv!)
+        if matched_idx is None and len(fp) >= 18 and fp in by_fingerprint:
+            cand_ent = entities[by_fingerprint[fp]]
+            if not (aid and cand_ent.arxiv_id and aid != cand_ent.arxiv_id):
+                matched_idx = by_fingerprint[fp]
+                stats.title_fingerprint_merges += 1
+
+        # Stage 3: Inverted-Token Candidate Blocking + Fuzzy Title/Author Verification
+        if matched_idx is None and cand.artifact_type == "paper":
+            toks = informative_title_tokens(cand.title)
+            if len(toks) >= 4:
+                overlap_counts: dict[int, int] = defaultdict(int)
+                for tok in toks:
+                    postings = token_inverted.get(tok, ())
+                    if len(postings) > 40:
+                        continue
+                    for cand_idx in postings:
+                        overlap_counts[cand_idx] += 1
+                for cand_idx, ov in sorted(overlap_counts.items(), key=lambda x: -x[1])[:6]:
+                    if ov < 3:
+                        break
+                    existing_ent = entities[cand_idx]
+                    if aid and existing_ent.arxiv_id and aid != existing_ent.arxiv_id:
+                        continue
+                    if titles_refer_to_same_work(
+                        cand.title, cand.authors, existing_ent.title, existing_ent.authors
+                    ):
+                        matched_idx = cand_idx
+                        stats.fuzzy_title_author_merges += 1
+                        break
+
+        if matched_idx is not None:
+            merged_ent = merge_two_candidates(entities[matched_idx], cand)
+            entities[matched_idx] = merged_ent
+            _index_entity(matched_idx, merged_ent)
+        else:
+            new_idx = len(entities)
+            entities.append(cand)
+            _index_entity(new_idx, cand)
+
+    stats.unique_entities_after_batch_er = len(entities)
+    return entities, stats
+
+
+class CorpusEntityIndex:
+    """
+    Bulk-preloaded O(1) in-memory Entity Index over all TechArtifact rows in SQLite/Postgres.
+    Eliminates N+1 SELECTs during high-throughput ingestion and supports canonical promotion!
+    """
+
+    def __init__(self, rows_or_session: list[TechArtifact] | Session) -> None:
+        self.by_key: dict[str, TechArtifact] = {}
+        self.by_arxiv: dict[str, TechArtifact] = {}
+        self.by_fingerprint: dict[str, TechArtifact] = {}
+        self.by_gh_repo: dict[str, TechArtifact] = {}
+        self.token_inverted: dict[str, list[TechArtifact]] = defaultdict(list)
+
+        rows = (
+            list(rows_or_session.scalars(select(TechArtifact)).all())
+            if isinstance(rows_or_session, Session)
+            else rows_or_session
+        )
+        for r in rows:
+            self.register(r)
+
+    def register(self, row: TechArtifact) -> None:
+        self.by_key[row.canonical_key] = row
+        if row.arxiv_id:
+            aid = canonicalize_arxiv_id(row.arxiv_id)
+            if aid:
+                self.by_arxiv[aid] = row
+        gh = normalize_github_repo(row.github_repo)
+        if gh and row.artifact_type == "paper":
+            self.by_gh_repo[gh.lower()] = row
+        fp = normalize_title_fingerprint(row.title)
+        if len(fp) >= 18:
+            # Prefer higher-authority row if collision already exists
+            prev = self.by_fingerprint.get(fp)
+            if prev is None or key_authority_rank(row.canonical_key) >= key_authority_rank(prev.canonical_key):
+                self.by_fingerprint[fp] = row
+        for tok in informative_title_tokens(row.title):
+            lst = self.token_inverted[tok]
+            if not lst or lst[-1] is not row:
+                lst.append(row)
+
+    def match(self, cand: RawCandidate) -> tuple[TechArtifact | None, bool]:
+        """
+        Return `(matched_artifact, was_canonical_promotion)`.
+        `was_canonical_promotion` is True when an existing `url:`/`repo:` row is matched
+        by a newly arrived `arxiv:` candidate!
+        """
+        if cand.canonical_key in self.by_key:
+            return self.by_key[cand.canonical_key], False
+        if cand.arxiv_id and cand.arxiv_id in self.by_arxiv:
+            return self.by_arxiv[cand.arxiv_id], False
+        if cand.artifact_type == "repo" and cand.github_repo:
+            hit = self.by_gh_repo.get(cand.github_repo.lower())
+            if hit is not None:
+                return hit, False
+
+        fp = normalize_title_fingerprint(cand.title)
+        if len(fp) >= 18 and fp in self.by_fingerprint:
+            hit = self.by_fingerprint[fp]
+            hit_aid = canonicalize_arxiv_id(hit.arxiv_id)
+            if not (cand.arxiv_id and hit_aid and cand.arxiv_id != hit_aid):
+                promoted = key_authority_rank(cand.canonical_key) > key_authority_rank(hit.canonical_key)
+                return hit, promoted
+
+        if cand.artifact_type == "paper":
+            toks = informative_title_tokens(cand.title)
+            if len(toks) >= 4:
+                counts: dict[int, tuple[int, TechArtifact]] = {}
+                for tok in toks:
+                    postings = self.token_inverted.get(tok, ())
+                    if len(postings) > 40:
+                        continue
+                    for art in postings:
+                        cur = counts.get(art.id)
+                        counts[art.id] = ((cur[0] + 1) if cur else 1, art)
+                for _aid, (ov, art) in sorted(counts.items(), key=lambda kv: -kv[1][0])[:6]:
+                    if ov < 3:
+                        break
+                    hit_aid = canonicalize_arxiv_id(art.arxiv_id)
+                    if cand.arxiv_id and hit_aid and cand.arxiv_id != hit_aid:
+                        continue
+                    if titles_refer_to_same_work(cand.title, cand.authors, art.title, art.authors):
+                        promoted = key_authority_rank(cand.canonical_key) > key_authority_rank(art.canonical_key)
+                        return art, promoted
+        return None, False
+
+    def match_existing(self, cand: RawCandidate) -> tuple[TechArtifact | None, bool]:
+        return self.match(cand)
+
+
+def _rewire_foreign_canonical_keys(session: Session, old_key: str, new_key: str) -> None:
+    """Safely migrate LineageEdge and ResearchNote references when promoting or merging keys."""
+    if old_key == new_key:
+        return
+    for note in session.scalars(select(ResearchNote).where(ResearchNote.canonical_key == old_key)).all():
+        note.canonical_key = new_key
+
+    out_edges = session.scalars(select(LineageEdge).where(LineageEdge.from_key == old_key)).all()
+    for e in out_edges:
+        dup = session.scalar(
+            select(LineageEdge).where(
+                LineageEdge.from_key == new_key,
+                LineageEdge.to_key == e.to_key,
+                LineageEdge.relation_type == e.relation_type,
+            )
+        )
+        if dup or e.to_key == new_key:
+            session.delete(e)
+        else:
+            e.from_key = new_key
+
+    in_edges = session.scalars(select(LineageEdge).where(LineageEdge.to_key == old_key)).all()
+    for e in in_edges:
+        dup = session.scalar(
+            select(LineageEdge).where(
+                LineageEdge.from_key == e.from_key,
+                LineageEdge.to_key == new_key,
+                LineageEdge.relation_type == e.relation_type,
+            )
+        )
+        if dup or e.from_key == new_key:
+            session.delete(e)
+        else:
+            e.to_key = new_key
+
+
+def promote_artifact_canonical_key(
+    session: Session, art: TechArtifact, new_key: str, new_arxiv_id: str | None
+) -> bool:
+    """Promote an existing `url:` or `repo:` TechArtifact in-place to `arxiv:{id}` if `new_key` is free."""
+    old_key = art.canonical_key
+    if old_key == new_key:
+        return False
+    collision = session.scalar(select(TechArtifact).where(TechArtifact.canonical_key == new_key))
+    if collision is not None:
+        return False
+    _rewire_foreign_canonical_keys(session, old_key, new_key)
+    art.canonical_key = new_key
+    if new_arxiv_id:
+        art.arxiv_id = new_arxiv_id
+        art.primary_url = f"https://arxiv.org/abs/{new_arxiv_id}"
+        art.artifact_type = "paper"
+    session.flush()
+    return True
+
+
+def consolidate_existing_corpus(session: Session) -> dict[str, int]:
+    """
+    Retroactively deduplicate & merge split entities already in `tech_artifacts`
+    (e.g. `url:openreview...` rows that duplicate an `arxiv:...` row or another `url:` row).
+    Preserves bookmarks, custom tags, mentions, notes, and lineage edges!
+    """
+    all_rows = list(session.scalars(select(TechArtifact)).all())
+    promotions = 0
+    for row in all_rows:
+        if row.artifact_type == "paper" and not row.canonical_key.startswith("arxiv:"):
+            aid = canonicalize_arxiv_id(row.arxiv_id) or canonicalize_arxiv_id(row.primary_url)
+            if aid and promote_artifact_canonical_key(session, row, f"arxiv:{aid}", aid):
+                promotions += 1
+
+    # Sort highest-authority first (seed > arxiv > doi > openreview > url > repo)
+    all_rows.sort(
+        key=lambda r: (1 if r.is_seed_lineage else 0, key_authority_rank(r.canonical_key), -r.id),
+        reverse=True,
+    )
+
+    survivors_by_fp: dict[str, TechArtifact] = {}
+    survivors_by_gh: dict[str, TechArtifact] = {}
+    merged_removed = 0
+
+    for row in all_rows:
+        fp = normalize_title_fingerprint(row.title)
+        gh = normalize_github_repo(row.github_repo)
+
+        master: TechArtifact | None = None
+        # Only deduplicate paper<->paper or repo<->paper; never collapse distinct commentary blog posts together
+        if row.artifact_type in ("paper", "repo") and len(fp) >= 18 and fp in survivors_by_fp:
+            master = survivors_by_fp[fp]
+        elif row.artifact_type == "repo" and gh and gh.lower() in survivors_by_gh:
+            master = survivors_by_gh[gh.lower()]
+
+        if master is not None and master.id != row.id:
+            # Merge metadata into master
+            en_m = _merge_mention_lists(
+                json.loads(master.en_mentions_json or "[]"),
+                json.loads(row.en_mentions_json or "[]"),
+            )
+            zh_m = _merge_mention_lists(
+                json.loads(master.zh_mentions_json or "[]"),
+                json.loads(row.zh_mentions_json or "[]"),
+            )
+            master.en_mentions_json = json.dumps(en_m, ensure_ascii=False)
+            master.zh_mentions_json = json.dumps(zh_m, ensure_ascii=False)
+
+            master_tags = json.loads(master.custom_tags_json or "[]")
+            row_tags = json.loads(row.custom_tags_json or "[]")
+            combined_tags = list(dict.fromkeys([*master_tags, *row_tags]))
+            master.custom_tags_json = json.dumps(combined_tags, ensure_ascii=False)
+
+            if row.is_bookmarked:
+                master.is_bookmarked = True
+            if not master.github_repo and gh:
+                master.github_repo = gh
+            if len(row.summary_text or "") > len(master.summary_text or ""):
+                master.summary_text = row.summary_text
+            if not master.authors and row.authors:
+                master.authors = row.authors
+
+            _rewire_foreign_canonical_keys(session, row.canonical_key, master.canonical_key)
+            session.delete(row)
+            merged_removed += 1
+        else:
+            if row.artifact_type == "paper" and len(fp) >= 18:
+                survivors_by_fp[fp] = row
+            if gh and row.artifact_type in ("paper", "repo"):
+                survivors_by_gh[gh.lower()] = row
+
+    session.flush()
+    return {
+        "merged_duplicates_removed": merged_removed,
+        "canonical_promotions": promotions,
+        "remaining_entities": len(all_rows) - merged_removed,
+    }

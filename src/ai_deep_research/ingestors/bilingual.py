@@ -2,44 +2,49 @@ from __future__ import annotations
 
 import json
 import re
+from collections import defaultdict
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ai_deep_research.entity_resolution import (
+    AMBIGUOUS_SHORT_MONIKERS,
+    canonicalize_arxiv_id,
+    normalize_github_repo,
+)
 from ai_deep_research.models import TechArtifact
 
 STATIC_CROSS_LINGUAL_RULES: dict[str, list[str]] = {
     "arxiv:2407.04620": ["ttt", "test-time training", "测试时训练", "测试期训练"],
-    "arxiv:2501.00663": ["titans", "神经长期记忆"],
+    "arxiv:2501.00663": ["titans", "神经长期记忆", "learning to memorize at test time"],
     "arxiv:2412.06464": ["deltanet", "gated deltanet", "delta rule"],
-    "arxiv:2312.00752": ["mamba", "选择性状态空间"],
+    "arxiv:2312.00752": ["mamba", "selective state space", "选择性状态空间"],
     "arxiv:2502.16982": ["muon", "newton-schulz", "矩阵正交"],
     "arxiv:2409.11321": ["soap", "shampoo"],
-    "arxiv:2203.03466": ["mup", "μp", "最大更新参数化"],
+    "arxiv:2203.03466": ["mup", "μp", "maximal update", "最大更新参数化"],
     "arxiv:2501.12948": ["deepseek-r1", "grpo", "r1-zero"],
-    "arxiv:2503.14476": ["dapo"],
-    "arxiv:2502.11089": ["nsa", "native sparse attention", "原生稀疏注意力"],
-    "arxiv:2412.06769": ["coconut", "隐空间推理", "潜空间推理"],
-    "arxiv:2301.04104": ["dreamerv3", "dreamer"],
+    "arxiv:2503.14476": ["dapo", "clip-higher"],
+    "arxiv:2502.11089": ["native sparse attention", "原生稀疏注意力"],
+    "arxiv:2412.06769": ["coconut", "continuous thought", "隐空间推理", "潜空间推理"],
+    "arxiv:2301.04104": ["dreamerv3"],
     "arxiv:2301.08243": ["i-jepa", "jepa"],
     "arxiv:2306.13812": ["continual backprop", "可塑性丧失", "loss of plasticity"],
     "arxiv:2505.22954": ["darwin gödel", "darwin godel", "达尔文哥德尔"],
 }
 
-
-def _word_match(pattern: str, text_lower: str) -> bool:
-    if any("\u4e00" <= ch <= "\u9fff" for ch in pattern):
-        return pattern in text_lower
-    return bool(re.search(rf"(?<![a-z0-9]){re.escape(pattern)}(?![a-z0-9])", text_lower))
+WORD_TOKEN_RE = re.compile(r"[a-z0-9μ][a-z0-9μ_-]{2,}")
+ARXIV_ANY_RE = re.compile(r"\b(\d{4}\.\d{4,5})(?:v\d+)?\b")
 
 
 def align_bilingual_mentions(session: Session) -> dict[str, int]:
     """
-    Dynamically align Chinese research articles/blogs to ANY canonical paper in the DB
-    via arXiv IDs, short monikers, and curated cross-lingual entity terms.
+    O(N) Inverted-Index Cross-Source & Cross-Lingual Mention Resolver.
+    Links both Chinese (ZH) and English (EN) commentary blogs and code repos onto
+    canonical paper entities without O(B * P) regex scanning!
     """
-    zh_blogs = session.scalars(
+    commentaries = session.scalars(
         select(TechArtifact).where(
-            TechArtifact.artifact_type == "blog",
+            TechArtifact.artifact_type.in_(("blog", "repo")),
             TechArtifact.is_filtered_out.is_(False),
         )
     ).all()
@@ -48,44 +53,106 @@ def align_bilingual_mentions(session: Session) -> dict[str, int]:
         select(TechArtifact).where(TechArtifact.artifact_type == "paper")
     ).all()
 
-    dynamic_rules: list[tuple[TechArtifact, list[str]]] = []
+    if not commentaries or not papers:
+        return {"blogs_scanned": len(commentaries), "links_added": 0, "papers_resonated": 0}
+
+    # 1. Build O(1) Inverted Indexes over all canonical papers
+    by_arxiv: dict[str, TechArtifact] = {}
+    by_gh: dict[str, TechArtifact] = {}
+    single_token_index: dict[str, list[TechArtifact]] = defaultdict(list)
+    phrase_rules: list[tuple[str, TechArtifact]] = []
+
     for p in papers:
-        pats = list(STATIC_CROSS_LINGUAL_RULES.get(p.canonical_key, []))
         if p.arxiv_id:
-            pats.append(p.arxiv_id.lower())
+            aid = canonicalize_arxiv_id(p.arxiv_id)
+            if aid:
+                by_arxiv[aid] = p
+        gh = normalize_github_repo(p.github_repo)
+        if gh:
+            by_gh[gh.lower()] = p
+
+        # Distinctive single-word moniker index (strictly avoiding common English collisions)
         moniker = (p.short_moniker or "").strip().lower()
-        if len(moniker) >= 4 and "…" not in moniker and moniker not in {"on the", "learning to"}:
-            pats.append(moniker)
-        if pats:
-            dynamic_rules.append((p, pats))
+        if (
+            len(moniker) >= 5
+            and " " not in moniker
+            and "…" not in moniker
+            and moniker not in AMBIGUOUS_SHORT_MONIKERS
+        ):
+            single_token_index[moniker].append(p)
+
+        for pat in STATIC_CROSS_LINGUAL_RULES.get(p.canonical_key, []):
+            pl = pat.lower()
+            if " " not in pl and not any("\u4e00" <= ch <= "\u9fff" for ch in pl) and len(pl) >= 3:
+                single_token_index[pl].append(p)
+            else:
+                phrase_rules.append((pl, p))
 
     links_added = 0
     papers_updated: set[str] = set()
 
-    for blog in zh_blogs:
-        zh_mentions = json.loads(blog.zh_mentions_json or "[]")
-        if not zh_mentions:
+    # 2. Resolve each commentary item in O(tokens + small_phrases)
+    for item in commentaries:
+        zh_m = json.loads(item.zh_mentions_json or "[]")
+        en_m = json.loads(item.en_mentions_json or "[]")
+        is_zh = bool(zh_m)
+        mention_entry = (zh_m[0] if is_zh else (en_m[0] if en_m else None))
+        if not mention_entry or not mention_entry.get("url"):
             continue
-        mention_entry = zh_mentions[0]
-        hay = f"{blog.title} {blog.tldr_zh} {blog.summary_text[:500]}".lower()
 
-        for paper, patterns in dynamic_rules:
-            if not any(_word_match(pat, hay) for pat in patterns):
-                continue
+        hay = f"{item.title} {item.tldr_zh} {item.summary_text[:600]}".lower()
+        matched_papers: dict[str, TechArtifact] = {}
 
-            existing_zh = json.loads(paper.zh_mentions_json or "[]")
-            urls = {m.get("url") for m in existing_zh}
-            if mention_entry.get("url") in urls:
-                continue
+        # 2a. Exact arXiv ID references inside commentary text
+        for aid in ARXIV_ANY_RE.findall(hay):
+            if aid in by_arxiv:
+                matched_papers[by_arxiv[aid].canonical_key] = by_arxiv[aid]
 
-            existing_zh.append(mention_entry)
-            paper.zh_mentions_json = json.dumps(existing_zh, ensure_ascii=False)
-            paper.resonance_score = min(99.0, round(max(paper.resonance_score, 88.0) + 4.0, 1))
-            paper.total_score = round(
-                paper.paradigm_score * 0.45 + paper.rigor_score * 0.35 + paper.resonance_score * 0.20, 1
+        # 2b. Exact GitHub repo match
+        gh = normalize_github_repo(item.github_repo)
+        if gh and gh.lower() in by_gh:
+            target_p = by_gh[gh.lower()]
+            matched_papers[target_p.canonical_key] = target_p
+
+        # 2c. O(1) Token Hash Lookup
+        for tok in set(WORD_TOKEN_RE.findall(hay)):
+            for p in single_token_index.get(tok, ()):
+                matched_papers[p.canonical_key] = p
+
+        # 2d. Curated multi-word / CJK phrases
+        for phrase, p in phrase_rules:
+            if phrase in hay:
+                matched_papers[p.canonical_key] = p
+
+        for p in matched_papers.values():
+            if is_zh:
+                cur_list = json.loads(p.zh_mentions_json or "[]")
+                urls = {m.get("url") for m in cur_list}
+                if mention_entry["url"] in urls:
+                    continue
+                cur_list.append(mention_entry)
+                p.zh_mentions_json = json.dumps(cur_list, ensure_ascii=False)
+                p.resonance_score = min(99.0, round(max(p.resonance_score, 88.0) + 4.0, 1))
+            else:
+                cur_list = json.loads(p.en_mentions_json or "[]")
+                urls = {m.get("url") for m in cur_list}
+                if mention_entry["url"] in urls:
+                    continue
+                cur_list.append(mention_entry)
+                p.en_mentions_json = json.dumps(cur_list, ensure_ascii=False)
+                if not p.github_repo and gh:
+                    p.github_repo = gh
+                p.resonance_score = min(99.0, round(p.resonance_score + 2.5, 1))
+
+            p.total_score = round(
+                p.paradigm_score * 0.45 + p.rigor_score * 0.35 + p.resonance_score * 0.20, 1
             )
             links_added += 1
-            papers_updated.add(paper.canonical_key)
+            papers_updated.add(p.canonical_key)
 
     session.flush()
-    return {"blogs_scanned": len(zh_blogs), "links_added": links_added, "papers_resonated": len(papers_updated)}
+    return {
+        "blogs_scanned": len(commentaries),
+        "links_added": links_added,
+        "papers_resonated": len(papers_updated),
+    }

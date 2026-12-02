@@ -557,6 +557,7 @@ export interface EntityResolutionTelemetry {
   exact_id_merges?: number;
   title_fingerprint_merges?: number;
   fuzzy_title_author_merges?: number;
+  semantic_abstract_merges?: number;
   db_canonical_promotions?: number;
   retroactive_db_merges?: number;
   bilingual_mentions_linked?: number;

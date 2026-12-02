@@ -124,6 +124,24 @@ class LLMClient:
                 logger.warning("Gemini/Vertex generate failed (%s): %s", model_name, exc)
         return None
 
+    def embed_texts(self, texts: list[str]) -> list[list[float]] | None:
+        """Compute dense multilingual semantic embeddings via Gemini/Vertex when credentials are configured."""
+        if not texts or not self.is_vertex_ready:
+            return None
+        client = self._get_genai_client()
+        for model_name in ("gemini-embedding-001", "text-embedding-004"):
+            try:
+                resp = client.models.embed_content(
+                    model=model_name,
+                    contents=[t[:4000] for t in texts],
+                )
+                embeddings = getattr(resp, "embeddings", None)
+                if embeddings:
+                    return [list(e.values) for e in embeddings]
+            except Exception as exc:
+                logger.debug("Embedding model %s unavailable: %s", model_name, exc)
+        return None
+
     def stream_tex_qa(
         self,
         *,

@@ -220,6 +220,7 @@ def trigger_corpus_entity_consolidation():
             except Exception:
                 payload = {}
         payload["retroactive_db_merges"] = int(payload.get("retroactive_db_merges") or 0) + consol["merged_duplicates_removed"]
+        payload["semantic_abstract_merges"] = int(payload.get("semantic_abstract_merges") or 0) + consol.get("semantic_merges", 0)
         payload["bilingual_mentions_linked"] = bilingual["links_added"]
         payload["er_elapsed_ms"] = elapsed_ms
 

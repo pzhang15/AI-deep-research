@@ -805,40 +805,126 @@ def test_v61_entity_resolution_cross_source_dedup_and_throughput(isolated_db):
     assert elapsed_ms < 500.0, f"Expected O(N) ER < 500ms for 2,000 items, took {elapsed_ms:.1f}ms"
 
 
-def test_v62_matching_precision_recall_evaluation():
-    from ai_deep_research.entity_resolution import titles_refer_to_same_work
+def test_v62_matching_precision_recall_evaluation(isolated_db):
+    from datetime import UTC, datetime
+
+    from ai_deep_research.entity_resolution import resolve_candidate_batch, titles_refer_to_same_work
+    from ai_deep_research.ingestors.bilingual import align_bilingual_mentions
+    from ai_deep_research.ingestors.radar import RawCandidate
 
     positives = [
-        ("Scaling Law for SGD in Quadratically Parameterized Linear Regression", "Shihong Ding, Cong Fang",
-         "Scaling Law for Stochastic Gradient Descent in Quadratically Parameterized Linear Regression", "Shihong Ding, Cong Fang"),
-        ("Loss of Plasticity in Deep Continual Learning (Continual Backprop)", "Shibhansh Dohare, Richard S. Sutton",
-         "Loss of plasticity in deep continual learning", "Shibhansh Dohare, J. Fernando Hernandez-Garcia"),
-        ("Darwin Gödel Machine: Open-Ended Evolution of Self-Improving Agents", "Jenny Zhang, Jeff Clune",
-         "Darwin Godel Machine: Open-Ended Evolution of Self-Improving Agents", "Jenny Zhang, Jeff Clune"),
-        ("deepseek-ai/NSA: Native Sparse Attention: Hardware-Aligned and Natively Trainable Sparse Attention", "",
-         "Native Sparse Attention: Hardware-Aligned and Natively Trainable Sparse Attention", "Jingyang Yuan"),
-        ("Byte Latent Transformer: Patches Scale Better Than Tokens", "Artidoro Pagnoni",
-         "Byte Latent Transformers: Patches Scale Better Than Tokens", "Artidoro Pagnoni"),
-        ("Training Large Language Models to Reason in a Continuous Latent Space", "Shibo Hao",
-         "Coconut: Training Large Language Models to Reason in a Continuous Latent Space", "Shibo Hao"),
+        ("Scaling Law for SGD in Quadratically Parameterized Linear Regression", "Shihong Ding, Cong Fang", "",
+         "Scaling Law for Stochastic Gradient Descent in Quadratically Parameterized Linear Regression", "Shihong Ding, Cong Fang", ""),
+        ("Loss of Plasticity in Deep Continual Learning (Continual Backprop)", "Shibhansh Dohare, Richard S. Sutton", "",
+         "Loss of plasticity in deep continual learning", "Shibhansh Dohare, J. Fernando Hernandez-Garcia", ""),
+        ("Darwin Gödel Machine: Open-Ended Evolution of Self-Improving Agents", "Jenny Zhang, Jeff Clune", "",
+         "Darwin Godel Machine: Open-Ended Evolution of Self-Improving Agents", "Jenny Zhang, Jeff Clune", ""),
+        ("deepseek-ai/NSA: Native Sparse Attention: Hardware-Aligned and Natively Trainable Sparse Attention", "", "",
+         "Native Sparse Attention: Hardware-Aligned and Natively Trainable Sparse Attention", "Jingyang Yuan", ""),
+        ("zhehangdu/Newton-Muon: The Newton-Muon optimizer", "", "",
+         "The Newton–Muon Optimizer", "Zhehang Du", ""),
+        ("Byte Latent Transformer: Patches Scale Better Than Tokens", "Artidoro Pagnoni", "",
+         "Byte Latent Transformers: Patches Scale Better Than Tokens", "Artidoro Pagnoni", ""),
+        ("Training Large Language Models to Reason in a Continuous Latent Space", "Shibo Hao", "",
+         "Coconut: Training Large Language Models to Reason in a Continuous Latent Space", "Shibo Hao", ""),
+        # Stage 4 OOD: Anonymous OpenReview submission completely renamed to "Titans" on arXiv
+        ("Anonymous Submission: Implicit Fast Weights in Linear Attention", "Anonymous",
+         "We introduce a neural long-term memory module that learns to memorize historical context at test time via surprise-gated gradient updates alongside attention.",
+         "Titans: Learning to Memorize at Test Time", "Ali Behrouz, Peilin Zhong, Vahab Mirrokni",
+         "We present Titans, a neural long-term memory architecture that learns to memorize at test time using surprise gradient momentum and fast-weight updates."),
+        # Stage 4 OOD: Co-authors completely rename paper to "DAPO"
+        ("Improving Group Relative Policy Optimization by Decoupling Clipping Bounds", "Q. Yu, Z. Zhang",
+         "Standard GRPO suffers from entropy collapse on long chain-of-thought RL. We propose clip-higher decoupled clipping bounds and dynamic sampling policy optimization on AIME.",
+         "DAPO: An Open-Source LLM Reinforcement Learning System at Scale", "Qiying Yu, Zheng Zhang",
+         "We introduce DAPO with clip-higher decoupled clipping and dynamic sampling to prevent entropy collapse in large-scale group relative policy optimization on AIME."),
     ]
     hard_negatives = [
         ("Mamba: Linear-Time Sequence Modeling with Selective State Spaces", "Albert Gu, Tri Dao",
-         "Mamba-2: Transformers are SSMs: Generalized Models and Efficient Algorithms", "Tri Dao, Albert Gu"),
-        ("Scaling Laws for Autoregressive Generative Modeling Part IV", "Tom Henighan",
-         "Scaling Laws for Autoregressive Generative Modeling Part V", "Tom Henighan"),
-        ("Qwen2.5-7B Technical Report on Mathematical Reasoning", "Qwen Team",
-         "Qwen2.5-72B Technical Report on Mathematical Reasoning", "Qwen Team"),
-        ("SPECTRA: Pushing the KV Cache Beyond the 2-Bit Barrier", "K. Park",
-         "From spectrum to structure: Identifying molecules with Mass Spectra", "DeepMind"),
-        ("Beam Model Technical Report", "Beam AI",
-         "VoxMel TTS Technical Report", "Vox Lab"),
-        ("On the Convergence of Adam in Overparameterized Linear Networks", "P. Zhang",
-         "On the Convergence of Lion in Overparameterized Linear Networks", "P. Zhang"),
+         "We propose Mamba, a selective state space model with hardware-aware parallel scan achieving linear-time sequence modeling.",
+         "Mamba-2: Transformers are SSMs: Generalized Models and Efficient Algorithms", "Tri Dao, Albert Gu",
+         "We develop state space duality connecting selective state space models and linear attention in Mamba-2."),
+        ("Scaling Laws for Autoregressive Generative Modeling Part IV", "Tom Henighan", "",
+         "Scaling Laws for Autoregressive Generative Modeling Part V", "Tom Henighan", ""),
+        ("Qwen2.5-7B Technical Report on Mathematical Reasoning", "Qwen Team", "",
+         "Qwen2.5-72B Technical Report on Mathematical Reasoning", "Qwen Team", ""),
+        ("SPECTRA: Pushing the KV Cache Beyond the 2-Bit Barrier", "K. Park", "",
+         "From spectrum to structure: Identifying molecules with Mass Spectra", "DeepMind", ""),
+        ("On the Convergence of Adam in Overparameterized Linear Networks", "P. Zhang, L. Chen",
+         "We prove non-asymptotic convergence rates for adaptive moment estimation in overparameterized linear regression.",
+         "On the Convergence of Lion in Overparameterized Linear Networks", "P. Zhang, L. Chen",
+         "We prove non-asymptotic convergence rates for sign-based momentum optimization in overparameterized linear regression."),
+        ("Verifiable Rewards for Competitive Programming Synthesis", "S. Kim, M. Patel",
+         "We train code generation models using unit-test execution sandboxes on LiveCodeBench.",
+         "Verifiable Rewards for Formal Lean Theorem Proving", "S. Kim, M. Patel",
+         "We train tactic-generation provers using Lean4 kernel typecheck verification on MiniF2F."),
     ]
 
-    tp = sum(1 for ta, aa, tb, ab in positives if titles_refer_to_same_work(ta, aa, tb, ab))
-    fp = sum(1 for ta, aa, tb, ab in hard_negatives if titles_refer_to_same_work(ta, aa, tb, ab))
+    tp = sum(1 for ta, aa, sa, tb, ab, sb in positives if titles_refer_to_same_work(ta, aa, tb, ab, sa, sb))
+    fp = sum(1 for ta, aa, sa, tb, ab, sb in hard_negatives if titles_refer_to_same_work(ta, aa, tb, ab, sa, sb))
     assert fp == 0
     assert tp == len(positives)
+
+    # Verify Stage 4 in-flight batch ER merges an anonymous OpenReview submission into renamed camera-ready arXiv
+    batch = [
+        RawCandidate(
+            canonical_key="url:https://openreview.net/forum?id=AnonTitans1",
+            artifact_type="paper",
+            title="Anonymous Submission: Implicit Fast Weights in Linear Attention",
+            authors="Anonymous",
+            summary_text="We introduce a neural long-term memory module that learns to memorize historical context at test time via surprise-gated gradient updates alongside attention.",
+            primary_url="https://openreview.net/forum?id=AnonTitans1",
+            en_mentions=[{"source": "OpenReview", "url": "https://openreview.net/forum?id=AnonTitans1", "label": "OR"}],
+        ),
+        RawCandidate(
+            canonical_key="arxiv:2501.00663",
+            arxiv_id="2501.00663",
+            artifact_type="paper",
+            title="Titans: Learning to Memorize at Test Time",
+            authors="Ali Behrouz, Peilin Zhong, Vahab Mirrokni",
+            summary_text="We present Titans, a neural long-term memory architecture that learns to memorize at test time using surprise gradient momentum and fast-weight updates.",
+            primary_url="https://arxiv.org/abs/2501.00663",
+            en_mentions=[{"source": "arXiv", "url": "https://arxiv.org/abs/2501.00663", "label": "arXiv"}],
+        ),
+    ]
+    resolved, er_stats = resolve_candidate_batch(batch)
+    assert len(resolved) == 1
+    assert resolved[0].canonical_key == "arxiv:2501.00663"
+    assert er_stats.semantic_abstract_merges == 1
+
+    # Verify Stage 4 Cross-Lingual Implicit Recall: pure-Chinese blog with ZERO arXiv ID and ZERO English moniker
+    with session_scope() as session:
+        session.add(
+            TechArtifact(
+                canonical_key="arxiv:2612.88001",
+                arxiv_id="2612.88001",
+                artifact_type="paper",
+                short_moniker="ClipDecouple",
+                title="Stabilizing Policy Gradients via Decoupled Clipping Bounds and Verifiable Rewards",
+                summary_text=(
+                    "We study entropy collapse in group relative policy optimization and propose "
+                    "decoupled clipping bounds with verifiable rewards on mathematical benchmarks."
+                ),
+                primary_url="https://arxiv.org/abs/2612.88001",
+                published_at=datetime.now(UTC),
+                primary_pillar="P2_reinforcement_and_agency",
+            )
+        )
+        session.add(
+            TechArtifact(
+                canonical_key="url:https://kexue.fm/archives/implicit-zh-only-99",
+                artifact_type="blog",
+                title="如何缓解强化学习中的熵坍缩：去耦裁剪与可验证奖励的数学推导",
+                summary_text="本文从群组相对策略优化出发，详细分析去耦裁剪上界与长程可验证奖励链对探索熵的保持作用。",
+                primary_url="https://kexue.fm/archives/implicit-zh-only-99",
+                published_at=datetime.now(UTC),
+                primary_pillar="P2_reinforcement_and_agency",
+                zh_mentions_json='[{"source":"科学空间","url":"https://kexue.fm/archives/implicit-zh-only-99","label":"科学空间"}]',
+            )
+        )
+        session.flush()
+        bi_res = align_bilingual_mentions(session)
+        assert bi_res["semantic_links_added"] >= 1
+        target_p = session.query(TechArtifact).filter_by(canonical_key="arxiv:2612.88001").one()
+        assert "implicit-zh-only-99" in target_p.zh_mentions_json
+
 

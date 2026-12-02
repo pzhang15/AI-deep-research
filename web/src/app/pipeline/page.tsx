@@ -470,9 +470,9 @@ export default function PipelineConsolePage() {
                 val: er.title_fingerprint_merges ?? 0,
               },
               {
-                zh: "倒排标题+一作归并",
-                en: "Fuzzy + Author Merges",
-                val: er.fuzzy_title_author_merges ?? 0,
+                zh: "倒排标题+摘要语义归并",
+                en: "Fuzzy + Semantic Merges",
+                val: (er.fuzzy_title_author_merges ?? 0) + (er.semantic_abstract_merges ?? 0),
               },
               {
                 zh: "主标识原地升格",

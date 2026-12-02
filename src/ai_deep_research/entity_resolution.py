@@ -103,20 +103,39 @@ ROMAN_PART_RE = re.compile(r"\b(?:ii|iii|iv|vi|vii|viii|ix|xi|xii|(?:part|progra
 
 ML_ACRONYM_MAP: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bstochastic\s+gradient\s+descent\b", re.IGNORECASE), "sgd"),
+    (re.compile(r"\bgroup\s+relative\s+policy\s+optimization\b", re.IGNORECASE), "grpo"),
+    (re.compile(r"\bdirect\s+preference\s+optimization\b", re.IGNORECASE), "dpo"),
+    (re.compile(r"\bproximal\s+policy\s+optimization\b", re.IGNORECASE), "ppo"),
     (re.compile(r"\breinforcement\s+learning\b", re.IGNORECASE), "rl"),
+    (re.compile(r"\bretrieval[\s-]+augmented\s+generation\b", re.IGNORECASE), "rag"),
+    (re.compile(r"\bkey[\s-]+value\b", re.IGNORECASE), "kv"),
+    (re.compile(r"\bchain[\s-]+of[\s-]+thought\b", re.IGNORECASE), "cot"),
+    (re.compile(r"\bvision[\s-]+language[\s-]+action\b", re.IGNORECASE), "vla"),
+    (re.compile(r"\bvision[\s-]+language\s+models?\b", re.IGNORECASE), "vlm"),
     (re.compile(r"\blarge\s+language\s+models?\b", re.IGNORECASE), "llm"),
     (re.compile(r"\bllms\b", re.IGNORECASE), "llm"),
     (re.compile(r"\bmixture\s+of\s+experts\b", re.IGNORECASE), "moe"),
-    (re.compile(r"\bstate\s+space\s+models?\b", re.IGNORECASE), "ssm"),
+    (re.compile(r"\bstate[\s-]+space\s+models?\b", re.IGNORECASE), "ssm"),
+    (re.compile(r"\brecurrent\s+neural\s+networks?\b", re.IGNORECASE), "rnn"),
 ]
 
 
+ACRONYM_TRIGGER_RE = re.compile(
+    r"(?:gradient|optimization|learning|augmented|value|thought|language|llms|experts|space|recurrent)",
+    re.IGNORECASE,
+)
+
+
 def _fold_unicode_and_acronyms(text: str) -> str:
-    s = text.replace("μ", "mu").replace("µ", "mu").replace("Δ", "delta").replace("δ", "delta")
-    s = unicodedata.normalize("NFKD", s)
-    s = "".join(ch for ch in s if not unicodedata.combining(ch))
-    for pat, repl in ML_ACRONYM_MAP:
-        s = pat.sub(repl, s)
+    if not text.isascii():
+        s = text.replace("μ", "mu").replace("µ", "mu").replace("Δ", "delta").replace("δ", "delta")
+        s = unicodedata.normalize("NFKD", s)
+        s = "".join(ch for ch in s if not unicodedata.combining(ch))
+    else:
+        s = text
+    if ACRONYM_TRIGGER_RE.search(s):
+        for pat, repl in ML_ACRONYM_MAP:
+            s = pat.sub(repl, s)
     return s
 
 
@@ -136,8 +155,9 @@ def normalize_title_fingerprint(title: str | None) -> str:
         repo_name, rest = m_repo.group(2), m_repo.group(3)
         repo_alpha = NON_ALNUM_RE.sub("", repo_name.lower())
         rest_alpha = NON_ALNUM_RE.sub("", rest.lower())
-        # If `rest` already starts with `repo_name` OR `rest` already has its own `Moniker: Subtitle` colon, keep `rest`
-        if (repo_alpha and rest_alpha.startswith(repo_alpha)) or (":" in rest[:45]):
+        # Keep `rest` if `repo_name` is already contained inside `rest` (e.g. "Newton-Muon" in "The Newton-Muon optimizer")
+        # or if `rest` already carries its own `Moniker: Subtitle` colon structure.
+        if (repo_alpha and repo_alpha in rest_alpha) or (":" in rest[:45]):
             s = rest
         else:
             s = f"{repo_name} {rest}"
@@ -157,7 +177,7 @@ def informative_title_tokens(title: str | None) -> set[str]:
     out: set[str] = set()
     for w in words:
         w_sing = _light_singular(w)
-        if w_sing in {"sgd", "rl", "moe", "ssm", "mup"} or (
+        if w_sing in {"sgd", "rl", "moe", "ssm", "mup", "kv", "dpo", "ppo", "grpo", "rag", "cot", "vla", "vlm", "rnn"} or (
             len(w_sing) >= 3 and w_sing not in GENERIC_TITLE_STOPWORDS
         ) or any(ch.isdigit() for ch in w_sing):
             out.add(w_sing)
@@ -203,6 +223,8 @@ def titles_refer_to_same_work(
     authors_a: str,
     title_b: str,
     authors_b: str,
+    summary_a: str = "",
+    summary_b: str = "",
 ) -> bool:
     # Never merge titles with conflicting numeric or Roman-numeral series markers (e.g. Llama 2 vs 3, Part IV vs V)
     nums_a, rom_a = _structural_series_markers(title_a)
@@ -231,22 +253,26 @@ def titles_refer_to_same_work(
 
     toks_a = informative_title_tokens(title_a)
     toks_b = informative_title_tokens(title_b)
-    if len(toks_a) < 4 or len(toks_b) < 4:
-        return False
+    if len(toks_a) >= 4 and len(toks_b) >= 4:
+        inter = len(toks_a & toks_b)
+        union = len(toks_a | toks_b)
+        if union > 0:
+            jaccard = inter / union
+            if jaccard >= 0.90 and inter >= 5:
+                return True
+            if jaccard >= 0.80 and inter >= 4:
+                sur_a = extract_first_author_surname(authors_a)
+                sur_b = extract_first_author_surname(authors_b)
+                if sur_a and sur_b and sur_a == sur_b:
+                    return True
 
-    inter = len(toks_a & toks_b)
-    union = len(toks_a | toks_b)
-    if union == 0:
-        return False
-    jaccard = inter / union
-    if jaccard >= 0.90 and inter >= 5:
-        return True
-    if jaccard >= 0.80 and inter >= 4:
-        sur_a = extract_first_author_surname(authors_a)
-        sur_b = extract_first_author_surname(authors_b)
-        if sur_a and sur_b and sur_a == sur_b:
-            return True
-    return False
+    # Stage 4: Hybrid Semantic Abstract + Bilingual Concept + Co-Author Verification
+    from ai_deep_research.semantic_matcher import pairwise_semantic_paper_match
+
+    matched_sem, _sim = pairwise_semantic_paper_match(
+        title_a, summary_a, authors_a, title_b, summary_b, authors_b
+    )
+    return matched_sem
 
 
 def _merge_mention_lists(a: list[dict[str, Any]], b: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -267,6 +293,7 @@ class EntityResolutionStats:
     exact_id_merges: int = 0
     title_fingerprint_merges: int = 0
     fuzzy_title_author_merges: int = 0
+    semantic_abstract_merges: int = 0
     db_canonical_promotions: int = 0
     retroactive_db_merges: int = 0
     bilingual_mentions_linked: int = 0
@@ -278,6 +305,7 @@ class EntityResolutionStats:
             "exact_id_merges": self.exact_id_merges,
             "title_fingerprint_merges": self.title_fingerprint_merges,
             "fuzzy_title_author_merges": self.fuzzy_title_author_merges,
+            "semantic_abstract_merges": self.semantic_abstract_merges,
             "db_canonical_promotions": self.db_canonical_promotions,
             "retroactive_db_merges": self.retroactive_db_merges,
             "bilingual_mentions_linked": self.bilingual_mentions_linked,
@@ -448,6 +476,56 @@ def resolve_candidate_batch(
             entities.append(cand)
             _index_entity(new_idx, cand)
 
+    # Stage 4: O(N) Corpus-IDF + Bilingual Concept Semantic Reranker for Renamed Papers (e.g. OpenReview <-> arXiv)
+    non_arxiv_paper_idxs = [
+        i for i, e in enumerate(entities) if e.artifact_type == "paper" and not e.arxiv_id
+    ]
+    if non_arxiv_paper_idxs and len(entities) >= 2:
+        from ai_deep_research.semantic_matcher import (
+            CorpusSemanticIndex,
+            build_feature_counts,
+            pairwise_semantic_paper_match,
+        )
+
+        sem_index = CorpusSemanticIndex(
+            [build_feature_counts(e.title, e.summary_text) for e in entities]
+        )
+        absorbed: set[int] = set()
+        for idx in non_arxiv_paper_idxs:
+            if idx in absorbed:
+                continue
+            cand_e = entities[idx]
+            nums_a, rom_a = _structural_series_markers(cand_e.title)
+            for hit_idx, cos_sim in sem_index.top_k_similar(
+                sem_index.vectors[idx], k=6, min_score=0.33, exclude_idx=idx
+            ):
+                if hit_idx in absorbed:
+                    continue
+                target_e = entities[hit_idx]
+                if target_e.artifact_type != "paper":
+                    continue
+                nums_b, rom_b = _structural_series_markers(target_e.title)
+                if nums_a != nums_b or rom_a != rom_b:
+                    continue
+                is_same, _ = pairwise_semantic_paper_match(
+                    cand_e.title,
+                    cand_e.summary_text,
+                    cand_e.authors,
+                    target_e.title,
+                    target_e.summary_text,
+                    target_e.authors,
+                    precomputed_cosine=cos_sim,
+                )
+                if is_same:
+                    # Merge into higher-authority target_e (or vice versa)
+                    entities[hit_idx] = merge_two_candidates(target_e, cand_e)
+                    absorbed.add(idx)
+                    stats.semantic_abstract_merges += 1
+                    break
+
+        if absorbed:
+            entities = [e for i, e in enumerate(entities) if i not in absorbed]
+
     stats.unique_entities_after_batch_er = len(entities)
     return entities, stats
 
@@ -464,6 +542,8 @@ class CorpusEntityIndex:
         self.by_fingerprint: dict[str, TechArtifact] = {}
         self.by_gh_repo: dict[str, TechArtifact] = {}
         self.token_inverted: dict[str, list[TechArtifact]] = defaultdict(list)
+        self._paper_rows: list[TechArtifact] = []
+        self._sem_index: Any = None
 
         rows = (
             list(rows_or_session.scalars(select(TechArtifact)).all())
@@ -475,6 +555,9 @@ class CorpusEntityIndex:
 
     def register(self, row: TechArtifact) -> None:
         self.by_key[row.canonical_key] = row
+        if row.artifact_type == "paper":
+            self._paper_rows.append(row)
+            self._sem_index = None  # invalidate lazy semantic index
         if row.arxiv_id:
             aid = canonicalize_arxiv_id(row.arxiv_id)
             if aid:
@@ -492,6 +575,15 @@ class CorpusEntityIndex:
             lst = self.token_inverted[tok]
             if not lst or lst[-1] is not row:
                 lst.append(row)
+
+    def _get_semantic_index(self):
+        if self._sem_index is None and self._paper_rows:
+            from ai_deep_research.semantic_matcher import CorpusSemanticIndex, build_feature_counts
+
+            self._sem_index = CorpusSemanticIndex(
+                [build_feature_counts(r.title, r.summary_text) for r in self._paper_rows]
+            )
+        return self._sem_index
 
     def match(self, cand: RawCandidate) -> tuple[TechArtifact | None, bool]:
         """
@@ -533,7 +625,37 @@ class CorpusEntityIndex:
                     hit_aid = canonicalize_arxiv_id(art.arxiv_id)
                     if cand.arxiv_id and hit_aid and cand.arxiv_id != hit_aid:
                         continue
-                    if titles_refer_to_same_work(cand.title, cand.authors, art.title, art.authors):
+                    if titles_refer_to_same_work(
+                        cand.title, cand.authors, art.title, art.authors, cand.summary_text, art.summary_text
+                    ):
+                        promoted = key_authority_rank(cand.canonical_key) > key_authority_rank(art.canonical_key)
+                        return art, promoted
+
+            # Stage 4: Semantic Abstract + Bilingual Concept + Co-Author Match against Corpus
+            sem_idx = self._get_semantic_index()
+            if sem_idx is not None:
+                from ai_deep_research.semantic_matcher import pairwise_semantic_paper_match
+
+                q_vec = sem_idx.vectorize_text(cand.title, cand.summary_text)
+                nums_a, rom_a = _structural_series_markers(cand.title)
+                for doc_i, cos_sim in sem_idx.top_k_similar(q_vec, k=6, min_score=0.33):
+                    art = self._paper_rows[doc_i]
+                    hit_aid = canonicalize_arxiv_id(art.arxiv_id)
+                    if cand.arxiv_id and hit_aid and cand.arxiv_id != hit_aid:
+                        continue
+                    nums_b, rom_b = _structural_series_markers(art.title)
+                    if nums_a != nums_b or rom_a != rom_b:
+                        continue
+                    is_same, _ = pairwise_semantic_paper_match(
+                        cand.title,
+                        cand.summary_text,
+                        cand.authors,
+                        art.title,
+                        art.summary_text,
+                        art.authors,
+                        precomputed_cosine=cos_sim,
+                    )
+                    if is_same:
                         promoted = key_authority_rank(cand.canonical_key) > key_authority_rank(art.canonical_key)
                         return art, promoted
         return None, False
@@ -598,10 +720,41 @@ def promote_artifact_canonical_key(
     return True
 
 
+def _fold_row_into_master(session: Session, master: TechArtifact, row: TechArtifact) -> None:
+    gh = normalize_github_repo(row.github_repo)
+    en_m = _merge_mention_lists(
+        json.loads(master.en_mentions_json or "[]"),
+        json.loads(row.en_mentions_json or "[]"),
+    )
+    zh_m = _merge_mention_lists(
+        json.loads(master.zh_mentions_json or "[]"),
+        json.loads(row.zh_mentions_json or "[]"),
+    )
+    master.en_mentions_json = json.dumps(en_m, ensure_ascii=False)
+    master.zh_mentions_json = json.dumps(zh_m, ensure_ascii=False)
+
+    master_tags = json.loads(master.custom_tags_json or "[]")
+    row_tags = json.loads(row.custom_tags_json or "[]")
+    combined_tags = list(dict.fromkeys([*master_tags, *row_tags]))
+    master.custom_tags_json = json.dumps(combined_tags, ensure_ascii=False)
+
+    if row.is_bookmarked:
+        master.is_bookmarked = True
+    if not master.github_repo and gh:
+        master.github_repo = gh
+    if len(row.summary_text or "") > len(master.summary_text or ""):
+        master.summary_text = row.summary_text
+    if not master.authors and row.authors:
+        master.authors = row.authors
+
+    _rewire_foreign_canonical_keys(session, row.canonical_key, master.canonical_key)
+    session.delete(row)
+
+
 def consolidate_existing_corpus(session: Session) -> dict[str, int]:
     """
     Retroactively deduplicate & merge split entities already in `tech_artifacts`
-    (e.g. `url:openreview...` rows that duplicate an `arxiv:...` row or another `url:` row).
+    across all 4 stages (ID promotion, normalized fingerprint, fuzzy title, and Stage 4 semantic abstract+coauthor).
     Preserves bookmarks, custom tags, mentions, notes, and lineage edges!
     """
     all_rows = list(session.scalars(select(TechArtifact)).all())
@@ -618,60 +771,91 @@ def consolidate_existing_corpus(session: Session) -> dict[str, int]:
         reverse=True,
     )
 
+    survivors: list[TechArtifact] = []
     survivors_by_fp: dict[str, TechArtifact] = {}
     survivors_by_gh: dict[str, TechArtifact] = {}
     merged_removed = 0
+    semantic_merges = 0
 
     for row in all_rows:
         fp = normalize_title_fingerprint(row.title)
         gh = normalize_github_repo(row.github_repo)
 
         master: TechArtifact | None = None
-        # Only deduplicate paper<->paper or repo<->paper; never collapse distinct commentary blog posts together
         if row.artifact_type in ("paper", "repo") and len(fp) >= 18 and fp in survivors_by_fp:
-            master = survivors_by_fp[fp]
+            cand_master = survivors_by_fp[fp]
+            r_aid = canonicalize_arxiv_id(row.arxiv_id)
+            m_aid = canonicalize_arxiv_id(cand_master.arxiv_id)
+            if not (r_aid and m_aid and r_aid != m_aid):
+                master = cand_master
         elif row.artifact_type == "repo" and gh and gh.lower() in survivors_by_gh:
             master = survivors_by_gh[gh.lower()]
 
         if master is not None and master.id != row.id:
-            # Merge metadata into master
-            en_m = _merge_mention_lists(
-                json.loads(master.en_mentions_json or "[]"),
-                json.loads(row.en_mentions_json or "[]"),
-            )
-            zh_m = _merge_mention_lists(
-                json.loads(master.zh_mentions_json or "[]"),
-                json.loads(row.zh_mentions_json or "[]"),
-            )
-            master.en_mentions_json = json.dumps(en_m, ensure_ascii=False)
-            master.zh_mentions_json = json.dumps(zh_m, ensure_ascii=False)
-
-            master_tags = json.loads(master.custom_tags_json or "[]")
-            row_tags = json.loads(row.custom_tags_json or "[]")
-            combined_tags = list(dict.fromkeys([*master_tags, *row_tags]))
-            master.custom_tags_json = json.dumps(combined_tags, ensure_ascii=False)
-
-            if row.is_bookmarked:
-                master.is_bookmarked = True
-            if not master.github_repo and gh:
-                master.github_repo = gh
-            if len(row.summary_text or "") > len(master.summary_text or ""):
-                master.summary_text = row.summary_text
-            if not master.authors and row.authors:
-                master.authors = row.authors
-
-            _rewire_foreign_canonical_keys(session, row.canonical_key, master.canonical_key)
-            session.delete(row)
+            _fold_row_into_master(session, master, row)
             merged_removed += 1
         else:
+            survivors.append(row)
             if row.artifact_type == "paper" and len(fp) >= 18:
                 survivors_by_fp[fp] = row
             if gh and row.artifact_type in ("paper", "repo"):
                 survivors_by_gh[gh.lower()] = row
 
+    # Stage 4 pass on surviving non-arXiv papers against higher-authority papers
+    paper_survivors = [r for r in survivors if r.artifact_type == "paper"]
+    if len(paper_survivors) >= 2:
+        from ai_deep_research.semantic_matcher import (
+            CorpusSemanticIndex,
+            authors_compatible_and_overlapping,
+            build_feature_counts,
+            is_anonymous_or_missing_authors,
+            pairwise_semantic_paper_match,
+        )
+
+        sem_idx = CorpusSemanticIndex(
+            [build_feature_counts(r.title, r.summary_text) for r in paper_survivors]
+        )
+        removed_ids: set[int] = set()
+        for i, row in enumerate(paper_survivors):
+            if row.id in removed_ids or row.canonical_key.startswith("arxiv:"):
+                continue
+            nums_a, rom_a = _structural_series_markers(row.title)
+            row_anon = is_anonymous_or_missing_authors(row.authors)
+            for j, cos_sim in sem_idx.top_k_similar(
+                sem_idx.vectors[i], k=6, min_score=0.33, exclude_idx=i
+            ):
+                master_cand = paper_survivors[j]
+                if master_cand.id in removed_ids:
+                    continue
+                if key_authority_rank(master_cand.canonical_key) < key_authority_rank(row.canonical_key):
+                    continue
+                nums_b, rom_b = _structural_series_markers(master_cand.title)
+                if nums_a != nums_b or rom_a != rom_b:
+                    continue
+                if not (
+                    row_anon
+                    or is_anonymous_or_missing_authors(master_cand.authors)
+                    or authors_compatible_and_overlapping(row.authors, master_cand.authors)[0]
+                ):
+                    continue
+                if titles_refer_to_same_work(
+                    row.title, row.authors, master_cand.title, master_cand.authors,
+                    row.summary_text, master_cand.summary_text
+                ) or pairwise_semantic_paper_match(
+                    row.title, row.summary_text, row.authors,
+                    master_cand.title, master_cand.summary_text, master_cand.authors,
+                    precomputed_cosine=cos_sim,
+                )[0]:
+                    _fold_row_into_master(session, master_cand, row)
+                    removed_ids.add(row.id)
+                    merged_removed += 1
+                    semantic_merges += 1
+                    break
+
     session.flush()
     return {
         "merged_duplicates_removed": merged_removed,
+        "semantic_merges": semantic_merges,
         "canonical_promotions": promotions,
         "remaining_entities": len(all_rows) - merged_removed,
     }

@@ -26,6 +26,7 @@ import {
 import { useWorkbench } from "@/lib/i18n";
 import { SOURCE_FAMILY_META } from "@/lib/pillars";
 import { SmoothCollapse } from "@/components/CollapsibleInspector";
+import { NodeConnectionPanel } from "@/components/NodeConnectionPanel";
 
 export default function WorkbenchSettingsPage() {
   const {
@@ -269,6 +270,9 @@ export default function WorkbenchSettingsPage() {
             {notice}
           </div>
         )}
+
+        {/* Section 0: Mac mini Tailscale Node Pairing & Dual Over-The-Air Update Hub */}
+        <NodeConnectionPanel />
 
         {/* Section 1: Appearance (Dark Mode), Language & Layout */}
         <section className="card-elevated rounded-2xl p-6 space-y-5">

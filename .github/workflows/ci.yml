@@ -1,0 +1,34 @@
+name: Principia CI Gate (Backend + Web + Desktop Export)
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Set up Python 3.12 & Run Backend + ER/OTA Pytest Suite
+        run: |
+          uv sync
+          uv run pytest -v
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install Web Dependencies & Verify Parallel Web Build + Desktop Static Export
+        run: |
+          npm --prefix web ci
+          node desktop/scripts/build-web-static.mjs
+          npm --prefix web run build

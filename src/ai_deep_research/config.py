@@ -40,10 +40,14 @@ class Settings(BaseSettings):
     vertex_embedding_model: str = "gemini-embedding-001"
     vertex_enable_context_cache: bool = True
 
-    # API / Server
+    # API / Server & Mac mini Always-On Node Settings
     api_host: str = "0.0.0.0"
     api_port: int = 8000
-    cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
+    cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000,tauri://localhost,http://tauri.localhost"
+    principia_api_token: str = ""
+    principia_node_name: str = ""
+    principia_git_branch: str = "main"
+    principia_auto_ota: bool = False
 
     @property
     def data_dir(self) -> Path:

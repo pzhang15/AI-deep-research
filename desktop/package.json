@@ -1,0 +1,14 @@
+{
+  "name": "principia-desktop",
+  "version": "0.7.0",
+  "private": true,
+  "description": "Principia Native macOS Desktop Research Workbench (Tauri v2 + Tailscale + Signed OTA)",
+  "scripts": {
+    "build:frontend": "node scripts/build-web-static.mjs",
+    "dev": "tauri dev",
+    "build": "tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.2.0"
+  }
+}

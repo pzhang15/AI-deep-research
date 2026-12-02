@@ -928,3 +928,59 @@ def test_v62_matching_precision_recall_evaluation(isolated_db):
         assert "implicit-zh-only-99" in target_p.zh_mentions_json
 
 
+def test_v70_mac_mini_auth_node_status_and_ota(isolated_db, monkeypatch, tmp_path):
+    from ai_deep_research.ota import create_sqlite_hot_backup
+
+    client = TestClient(app)
+
+    # 1. Unauthenticated local dev mode: /api/system/ping and /api/system/status succeed
+    ping_open = client.get("/api/system/ping")
+    assert ping_open.status_code == 200
+    assert ping_open.json()["auth_required"] is False
+    assert ping_open.json()["git_short_sha"] != ""
+
+    st_open = client.get("/api/system/status")
+    assert st_open.status_code == 200
+    assert st_open.json()["database"]["active_papers"] >= 20
+
+    # 2. Enable Mac mini Tailscale Bearer Token protection
+    monkeypatch.setenv("PRINCIPIA_API_TOKEN", "mac-mini-tailscale-secret-2026")
+
+    # Public handshake /api/system/ping remains accessible and reports auth_required=True
+    ping_locked = client.get("/api/system/ping")
+    assert ping_locked.status_code == 200
+    assert ping_locked.json()["auth_required"] is True
+
+    # Unauthenticated API calls are rejected with 401
+    denied = client.get("/api/papers")
+    assert denied.status_code == 401
+    assert denied.json()["detail"] == "UNAUTHORIZED_NODE_TOKEN"
+
+    # Valid Bearer token unlocks API & node status
+    allowed = client.get(
+        "/api/system/status",
+        headers={"Authorization": "Bearer mac-mini-tailscale-secret-2026"},
+    )
+    assert allowed.status_code == 200
+    assert allowed.json()["auth_enabled"] is True
+
+    # 3. Tauri v2 WKWebView (`tauri://localhost`) CORS Preflight with Authorization header
+    cors_res = client.options(
+        "/api/papers",
+        headers={
+            "Origin": "tauri://localhost",
+            "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Headers": "authorization,content-type",
+        },
+    )
+    assert cors_res.status_code == 200
+    assert cors_res.headers.get("access-control-allow-origin") == "tauri://localhost"
+
+    # 4. Online atomic SQLite hot-backup verification
+    b_dir = tmp_path / "backups"
+    b_path = create_sqlite_hot_backup(isolated_db, b_dir, "53bd4e2", keep_last=3)
+    assert b_path is not None and b_path.exists()
+    assert b_path.stat().st_size > 0
+
+
+

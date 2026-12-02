@@ -605,20 +605,34 @@ export interface PipelineConsoleResponse {
   };
 }
 
+import {
+  getBackendAuthHeaders,
+  isTauriDesktop,
+  resolveBackendApiUrl,
+} from "./connection";
+
 export function paperHref(canonicalKey: string): string {
+  if (isTauriDesktop()) {
+    return `/paper/?key=${encodeURIComponent(canonicalKey)}`;
+  }
   return `/papers/${encodeURIComponent(canonicalKey)}`;
 }
 
 export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, {
+  const targetUrl = resolveBackendApiUrl(path);
+  const res = await fetch(targetUrl, {
     ...init,
     headers: {
       "Content-Type": "application/json",
+      ...getBackendAuthHeaders(),
       ...(init?.headers || {}),
     },
     cache: "no-store",
   });
   if (!res.ok) {
+    if (res.status === 401 && typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("principia:auth-error"));
+    }
     const txt = await res.text();
     throw new Error(txt || `HTTP ${res.status}`);
   }
@@ -630,12 +644,19 @@ export async function consumeSSE(
   body: Record<string, unknown> | null,
   onEvent: (data: Record<string, unknown>) => void
 ): Promise<void> {
-  const res = await fetch(url, {
+  const targetUrl = resolveBackendApiUrl(url);
+  const res = await fetch(targetUrl, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      ...getBackendAuthHeaders(),
+    },
     body: body ? JSON.stringify(body) : undefined,
   });
   if (!res.ok || !res.body) {
+    if (res.status === 401 && typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("principia:auth-error"));
+    }
     throw new Error(`SSE request failed (${res.status})`);
   }
   const reader = res.body.getReader();

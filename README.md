@@ -1,33 +1,57 @@
-# AI-Deep-Research Observatory
+# Principia · AI Research Workbench (Web + Native Desktop + Mac mini OTA)
 
-Pure-GCP (Vertex AI + Cloud SQL `pgvector` + GCS + Cloud Run) ASI fundamental research intelligence radar, arXiv `.tex` source-level deconstruction reader, interactive lineage DAG, and falsifiable hypothesis lab.
+An AI-first research workbench featuring Weekly Direction Observatory, Faceted Literature Workbench, Interactive Temporal Lineage DAG, AI Tooling & Methodology Ontology, 27-Source Concurrent Ingestion with 4-Stage `O(N)` Entity Resolution, and Source-Level AI Deep-Reading Monographs.
 
-## Quickstart (Zero-Config Local Dev)
+## Architecture Modes (Monorepo Parallel Topology)
+
+- **`src/` (Always-On Research Daemon)**: FastAPI + SQLite WAL / PostgreSQL backend with scheduled multi-source harvesting, Stage 4 semantic/cross-lingual entity resolution, Tailscale Bearer token auth (`PRINCIPIA_API_TOKEN`), and transactional Git Over-The-Air self-updates (`/api/system/ota/*`).
+- **`web/` (Parallel Web Workbench)**: Next.js 15 standalone web application (`npm --prefix web run dev`).
+- **`desktop/` (Parallel Native macOS Desktop App)**: Lightweight ~10MB Tauri v2 (`WKWebView` + Rust) macOS client with native Overlay traffic-light titlebar, Tailscale `principia://connect` pairing, and signed GitHub Releases OTA auto-updater.
+- **`deploy/mac-mini/` (24/7 Mac mini `launchd` Suite)**: Native macOS `LaunchAgents` for zero-Docker always-on daemon supervision and 15-minute autonomous Git OTA updates with automatic SQLite WAL hot backups & rollback protection.
+
+---
+
+## 1. Deploy 24/7 Always-On Backend on Mac mini (with Auto-OTA)
+
+On your Mac mini (with Tailscale connected):
 
 ```bash
-# 1. Install Python pipeline & FastAPI dependencies
-uv sync --extra dev
-
-# 2. Initialize SQLite DB (24 foundational ASI seed papers + 14 lineage edges), run bilingual radar, and deep-dive Titans
-uv run research init
-uv run research radar --max-arxiv 15
-uv run research deep-dive 2501.00663
-
-# 3. Start FastAPI backend (:8000)
-uv run research serve --port 8000
-
-# 4. Start Next.js Observatory frontend (:3000)
-cd web && npm install && npm run dev
+git clone https://github.com/pzhang15/AI-deep-research.git ~/Principia
+cd ~/Principia
+bash deploy/mac-mini/install_mac_mini.sh
 ```
 
-## Pure-GCP Production Deployment (Cloud Run)
+This installs `ai.principia.backend` (`KeepAlive=true`) and `ai.principia.ota-watcher`, generates `~/.principia/mac-mini.env`, and prints your 1-click Desktop pairing URI:
+`principia://connect?endpoint=http://mac-mini.tailxxx.ts.net:8000&token=...`
 
-Configure GCP ADC (`gcloud auth application-default login` locally or Service Account Workload Identity on Cloud Run) with zero static third-party keys:
+Manage the daemon anytime with:
+```bash
+bash deploy/mac-mini/principia_ctl.sh {status|logs|ota-now|restart|pairing-code|uninstall}
+```
+
+---
+
+## 2. Build or Run Parallel macOS Desktop App (`desktop/`)
 
 ```bash
-export GCP_PROJECT_ID="your-gcp-project"
-export GCS_BUCKET_NAME="your-research-bucket"
-export DATABASE_URL="postgresql+psycopg://user:pass@/research?host=/cloudsql/project:region:instance"
+npm --prefix web install
+npm --prefix desktop install
 
-bash deploy/cloud_run_deploy.sh
+# Development mode
+npm --prefix desktop run dev
+
+# Build signed native macOS Principia.app & .dmg installer
+npm --prefix desktop run build
+```
+
+Paste the `principia://connect?...` URI into **Settings** (or click the bottom-left Node Status pill) to connect over Tailscale and trigger Backend or Desktop Client OTA updates from the UI.
+
+---
+
+## 3. Zero-Config Local Web Development
+
+```bash
+uv sync
+uv run uvicorn ai_deep_research.api.app:app --host 0.0.0.0 --port 8000
+npm --prefix web run dev
 ```

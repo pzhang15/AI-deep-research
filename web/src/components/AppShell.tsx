@@ -23,6 +23,8 @@ import { apiFetch, consumeSSE, paperHref, RadarStats } from "@/lib/api";
 import { useWorkbench } from "@/lib/i18n";
 import { getPillarMeta } from "@/lib/pillars";
 import { CommandPalette } from "./CommandPalette";
+import { SidebarNodeStatusPill } from "./NodeConnectionPanel";
+import { isTauriDesktop } from "@/lib/connection";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -31,10 +33,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [stats, setStats] = useState<RadarStats | null>(null);
+  const [tauriShell, setTauriShell] = useState(false);
 
   const [agentRunning, setAgentRunning] = useState(false);
   const [agentStep, setAgentStep] = useState("");
   const [toastMsg, setToastMsg] = useState<{ text: string; href?: string } | null>(null);
+
+  useEffect(() => {
+    setTauriShell(isTauriDesktop());
+  }, []);
 
   const refreshSidebar = useCallback(async () => {
     try {
@@ -167,8 +174,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         style={{ width: collapsed ? "60px" : "236px" }}
         className="flex h-screen shrink-0 flex-col border-r border-[var(--border-hairline)] bg-[var(--bg-panel)] transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] overflow-hidden"
       >
+        {/* macOS Tauri Overlay Traffic-Lights Drag Safe Region */}
+        {tauriShell && (
+          <div
+            data-tauri-drag-region
+            className="h-7 w-full shrink-0 select-none"
+          />
+        )}
+
         {/* Masthead */}
-        <div className="flex h-13 shrink-0 items-center justify-between px-3.5 border-b border-[var(--border-hairline)]/60">
+        <div
+          data-tauri-drag-region
+          className="flex h-13 shrink-0 items-center justify-between px-3.5 border-b border-[var(--border-hairline)]/60"
+        >
           <Link
             href="/"
             className={`flex items-baseline gap-2 overflow-hidden whitespace-nowrap transition-[opacity,max-width] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] ${
@@ -179,7 +197,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               Principia
             </span>
             <span className="text-[11px] text-[var(--ink-secondary)]">
-              {l("研究台", "Workbench")}
+              {tauriShell ? "Desktop" : l("研究台", "Workbench")}
             </span>
           </Link>
           <button
@@ -233,7 +251,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {navItems.map((item) => {
               const Icon = item.icon;
               const isDeepReadDoc =
-                pathname.startsWith("/papers/") || pathname.startsWith("/artifact/");
+                pathname.startsWith("/papers/") ||
+                pathname.startsWith("/paper") ||
+                pathname.startsWith("/artifact/");
               const active =
                 item.href === "/"
                   ? pathname === "/"
@@ -319,8 +339,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
 
-        {/* Bottom-Left Anchored Dock: Settings + Theme (Light/Dark) + [中 | EN] */}
+        {/* Bottom-Left Anchored Dock: Mac mini Node Pill + Settings + Theme + [中 | EN] */}
         <div className="border-t border-[var(--border-hairline)] p-2.5 space-y-2 shrink-0">
+          <SidebarNodeStatusPill collapsed={collapsed} />
           {agentRunning && !collapsed && (
             <div className="flex items-center gap-2 rounded-lg bg-[var(--bg-surface)] px-2.5 py-1.5 font-mono text-[10.5px] text-[var(--accent-terracotta)] border border-[var(--border-hairline)]">
               <Loader2 className="h-3 w-3 shrink-0 animate-spin" />

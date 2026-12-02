@@ -11,15 +11,21 @@ data/*.db
 data/*.db-journal
 data/*.db-wal
 data/*.db-shm
+data/backups/
 cache/
 vault/
 
-# Node / Next.js
+# Node / Next.js & Parallel Tauri v2 Desktop App
 web/node_modules/
 web/.next/
 web/out/
 web/.env*.local
 web/*.tsbuildinfo
+desktop/node_modules/
+desktop/dist/
+desktop/.tmp-ssr-stash/
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
 
 # Env & secrets
 .env

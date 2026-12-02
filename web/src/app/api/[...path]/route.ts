@@ -14,6 +14,10 @@ async function proxy(req: NextRequest, params: Promise<{ path: string[] }>) {
   if (contentType) headers.set("content-type", contentType);
   const accept = req.headers.get("accept");
   if (accept) headers.set("accept", accept);
+  const auth = req.headers.get("authorization");
+  if (auth) headers.set("authorization", auth);
+  const nodeTok = req.headers.get("x-principia-token");
+  if (nodeTok) headers.set("x-principia-token", nodeTok);
 
   const body =
     req.method === "GET" || req.method === "HEAD" ? undefined : await req.arrayBuffer();

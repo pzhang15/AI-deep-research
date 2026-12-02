@@ -1,0 +1,21 @@
+[package]
+name = "principia-desktop"
+version = "0.7.0"
+description = "Principia AI Research Workbench — Native macOS Desktop Client with Tailscale & Signed OTA"
+authors = ["Principia Research"]
+edition = "2021"
+
+[lib]
+name = "principia_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"
+tauri-plugin-shell = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

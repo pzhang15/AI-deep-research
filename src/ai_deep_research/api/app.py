@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import hmac
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from starlette.middleware.base import BaseHTTPMiddleware
 
 from ai_deep_research.api.routes_agent import router as agent_router
 from ai_deep_research.api.routes_artifacts import router as artifacts_router
@@ -17,10 +20,47 @@ from ai_deep_research.api.routes_pipeline import router as pipeline_router
 from ai_deep_research.api.routes_pulse import router as pulse_router
 from ai_deep_research.api.routes_radar import router as radar_router
 from ai_deep_research.api.routes_settings import router as settings_router
+from ai_deep_research.api.routes_system import resolve_active_api_token, router as system_router
 from ai_deep_research.config import settings
 from ai_deep_research.db import init_db, session_scope
 from ai_deep_research.pipeline_config import ensure_background_scheduler
 from ai_deep_research.seed import seed_lineage_data
+
+PUBLIC_EXEMPT_PATHS = {"/healthz", "/api/system/ping", "/docs", "/openapi.json"}
+
+
+class BearerTokenAuthMiddleware(BaseHTTPMiddleware):
+    """
+    Zero-Trust Bearer Token authentication for remote Mac mini over Tailscale.
+    Transparently disabled when `PRINCIPIA_API_TOKEN` is unset (e.g. local dev / pytest).
+    """
+
+    async def dispatch(self, request: Request, call_next):
+        if request.method == "OPTIONS" or request.url.path in PUBLIC_EXEMPT_PATHS:
+            return await call_next(request)
+
+        expected = resolve_active_api_token()
+        if not expected:
+            return await call_next(request)
+
+        auth_header = request.headers.get("authorization", "")
+        candidate = ""
+        if auth_header.lower().startswith("bearer "):
+            candidate = auth_header[7:].strip()
+        elif request.headers.get("x-principia-token"):
+            candidate = request.headers["x-principia-token"].strip()
+        elif request.query_params.get("api_token"):
+            candidate = request.query_params["api_token"].strip()
+
+        if not candidate or not hmac.compare_digest(candidate, expected):
+            return JSONResponse(
+                status_code=401,
+                content={
+                    "detail": "UNAUTHORIZED_NODE_TOKEN",
+                    "message": "Valid PRINCIPIA_API_TOKEN Bearer token required to access Mac mini backend.",
+                },
+            )
+        return await call_next(request)
 
 
 @asynccontextmanager
@@ -33,21 +73,24 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(
-    title="Principia · AI Research Workbench API",
-    version="0.6.0",
-    description="Weekly Research Pulse, Faceted Filter+Table Papers Workbench, Interactive Lineage, AI Methodology Ontology, Production Pipeline Console & AI Deep-Read Studio API",
+    title="Principia · AI Research Workbench & Mac mini Daemon API",
+    version="0.7.0",
+    description="Always-On Mac mini Research Daemon with Tailscale Auth, Transactional OTA Self-Updater, and Parallel Web/Tauri v2 Desktop Support",
     lifespan=lifespan,
 )
 
 origins = [o.strip() for o in settings.cors_origins.split(",") if o.strip()]
+app.add_middleware(BearerTokenAuthMiddleware)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=origins or ["*"],
+    allow_origins=origins,
+    allow_origin_regex=r"^(tauri://localhost|https?://tauri\.localhost|https?://localhost(:\d+)?|https?://127\.0\.0\.1(:\d+)?|https?://[A-Za-z0-9._-]+(:\d+)?)$",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
+app.include_router(system_router)
 app.include_router(pulse_router)
 app.include_router(pipeline_router)
 app.include_router(settings_router)

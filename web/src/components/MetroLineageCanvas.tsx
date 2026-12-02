@@ -378,8 +378,26 @@ export function MetroLineageCanvas({
     });
   };
 
+  useEffect(() => {
+    if (typeof window !== "undefined" && window.__PRINCIPIA_QA__) {
+      window.__PRINCIPIA_QA__.registerGraph({
+        graphId: "metro-lineage",
+        renderedNodes: nodes.length,
+        renderedEdges: edges.length,
+        focusId: focusKey,
+        extra: { activeEras: activeEras.length, compareKey },
+      });
+    }
+  }, [nodes.length, edges.length, focusKey, activeEras.length, compareKey]);
+
   return (
-    <div className="card-elevated rounded-2xl overflow-hidden flex flex-col h-full">
+    <div
+      data-agent-id="metro-lineage-canvas"
+      data-rendered-nodes={nodes.length}
+      data-rendered-edges={edges.length}
+      data-rendered-eras={activeEras.length}
+      className="card-elevated rounded-2xl overflow-hidden flex flex-col h-full"
+    >
       {/* Top Interactive Canvas Control Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[var(--border-hairline)] bg-[var(--bg-panel)] px-4 py-2 text-xs">
         {/* Left: In-Canvas Spotlight Search & Legend */}

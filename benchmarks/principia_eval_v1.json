@@ -1,0 +1,573 @@
+{
+  "dataset_id": "principia-eval-v1",
+  "version": "1.0.0",
+  "description": "Principia v9.0 Multi-Track Golden Evaluation Suite covering Entity Resolution (ID/OOD/Hard-Negatives), Cross-Lingual Hybrid Retrieval (FTS5 + Float16 SIMD), Knowledge Ontology & Lineage Reasoning, Agent Research Q&A Grounding, and Adversarial QA Fault-Injection Detection.",
+  "tracks": {
+    "er_matching": [
+      {
+        "id": "er-01",
+        "category": "exact_id",
+        "expected_match": true,
+        "left": {
+          "title": "Titans: Learning to Memorize at Test Time",
+          "summary": "We present Titans, a neural long-term memory module updated via surprise-driven momentum at test time.",
+          "arxiv_id": "2501.00663",
+          "authors": ["Ali Behrouz", "Peilin Zhong", "Vahab Mirrokni"]
+        },
+        "right": {
+          "title": "[ICLR] Titans — Learning to Memorize at Test-Time (Google Research)",
+          "summary": "Test-time surprise memory module outperforming Transformers and Mamba on 2M context.",
+          "arxiv_id": "2501.00663v2",
+          "authors": ["Ali Behrouz"]
+        }
+      },
+      {
+        "id": "er-02",
+        "category": "unicode_greek_math",
+        "expected_match": true,
+        "left": {
+          "title": "Tensor Programs V: Tuning Large Neural Networks via Zero-Shot Hyperparameter Transfer (μP)",
+          "summary": "Maximal Update Parametrization enables zero-shot learning rate transfer across model widths.",
+          "authors": ["Greg Yang", "Edward J. Hu"]
+        },
+        "right": {
+          "title": "Tensor Programs V: Tuning Large Neural Networks via Zero-Shot Hyperparameter Transfer (muP)",
+          "summary": "Zero-shot hyperparameter transfer from proxy models to multi-billion width networks using muP.",
+          "authors": ["Greg Yang", "Edward Hu"]
+        }
+      },
+      {
+        "id": "er-03",
+        "category": "acronym_canonicalization",
+        "expected_match": true,
+        "left": {
+          "title": "Native Sparse Attention: Hardware-Aligned and Natively Trainable Sparse Attention",
+          "summary": "Hierarchical token compression, blockwise selection, and sliding windows aligned with Tensor Core SRAM.",
+          "authors": [" Jingyang Yuan", "Huazuo Gao", "Wenfeng Liang"]
+        },
+        "right": {
+          "title": "NSA: Hardware Aligned and Natively Trainable Sparse Attention",
+          "summary": "End-to-end trainable sparse attention mechanism achieving speedups in both prefill and decoding.",
+          "authors": ["Jingyang Yuan", "Wenfeng Liang"]
+        }
+      },
+      {
+        "id": "er-04",
+        "category": "ood_camera_ready_rename",
+        "expected_match": true,
+        "left": {
+          "title": "Coconut: Training Large Language Models to Reason in a Continuous Latent Space",
+          "summary": "Instead of decoding discrete language tokens for chain-of-thought, we feed continuous hidden states back as recurrent latent thoughts.",
+          "authors": ["Shibo Hao", "Sainbayar Sukhbaatar", "Yuandong Tian"]
+        },
+        "right": {
+          "title": "Continuous Chain-of-Thought Reasoning via Recurrent Hidden-State Feedback in Language Models",
+          "summary": "We replace discrete token chain-of-thought with continuous latent state feedback, enabling breadth-first implicit reasoning.",
+          "authors": ["Shibo Hao", "Yuandong Tian"]
+        }
+      },
+      {
+        "id": "er-05",
+        "category": "ood_anonymous_openreview",
+        "expected_match": true,
+        "left": {
+          "title": "Darwin Gödel Machine: Open-Ended Evolution of Self-Improving Agents",
+          "summary": "An open-ended archive of coding agents that rewrite their own Python codebase and validate improvements empirically on SWE-bench.",
+          "authors": ["Jenny Zhang", "Shengran Hu", "Jeff Clune"]
+        },
+        "right": {
+          "title": "Open-Ended Self-Rewriting Coding Agents with Empirical Benchmark Selection",
+          "summary": "Anonymous submission: maintaining a stepping-stone population archive of self-modifying Python software agents evaluated on SWE-bench and Polyglot.",
+          "authors": ["Anonymous"]
+        }
+      },
+      {
+        "id": "er-06",
+        "category": "ood_cross_lingual_zh_implicit",
+        "expected_match": true,
+        "left": {
+          "title": "Muon is Scalable for LLM Training",
+          "summary": "Newton-Schulz matrix orthogonalization of SGD momentum scales stably to Mixture-of-Experts large language models with RMSNorm matching.",
+          "authors": [" Jingyuan Liu", "Jianlin Su"]
+        },
+        "right": {
+          "title": "苏剑林团队最新力作：利用 Newton-Schulz 矩阵正交化让二阶动量优化器在大模型训练中全面超越 AdamW",
+          "summary": "通过五次多项式迭代对梯度动量矩阵做谱正交化并匹配权重更新 RMS，在 MoE 大语言模型预训练上实现两倍算力效率。",
+          "authors": ["科学空间"]
+        }
+      },
+      {
+        "id": "er-07",
+        "category": "ood_cross_lingual_zh_rlvr",
+        "expected_match": true,
+        "left": {
+          "title": "DAPO: An Open-Source LLM Reinforcement Learning System at Scale",
+          "summary": "Decoupled clip-higher policy optimization with dynamic sampling prevents entropy collapse in long-CoT critic-free reinforcement learning.",
+          "authors": ["Qiying Yu", "Hao Zhou"]
+        },
+        "right": {
+          "title": "字节与清华联合开源大规模强化学习系统 DAPO：解耦上下裁剪边界解决长思维链熵坍缩",
+          "summary": "针对无价值网络可验证奖励强化学习中的熵崩溃问题，提出 Clip-Higher 非对称裁剪与动态采样策略。",
+          "authors": ["机器之心"]
+        }
+      },
+      {
+        "id": "er-08",
+        "category": "parenthetical_moniker",
+        "expected_match": true,
+        "left": {
+          "title": "Gated Delta Networks: Improving Mamba2 with Delta Rule",
+          "summary": "Combining exponential decay forget gates from Mamba-2 with targeted associative key-value Delta Rule updates.",
+          "authors": ["Songlin Yang", "Jan Kautz"]
+        },
+        "right": {
+          "title": "Gated Delta Networks: Improving Mamba-2 with the Delta Rule (Gated DeltaNet)",
+          "summary": "Unifies selective state decay gates and delta-rule targeted memory erasure in linear sequence models.",
+          "authors": ["Songlin Yang", "Jan Kautz"]
+        }
+      },
+      {
+        "id": "er-09",
+        "category": "hard_negative_version_series",
+        "expected_match": false,
+        "left": {
+          "title": "Mamba: Linear-Time Sequence Modeling with Selective State Spaces",
+          "summary": "Input-dependent state space parameters allow selective information propagation in linear time.",
+          "arxiv_id": "2312.00752",
+          "authors": ["Albert Gu", "Tri Dao"]
+        },
+        "right": {
+          "title": "Mamba-2: Transformers are SSMs: Generalized Models and Efficient Algorithms Through Structured State Space Duality",
+          "summary": "Structured state space duality connects selective SSMs and linear attention via semiseparable matrices.",
+          "arxiv_id": "2405.21060",
+          "authors": ["Tri Dao", "Albert Gu"]
+        }
+      },
+      {
+        "id": "er-10",
+        "category": "hard_negative_roman_series",
+        "expected_match": false,
+        "left": {
+          "title": "Tensor Programs IV: Feature Learning in Infinite-Width Neural Networks",
+          "summary": "Deriving maximal feature learning limits for infinite-width architectures.",
+          "authors": ["Greg Yang"]
+        },
+        "right": {
+          "title": "Tensor Programs V: Tuning Large Neural Networks via Zero-Shot Hyperparameter Transfer",
+          "summary": "Zero-shot hyperparameter transfer across width and depth using muP.",
+          "authors": ["Greg Yang", "Edward J. Hu"]
+        }
+      },
+      {
+        "id": "er-11",
+        "category": "hard_negative_disjoint_arxiv",
+        "expected_match": false,
+        "left": {
+          "title": "Scaling Test-Time Compute Optimally Can Be More Effective Than Scaling Model Parameters",
+          "summary": "Verifier-guided search and adaptive compute allocation at inference time.",
+          "arxiv_id": "2408.03314",
+          "authors": ["Charlie Snell", "Aviral Kumar"]
+        },
+        "right": {
+          "title": "Scaling up Test-Time Compute with Latent Reasoning: A Recurrent Depth Approach",
+          "summary": "Unrolling a shared recurrent transformer core to arbitrary depth in continuous latent space.",
+          "arxiv_id": "2502.05171",
+          "authors": ["Jonas Geiping", "Tom Goldstein"]
+        }
+      },
+      {
+        "id": "er-12",
+        "category": "hard_negative_same_author_distinct_work",
+        "expected_match": false,
+        "left": {
+          "title": "DeepSeek-V3 Technical Report",
+          "summary": "Multi-head latent attention and auxiliary-loss-free load balancing in a 671B Mixture-of-Experts base model.",
+          "arxiv_id": "2412.19437",
+          "authors": ["DeepSeek-AI"]
+        },
+        "right": {
+          "title": "DeepSeek-R1: Incentivizing Reasoning Capability in LLMs via Reinforcement Learning",
+          "summary": "Pure group relative policy optimization induces emergent self-verification and reflection chains.",
+          "arxiv_id": "2501.12948",
+          "authors": ["DeepSeek-AI"]
+        }
+      },
+      {
+        "id": "er-13",
+        "category": "hard_negative_polysemous_noise",
+        "expected_match": false,
+        "left": {
+          "title": "Titans: Learning to Memorize at Test Time",
+          "summary": "Neural long-term memory updated via gradient surprise momentum at inference time.",
+          "arxiv_id": "2501.00663",
+          "authors": ["Ali Behrouz"]
+        },
+        "right": {
+          "title": "Tennessee Titans Roster Overhaul and Salary Cap Strategy for the Upcoming Season",
+          "summary": "Breaking down quarterback draft prospects and defensive line trades for the Titans.",
+          "authors": ["Sports Desk"]
+        }
+      },
+      {
+        "id": "er-14",
+        "category": "hard_negative_shared_subtopic",
+        "expected_match": false,
+        "left": {
+          "title": "Loss of Plasticity in Deep Continual Learning",
+          "summary": "Continual backpropagation selectively reinitializes low-utility hidden units under non-stationary targets.",
+          "arxiv_id": "2306.13812",
+          "authors": ["Shibhansh Dohare", "Richard S. Sutton"]
+        },
+        "right": {
+          "title": "Can Scale Save Us From Plasticity Loss in Large Language Models?",
+          "summary": "Investigating dormant neurons and representation collapse when scaling continual pretraining of LLMs.",
+          "arxiv_id": "2606.24752",
+          "authors": ["Continual Lab"]
+        }
+      },
+      {
+        "id": "er-15",
+        "category": "cross_source_openreview_to_arxiv",
+        "expected_match": true,
+        "left": {
+          "title": "Learning to (Learn at Test Time): RNNs with Expressive Hidden States",
+          "summary": "Replacing fixed vector hidden states with self-supervised inner-loop gradient descent weights (TTT-Linear and TTT-MLP).",
+          "arxiv_id": "2407.04620",
+          "authors": ["Yu Sun", "Xinhao Li", "Carlos Guestrin"]
+        },
+        "right": {
+          "title": "Learning to (Learn at Test Time): RNNs with Expressive Hidden States",
+          "summary": "OpenReview camera-ready: hidden states as machine learning models updated via test-time training steps.",
+          "authors": ["Yu Sun", "Carlos Guestrin"]
+        }
+      },
+      {
+        "id": "er-16",
+        "category": "hard_negative_world_models",
+        "expected_match": false,
+        "left": {
+          "title": "Self-Supervised Learning from Images with a Joint-Embedding Predictive Architecture",
+          "summary": "Predicting target block representations in latent space rather than pixel reconstruction (I-JEPA).",
+          "arxiv_id": "2301.08243",
+          "authors": ["Mahmoud Assran", "Yann LeCun"]
+        },
+        "right": {
+          "title": "Genie: Generative Interactive Environments",
+          "summary": "Unsupervised latent action model trained from unlabeled internet videos for controllable world generation.",
+          "arxiv_id": "2402.15391",
+          "authors": ["Jake Bruce", "Tim Rocktäschel"]
+        }
+      }
+    ],
+    "hybrid_retrieval": [
+      {
+        "id": "ret-01",
+        "query": "test-time surprise memory fast weights Titans",
+        "pillar": null,
+        "expected_keys": ["arxiv:2501.00663", "arxiv:2407.04620"]
+      },
+      {
+        "id": "ret-02",
+        "query": "测试时记忆更新 惊奇度动量 长上下文记忆模块",
+        "pillar": "P1_architecture_extensions",
+        "expected_keys": ["arxiv:2501.00663"]
+      },
+      {
+        "id": "ret-03",
+        "query": "critic-free reinforcement learning verifiable rewards GRPO DeepSeek-R1",
+        "pillar": "P2_training_dynamics_and_rl",
+        "expected_keys": ["arxiv:2501.12948", "arxiv:2503.14476"]
+      },
+      {
+        "id": "ret-04",
+        "query": "无需价值网络 强化学习 熵坍缩 非对称裁剪 DAPO",
+        "pillar": "P2_training_dynamics_and_rl",
+        "expected_keys": ["arxiv:2503.14476", "arxiv:2501.12948"]
+      },
+      {
+        "id": "ret-05",
+        "query": "Newton-Schulz matrix orthogonalization optimizer Muon Shampoo SOAP",
+        "pillar": "P2_training_dynamics_and_rl",
+        "expected_keys": ["arxiv:2502.16982", "arxiv:2409.11321"]
+      },
+      {
+        "id": "ret-06",
+        "query": "continuous latent reasoning hidden state feedback Coconut recurrent depth",
+        "pillar": "P1_architecture_extensions",
+        "expected_keys": ["arxiv:2412.06769", "arxiv:2502.05171"]
+      },
+      {
+        "id": "ret-07",
+        "query": "open-ended self-improving coding agents archive Darwin Gödel FunSearch",
+        "pillar": "P5_rsi_and_open_endedness",
+        "expected_keys": ["arxiv:2505.22954", "arxiv:2312.02096", "arxiv:2408.06292"]
+      },
+      {
+        "id": "ret-08",
+        "query": "开放式自我改写代码智能体 进化归档 SWE-bench",
+        "pillar": "P5_rsi_and_open_endedness",
+        "expected_keys": ["arxiv:2505.22954"]
+      },
+      {
+        "id": "ret-09",
+        "query": "loss of plasticity continual backpropagation neuron reset",
+        "pillar": "P4_continual_and_meta_learning",
+        "expected_keys": ["arxiv:2306.13812"]
+      },
+      {
+        "id": "ret-10",
+        "query": "selective state space linear time sequence modeling Mamba delta rule",
+        "pillar": "P1_architecture_extensions",
+        "expected_keys": ["arxiv:2312.00752", "arxiv:2412.06464"]
+      },
+      {
+        "id": "ret-11",
+        "query": "hardware-aligned native sparse attention Tensor Core KV cache NSA",
+        "pillar": "P1_architecture_extensions",
+        "expected_keys": ["arxiv:2502.11089"]
+      },
+      {
+        "id": "ret-12",
+        "query": "joint-embedding predictive world model latent representation I-JEPA DreamerV3",
+        "pillar": "P3_agentic_training_and_world_models",
+        "expected_keys": ["arxiv:2301.08243", "arxiv:2301.04104"]
+      },
+      {
+        "id": "ret-13",
+        "query": "zero-shot hyperparameter transfer maximal update parametrization muP",
+        "pillar": "P2_training_dynamics_and_rl",
+        "expected_keys": ["arxiv:2203.03466"]
+      },
+      {
+        "id": "ret-14",
+        "query": "byte latent transformer dynamic entropy patching tokenizer-free BLT",
+        "pillar": "P1_architecture_extensions",
+        "expected_keys": ["arxiv:2412.09871"]
+      }
+    ],
+    "ontology_lineage": [
+      {
+        "id": "ont-01",
+        "target_ontology_id": "rlvr_grpo",
+        "expected_ancestors": ["reinforce_pg", "ppo_kl_rlhf"],
+        "expected_linked_papers": ["arxiv:2501.12948", "arxiv:2503.14476"],
+        "must_explain_bottleneck": true
+      },
+      {
+        "id": "ont-02",
+        "target_ontology_id": "ttt_titans_memory",
+        "expected_ancestors": ["hebbian_fast_weights", "sgd_momentum"],
+        "expected_linked_papers": ["arxiv:2501.00663", "arxiv:2407.04620"],
+        "must_explain_bottleneck": true
+      },
+      {
+        "id": "ont-03",
+        "target_ontology_id": "delta_rule_memory",
+        "expected_ancestors": ["selective_ssm_mamba", "hebbian_fast_weights"],
+        "expected_linked_papers": ["arxiv:2412.06464"],
+        "must_explain_bottleneck": true
+      },
+      {
+        "id": "ont-04",
+        "target_ontology_id": "spectral_ortho_muon",
+        "expected_ancestors": ["sgd_momentum", "adamw_precond"],
+        "expected_linked_papers": ["arxiv:2502.16982", "arxiv:2409.11321"],
+        "must_explain_bottleneck": true
+      },
+      {
+        "id": "ont-05",
+        "target_ontology_id": "native_sparse_attn",
+        "expected_ancestors": ["softmax_attention_kv"],
+        "expected_linked_papers": ["arxiv:2502.11089"],
+        "must_explain_bottleneck": true
+      },
+      {
+        "id": "ont-06",
+        "target_ontology_id": "continuous_recurrent_thought",
+        "expected_ancestors": ["residual_stream"],
+        "expected_linked_papers": ["arxiv:2412.06769", "arxiv:2502.05171"],
+        "must_explain_bottleneck": true
+      },
+      {
+        "id": "ont-07",
+        "target_ontology_id": "latent_world_jepa",
+        "expected_ancestors": ["contrastive_energy"],
+        "expected_linked_papers": ["arxiv:2301.08243", "arxiv:2301.04104"],
+        "must_explain_bottleneck": true
+      },
+      {
+        "id": "ont-08",
+        "target_ontology_id": "plasticity_reset",
+        "expected_ancestors": ["backprop_autodiff"],
+        "expected_linked_papers": ["arxiv:2306.13812"],
+        "must_explain_bottleneck": true
+      },
+      {
+        "id": "ont-09",
+        "target_paper_key": "arxiv:2501.00663",
+        "expected_upstream_papers": ["arxiv:2407.04620"],
+        "expected_pillar": "P1_architecture_extensions"
+      },
+      {
+        "id": "ont-10",
+        "target_paper_key": "arxiv:2505.22954",
+        "expected_upstream_papers": ["arxiv:2408.06292"],
+        "expected_pillar": "P5_rsi_and_open_endedness"
+      }
+    ],
+    "research_qa": [
+      {
+        "id": "qa-01",
+        "question": "为什么 Titans 和 Gated DeltaNet 都被视为古典 Fast Weights 与线性状态空间的现代表达？它们各自解决了 Mamba 的什么记忆瓶颈？",
+        "query_hint": "Titans Gated DeltaNet fast weights Mamba memory bottleneck",
+        "ontology_hint": "ttt_titans_memory",
+        "expected_citations": ["arxiv:2501.00663", "arxiv:2412.06464", "arxiv:2312.00752"],
+        "required_concepts": ["surprise", "delta", "memory"],
+        "max_context_tokens": 5500
+      },
+      {
+        "id": "qa-02",
+        "question": "DeepSeek-R1 的 GRPO 与 DAPO 在策略梯度脉络上相比传统 PPO 做了哪些减法与改进？",
+        "query_hint": "DeepSeek-R1 DAPO GRPO critic-free RLVR entropy",
+        "ontology_hint": "rlvr_grpo",
+        "expected_citations": ["arxiv:2501.12948", "arxiv:2503.14476"],
+        "required_concepts": ["critic", "clip", "reward"],
+        "max_context_tokens": 5500
+      },
+      {
+        "id": "qa-03",
+        "question": "Muon 和 SOAP 是如何在不显式存储巨大 Hessian 逆矩阵的前提下把二阶矩阵预处理扩展到大语言模型训练的？",
+        "query_hint": "Muon SOAP Shampoo matrix orthogonalization Newton-Schulz LLM",
+        "ontology_hint": "spectral_ortho_muon",
+        "expected_citations": ["arxiv:2502.16982", "arxiv:2409.11321"],
+        "required_concepts": ["orthogonal", "momentum", "shampoo"],
+        "max_context_tokens": 5500
+      },
+      {
+        "id": "qa-04",
+        "question": "对比 Coconut 与 Recurrent Depth：连续潜空间循环推理相比离散 Token CoT 有什么本质优势？",
+        "query_hint": "Coconut Recurrent Depth continuous latent reasoning CoT",
+        "ontology_hint": "continuous_recurrent_thought",
+        "expected_citations": ["arxiv:2412.06769", "arxiv:2502.05171"],
+        "required_concepts": ["latent", "recurrent", "token"],
+        "max_context_tokens": 5500
+      },
+      {
+        "id": "qa-05",
+        "question": "从 FunSearch、AI Scientist 到 Darwin Gödel Machine，自我演进系统如何避免陷入局部最优坍缩？",
+        "query_hint": "FunSearch AI Scientist Darwin Gödel Machine open-ended evolution archive",
+        "ontology_hint": "evolutionary_code_rsi",
+        "expected_citations": ["arxiv:2312.02096", "arxiv:2408.06292", "arxiv:2505.22954"],
+        "required_concepts": ["archive", "evolution", "open-ended"],
+        "max_context_tokens": 5500
+      },
+      {
+        "id": "qa-06",
+        "question": "Continual Backprop 揭示了深度网络持续学习中的什么现象？这与 Test-Time Training 有何互补关系？",
+        "query_hint": "Continual Backprop loss of plasticity Test-Time Training TTT",
+        "ontology_hint": "plasticity_reset",
+        "expected_citations": ["arxiv:2306.13812", "arxiv:2407.04620"],
+        "required_concepts": ["plasticity", "continual", "test"],
+        "max_context_tokens": 5500
+      },
+      {
+        "id": "qa-07",
+        "question": "Native Sparse Attention (NSA) 为什么能同时加速训练和推理，而早期稀疏注意力往往在现代 GPU 上拿不到真实加速？",
+        "query_hint": "Native Sparse Attention NSA hardware-aligned Tensor Core",
+        "ontology_hint": "native_sparse_attn",
+        "expected_citations": ["arxiv:2502.11089"],
+        "required_concepts": ["sparse", "hardware", "attention"],
+        "max_context_tokens": 5500
+      },
+      {
+        "id": "qa-08",
+        "question": "I-JEPA、DreamerV3 与 Genie 在世界模型表征学习路线上有何异同？",
+        "query_hint": "I-JEPA DreamerV3 Genie latent world model",
+        "ontology_hint": "latent_world_jepa",
+        "expected_citations": ["arxiv:2301.08243", "arxiv:2301.04104", "arxiv:2402.15391"],
+        "required_concepts": ["latent", "world", "predictive"],
+        "max_context_tokens": 5500
+      },
+      {
+        "id": "qa-09",
+        "question": "Byte Latent Transformer (BLT) 如何利用动态熵分块替代静态 BPE 分词器？",
+        "query_hint": "Byte Latent Transformer BLT entropy patches tokenizer",
+        "ontology_hint": "softmax_attention_kv",
+        "expected_citations": ["arxiv:2412.09871"],
+        "required_concepts": ["byte", "patch", "latent"],
+        "max_context_tokens": 5500
+      },
+      {
+        "id": "qa-10",
+        "question": "μP (Maximal Update Parametrization) 解决了超大规模模型超参数调优的什么痛点？",
+        "query_hint": "Tensor Programs V zero-shot hyperparameter transfer muP",
+        "ontology_hint": "adamw_precond",
+        "expected_citations": ["arxiv:2203.03466"],
+        "required_concepts": ["transfer", "hyperparameter", "zero-shot"],
+        "max_context_tokens": 5500
+      }
+    ],
+    "qa_fault_detection": [
+      {
+        "id": "fault-01",
+        "fault_type": "raw_undistilled_latex_review",
+        "expected_invariant": "INV-01",
+        "description": "Injects a DeepReview claiming AI-ready review_mode while leaking raw \\documentclass / \\begin{document} unprocessed LaTeX source."
+      },
+      {
+        "id": "fault-02",
+        "fault_type": "fts5_index_desync",
+        "expected_invariant": "INV-02",
+        "description": "Deletes a row directly from papers_fts so FTS5 index count drifts from tech_artifacts."
+      },
+      {
+        "id": "fault-03",
+        "fault_type": "silver_lakehouse_row_drift",
+        "expected_invariant": "INV-03",
+        "description": "Inserts a new kept TechArtifact without refreshing Silver Parquet so OLAP and OLTP counts diverge."
+      },
+      {
+        "id": "fault-04",
+        "fault_type": "missing_float16_vectors",
+        "expected_invariant": "INV-04",
+        "description": "Deletes artifact_vectors entries for active papers so semantic vector coverage drops below threshold."
+      },
+      {
+        "id": "fault-05",
+        "fault_type": "unpromoted_openreview_with_arxiv",
+        "expected_invariant": "INV-05",
+        "description": "Inserts an unpromoted url:openreview canonical_key that already carries a known arxiv_id."
+      },
+      {
+        "id": "fault-06",
+        "fault_type": "dangling_lineage_edge",
+        "expected_invariant": "INV-06",
+        "description": "Inserts a LineageEdge referencing a non-existent ghost paper key."
+      },
+      {
+        "id": "fault-07",
+        "fault_type": "orphaned_research_note",
+        "expected_invariant": "INV-07",
+        "description": "Inserts a ResearchNote linked to a non-existent canonical_key."
+      },
+      {
+        "id": "fault-08",
+        "fault_type": "stuck_worker_job",
+        "expected_invariant": "INV-08",
+        "description": "Inserts a PipelineJob stuck in status='running' for over 2 hours."
+      },
+      {
+        "id": "fault-09",
+        "fault_type": "dark_mode_low_contrast_token",
+        "expected_invariant": "INV-09",
+        "description": "Overrides dark-mode --ink-secondary to #3a3935 against --bg-surface #1d1d1a (< 4.5:1 WCAG AA violation)."
+      },
+      {
+        "id": "fault-10",
+        "fault_type": "missing_distilled_headline_leak",
+        "expected_invariant": "INV-01",
+        "description": "Injects raw LaTeX macro garbage into a paper's explicit title_zh / tldr_zh field."
+      }
+    ]
+  }
+}

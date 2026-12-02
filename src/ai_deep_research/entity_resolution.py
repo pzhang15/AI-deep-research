@@ -237,8 +237,15 @@ def titles_refer_to_same_work(
     if len(fp_a) >= 18 and fp_a == fp_b:
         return True
 
-    # Handle `Moniker: Full Subtitle` vs `Full Subtitle` when subtitle is >= 28 alnum chars and authors match
-    if ":" in title_a and ":" not in title_b:
+    # Handle `Moniker/Full Name: Full Subtitle` vs `Acronym: Full Subtitle` or `Full Subtitle` when subtitle >= 28 alnum chars and authors match
+    if ":" in title_a and ":" in title_b:
+        sub_fp_a = normalize_title_fingerprint(title_a.split(":", 1)[1])
+        sub_fp_b = normalize_title_fingerprint(title_b.split(":", 1)[1])
+        if len(sub_fp_a) >= 28 and sub_fp_a == sub_fp_b:
+            sur_a, sur_b = extract_first_author_surname(authors_a), extract_first_author_surname(authors_b)
+            if not (sur_a and sur_b) or sur_a == sur_b:
+                return True
+    elif ":" in title_a and ":" not in title_b:
         sub_fp_a = normalize_title_fingerprint(title_a.split(":", 1)[1])
         if len(sub_fp_a) >= 28 and sub_fp_a == fp_b:
             sur_a, sur_b = extract_first_author_surname(authors_a), extract_first_author_surname(authors_b)

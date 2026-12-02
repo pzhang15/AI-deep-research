@@ -55,3 +55,24 @@ uv sync
 uv run uvicorn ai_deep_research.api.app:app --host 0.0.0.0 --port 8000
 npm --prefix web run dev
 ```
+
+---
+
+## 4. Parallel Agent Surface (`agy` / Gemini CLI) & Golden Eval Suite (`v9.0`)
+
+Principia ships a dedicated Agent-First Product Surface alongside the human GUI:
+- **MCP 2025 Server**: Streamable HTTP (`POST /api/mcp`) + local `stdio` (`uv run research mcp`)
+- **Bundled Skills**: `.agents/skills/principia-qa-inspector/SKILL.md` & `.agents/skills/principia-research-copilot/SKILL.md`
+- **Pure Markdown Mirrors**: `/llms.txt`, `/api/agent/briefing.md`, `/api/agent/ontology.md`, `/api/agent/papers/{key}.md`
+- **Frontend Semantic QA Probe**: `window.__PRINCIPIA_QA__.dumpState()` & `window.__PRINCIPIA_QA__.auditDOM()`
+
+```bash
+# Print ready-to-paste MCP configs for Antigravity (agy) & Gemini CLI
+uv run research agent-config --url http://127.0.0.1:8000
+
+# Run deterministic 10-invariant Product, Data & WCAG Contrast QA Audit
+uv run research qa
+
+# Run the 60-case 5-track Golden Evaluation Suite
+uv run research eval
+```

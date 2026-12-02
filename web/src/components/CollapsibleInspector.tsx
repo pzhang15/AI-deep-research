@@ -85,6 +85,8 @@ export function CollapsibleInspector({
     <>
       {/* Desktop Full-Height Docked Right Sidepanel */}
       <aside
+        data-agent-id="right-sidepanel"
+        data-agent-open={String(open)}
         style={{ width: open ? `${widthPx}px` : "0px" }}
         aria-hidden={!open}
         aria-label={title || l("右侧全高详情栏", "Right Sidepanel")}

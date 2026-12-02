@@ -481,10 +481,16 @@ def pairwise_semantic_paper_match(
 
     non_concept_overlap = {t for t in (set(c_full_a.keys()) & set(c_full_b.keys())) if not t.startswith("c:")}
 
-    # Path 1: Same co-authors + strong abstract/mechanism overlap (e.g. GRPO draft -> DAPO)
+    # Path 1: Same co-authors + strong abstract/mechanism overlap (e.g. GRPO draft -> DAPO, Coconut rename)
     if author_match and has_abstracts:
-        if (abs_cos >= 0.34 or eff_cos >= 0.36) and (len(shared_concepts) >= 1 or abs_cos >= 0.45):
-            if len(non_concept_overlap) >= 4:
+        if (abs_cos >= 0.34 or eff_cos >= 0.36) and (
+            len(shared_concepts) >= 1
+            or abs_cos >= 0.45
+            or (shared_surnames >= 2 and len(non_concept_overlap) >= 6 and eff_cos >= 0.38)
+        ):
+            if len(non_concept_overlap) >= 4 or (
+                shared_surnames >= 2 and len(shared_concepts) >= 1 and eff_cos >= 0.38 and len(non_concept_overlap) >= 3
+            ):
                 return True, max(eff_cos, abs_cos)
 
     # Path 2: Same co-authors + heavy subtitle rewrite (even when abstracts are short/missing)

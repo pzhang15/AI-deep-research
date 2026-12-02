@@ -78,6 +78,10 @@ class Settings(BaseSettings):
 
     @property
     def vault_dir(self) -> Path:
+        if self.database_url.startswith("sqlite:///") and ":memory:" not in self.database_url:
+            db_path = Path(self.database_url.removeprefix("sqlite:///")).resolve()
+            if db_path.parent != self.data_dir.resolve():
+                return db_path.parent / "vault"
         return self.repo_root / "vault"
 
     @property

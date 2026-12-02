@@ -1108,5 +1108,112 @@ def test_v80_lakehouse_fts5_simd_vectors_worker_queue_and_drain_guard(isolated_d
     assert fts_ms < 80.0, f"Expected FTS5 search < 80ms on 3,000+ corpus, took {fts_ms:.1f}ms"
 
 
+def test_v90_parallel_agent_surface_mcp_qa_and_eval_suite(isolated_db, tmp_path, monkeypatch):
+    """
+    v9.0 Verification:
+    1. MCP 2025-03-26 Streamable HTTP (`initialize`, `notifications/initialized` -> 202, `tools/list`, `resources/read`, `prompts/get`).
+    2. Compound Agent Tools: `query_corpus_hybrid` (EN + ZH), `trace_concept_ontology_and_lineage`, `commit_agent_synthesis_note` (SQLite + Vault MD).
+    3. Pure Markdown Mirrors (`/llms.txt`, `/api/agent/briefing.md`, `/api/agent/papers/arxiv:2501.00663.md`).
+    4. 10-Invariant QA Audit (`10/10 PASS`) and 60-Case 5-Track Golden Eval Suite (`composite_score >= 0.98`).
+    """
+    from ai_deep_research.data_engine.lakehouse import refresh_silver_parquet
+    from ai_deep_research.data_engine.vector_store import sync_corpus_vectors
+
+    with session_scope() as session:
+        sync_corpus_vectors(session, allow_cloud_embed=False)
+        session.flush()
+        refresh_silver_parquet(session)
+
+    client = TestClient(app)
+
+    # 1. MCP Handshake & Notification Spec Compliance
+    init_res = client.post(
+        "/api/mcp",
+        json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26"}},
+    )
+    assert init_res.status_code == 200
+    assert init_res.json()["result"]["protocolVersion"] == "2025-03-26"
+
+    notif_res = client.post("/api/mcp", json={"jsonrpc": "2.0", "method": "notifications/initialized"})
+    assert notif_res.status_code == 202
+
+    tools_res = client.post("/api/mcp", json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+    tool_names = {t["name"] for t in tools_res.json()["result"]["tools"]}
+    assert {
+        "query_corpus_hybrid",
+        "get_paper_agent_dossier",
+        "trace_concept_ontology_and_lineage",
+        "commit_agent_synthesis_note",
+        "run_full_qa_audit",
+        "run_eval_benchmark",
+    }.issubset(tool_names)
+
+    # 2. Cross-Lingual Hybrid Search + Ontology Trace + Note Writeback via MCP
+    zh_search = client.post(
+        "/api/mcp",
+        json={
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {"name": "query_corpus_hybrid", "arguments": {"query": "无需价值网络 强化学习 熵坍缩 非对称裁剪 DAPO", "top_k": 3}},
+        },
+    )
+    zh_items = zh_search.json()["result"]["structuredContent"]["items"]
+    assert zh_items[0]["canonical_key"] == "arxiv:2503.14476"
+
+    ont_call = client.post(
+        "/api/mcp",
+        json={
+            "jsonrpc": "2.0",
+            "id": 4,
+            "method": "tools/call",
+            "params": {"name": "trace_concept_ontology_and_lineage", "arguments": {"ontology_id": "rlvr_grpo"}},
+        },
+    )
+    anc_ids = {a["id"] for a in ont_call.json()["result"]["structuredContent"]["ontology_trace"]["ancestors"]}
+    assert {"reinforce_pg", "ppo_kl_rlhf"}.issubset(anc_ids)
+
+    note_call = client.post(
+        "/api/mcp",
+        json={
+            "jsonrpc": "2.0",
+            "id": 5,
+            "method": "tools/call",
+            "params": {
+                "name": "commit_agent_synthesis_note",
+                "arguments": {
+                    "title": "Titans vs DeltaNet Memory Synthesis",
+                    "content_md": "Comparing surprise momentum in [[arxiv:2501.00663]] with Delta Rule erasure in [[arxiv:2412.06464]].",
+                    "canonical_key": "arxiv:2501.00663",
+                    "tags": ["agent-synthesis", "fast-weights"],
+                },
+            },
+        },
+    )
+    note_payload = note_call.json()["result"]["structuredContent"]
+    assert note_payload["note"]["canonical_key"] == "arxiv:2501.00663"
+    assert (tmp_path / "vault" / "notes").exists()
+
+    # 3. Pure Markdown Mirrors & /llms.txt
+    assert client.get("/llms.txt").status_code == 200
+    assert "Principia" in client.get("/api/agent/briefing.md").text
+    assert "Titans" in client.get("/api/agent/papers/arxiv:2501.00663.md").text
+
+    # 4. 10-Invariant QA Audit + Full 60-Case 5-Track Golden Eval Suite
+    qa_res = client.get("/api/agent/qa-audit")
+    assert qa_res.status_code == 200
+    assert qa_res.json()["overall_status"] == "PASS"
+    assert qa_res.json()["passed_count"] == 10
+
+    eval_res = client.post("/api/agent/eval/run", json={})
+    assert eval_res.status_code == 200
+    ev = eval_res.json()
+    assert ev["total_cases"] == 60
+    assert ev["composite_score"] >= 0.98
+    assert ev["tracks"]["er_matching"]["f1"] == 1.0
+    assert ev["tracks"]["qa_fault_detection"]["fault_detection_recall"] == 1.0
+
+
+
 
 

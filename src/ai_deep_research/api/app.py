@@ -26,7 +26,7 @@ from ai_deep_research.db import init_db, session_scope
 from ai_deep_research.pipeline_config import ensure_background_scheduler
 from ai_deep_research.seed import seed_lineage_data
 
-PUBLIC_EXEMPT_PATHS = {"/healthz", "/api/system/ping", "/api/system/busy", "/docs", "/openapi.json"}
+PUBLIC_EXEMPT_PATHS = {"/healthz", "/api/system/ping", "/api/system/busy", "/docs", "/openapi.json", "/llms.txt"}
 
 
 class BearerTokenAuthMiddleware(BaseHTTPMiddleware):
@@ -65,17 +65,24 @@ class BearerTokenAuthMiddleware(BaseHTTPMiddleware):
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    from ai_deep_research.data_engine.lakehouse import query_lakehouse_telemetry, refresh_silver_parquet
+    from ai_deep_research.data_engine.vector_store import sync_corpus_vectors
+
     init_db()
     with session_scope() as session:
         seed_lineage_data(session)
+        sync_corpus_vectors(session, allow_cloud_embed=False)
+        session.flush()
+        if not query_lakehouse_telemetry().get("silver_ready"):
+            refresh_silver_parquet(session)
     ensure_background_scheduler()
     yield
 
 
 app = FastAPI(
-    title="Principia · AI Research Workbench & Mac mini Daemon API",
-    version="0.7.0",
-    description="Always-On Mac mini Research Daemon with Tailscale Auth, Transactional OTA Self-Updater, and Parallel Web/Tauri v2 Desktop Support",
+    title="Principia · AI Research Workbench & Parallel Agent Surface API",
+    version="0.9.0",
+    description="Always-On Mac mini Research Daemon with Parallel MCP/Markdown Agent Surface, 10-Invariant QA Auditor, and 5-Track Eval Suite",
     lifespan=lifespan,
 )
 

@@ -73,6 +73,9 @@ export function CollapsibleFilterSidebar({
     <>
       {/* Desktop Full-Height Docked Left Filter Panel */}
       <aside
+        data-agent-id="left-filter-sidebar"
+        data-agent-open={String(open)}
+        data-active-filters={activeFilterCount}
         style={{ width: open ? `${widthPx}px` : "0px" }}
         aria-hidden={!open}
         aria-label={title || l("左侧筛选栏", "Left Filter Panel")}

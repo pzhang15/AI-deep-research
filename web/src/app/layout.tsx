@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { WorkbenchProvider } from "@/lib/i18n";
 import { AppShell } from "@/components/AppShell";
+import { AgentQABridge } from "@/components/AgentQABridge";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -26,6 +27,7 @@ export default function RootLayout({
       </head>
       <body className="bg-[var(--bg-canvas)] text-[var(--ink-primary)] antialiased selection:bg-[var(--accent-terracotta-soft)] selection:text-[var(--ink-primary)]">
         <WorkbenchProvider>
+          <AgentQABridge />
           <AppShell>{children}</AppShell>
         </WorkbenchProvider>
       </body>

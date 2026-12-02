@@ -102,22 +102,73 @@ def cmd_enrich(limit: int = typer.Option(15, "--limit", help="Max papers to enri
 
 @app.command("mcp")
 def cmd_mcp() -> None:
-    """Start the stdio MCP JSON-RPC 2.0 server for downstream Research & Coding Agents."""
+    """Start the stdio MCP JSON-RPC 2.0 server for Antigravity (agy) & Gemini CLI."""
     from ai_deep_research.mcp_server import run_stdio_mcp_server
 
     run_stdio_mcp_server()
 
 
+@app.command("qa")
+def cmd_qa() -> None:
+    """Run Principia's deterministic 10-invariant Product, Data & WCAG UX QA Audit."""
+    from ai_deep_research.qa_audit import run_full_qa_audit
+
+    init_db()
+    with session_scope() as session:
+        seed_lineage_data(session)
+        audit = run_full_qa_audit(session)
+
+    table = Table(title=f"Principia 10-Invariant QA Audit ({audit['overall_status']})")
+    table.add_column("ID", style="cyan")
+    table.add_column("Invariant")
+    table.add_column("Status")
+    for inv in audit["invariants"]:
+        badge = "[bold green]PASS[/bold green]" if inv["passed"] else "[bold red]FAIL[/bold red]"
+        table.add_row(inv["id"], inv["title"], badge)
+    console.print(table)
+    if audit["overall_status"] != "PASS":
+        raise typer.Exit(code=1)
+
+
+@app.command("eval")
+def cmd_eval() -> None:
+    """Run the 60-case Principia Multi-Track Golden Eval Suite."""
+    from ai_deep_research.eval_suite import render_eval_markdown, run_eval_benchmark
+
+    init_db()
+    with session_scope() as session:
+        seed_lineage_data(session)
+    report = run_eval_benchmark()
+    console.print(render_eval_markdown(report))
+
+
+@app.command("agent-config")
+def cmd_agent_config(
+    base_url: str = typer.Option("http://127.0.0.1:8000", "--url", help="Mac mini / local backend base URL"),
+) -> None:
+    """Print ready-to-paste MCP configuration snippets for Antigravity (agy) and Gemini CLI."""
+    import json
+    from ai_deep_research.api.routes_agent import build_client_mcp_configs
+
+    cfg = build_client_mcp_configs(base_url=base_url)
+    console.print("[bold cyan]1. Antigravity (agy) Local stdio `mcp_config.json`:[/bold cyan]")
+    console.print_json(json.dumps(cfg["antigravity_stdio_mcp_config"]))
+    console.print("\n[bold cyan]2. Antigravity (agy) Remote Mac mini Tailscale `mcp_config.json`:[/bold cyan]")
+    console.print_json(json.dumps(cfg["antigravity_remote_http_mcp_config"]))
+    console.print("\n[bold cyan]3. Gemini CLI `.gemini/settings.json`:[/bold cyan]")
+    console.print_json(json.dumps(cfg["gemini_cli_settings_json"]))
+
+
 @app.command("serve")
 def cmd_serve(
     host: str = typer.Option(settings.api_host, help="Bind host"),
-    port: int = typer.Option(settings.api_port, help="Bind port"),
+    port: str = typer.Option(str(settings.api_port), help="Bind port"),
     reload: bool = typer.Option(False, help="Enable auto-reload"),
 ) -> None:
     """Start the FastAPI Observatory backend server."""
     import uvicorn
 
-    uvicorn.run("ai_deep_research.api.app:app", host=host, port=port, reload=reload)
+    uvicorn.run("ai_deep_research.api.app:app", host=host, port=int(port), reload=reload)
 
 
 if __name__ == "__main__":

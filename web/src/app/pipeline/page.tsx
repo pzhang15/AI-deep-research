@@ -26,6 +26,7 @@ import {
   PipelineConsoleResponse,
 } from "@/lib/api";
 import { useWorkbench } from "@/lib/i18n";
+import { AgentEvalPanel } from "@/components/AgentEvalPanel";
 
 interface LiveRunLog {
   source_id: string;
@@ -624,6 +625,9 @@ export default function PipelineConsolePage() {
             </div>
           </div>
         </section>
+
+        {/* Parallel Agent Surface (MCP + SKILL.md + QA Probe) & 60-Case Multi-Track Eval Suite */}
+        <AgentEvalPanel />
 
         {/* Scale Profile Presets + Live SSE Execution Console */}
         <section className="card-elevated rounded-2xl p-4 sm:p-5 space-y-4">

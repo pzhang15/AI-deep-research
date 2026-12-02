@@ -348,8 +348,24 @@ export function OntologyAtlasCanvas({
 
   const hasSpotlight = Boolean(focusId && relevantSet.size > 0);
 
+  useEffect(() => {
+    if (typeof window !== "undefined" && window.__PRINCIPIA_QA__) {
+      window.__PRINCIPIA_QA__.registerGraph({
+        graphId: "ontology-atlas",
+        renderedNodes: nodes.length,
+        renderedEdges: edges.length,
+        focusId,
+        extra: { demystifyMode, erasCount: eras.length, lanesCount: lanes.length },
+      });
+    }
+  }, [nodes.length, edges.length, focusId, demystifyMode, eras.length, lanes.length]);
+
   return (
     <div
+      data-agent-id="ontology-atlas-canvas"
+      data-rendered-nodes={nodes.length}
+      data-rendered-edges={edges.length}
+      data-demystify-mode={String(demystifyMode)}
       className={`relative flex flex-col overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] transition-shadow ${
         isMaximized ? "h-full flex-1 shadow-2xl" : "flex-1 min-h-[540px]"
       }`}

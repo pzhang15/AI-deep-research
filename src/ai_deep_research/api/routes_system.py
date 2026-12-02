@@ -25,7 +25,7 @@ from ai_deep_research.worker import export_vault_and_offhost_backup, is_system_b
 
 router = APIRouter(prefix="/api/system", tags=["system"])
 
-APP_VERSION = "0.8.0"
+APP_VERSION = "0.9.0"
 
 
 def resolve_active_api_token() -> str:

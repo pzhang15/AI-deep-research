@@ -136,3 +136,14 @@ export async function flushOfflineOutbox(
   }
   return flushed;
 }
+
+export async function getPendingOutboxCount(): Promise<number> {
+  const db = await openReplicaDb();
+  if (!db) return 0;
+  return new Promise<number>((resolve) => {
+    const tx = db.transaction(STORE_OUTBOX, "readonly");
+    const req = tx.objectStore(STORE_OUTBOX).count();
+    req.onsuccess = () => resolve(Number(req.result || 0));
+    req.onerror = () => resolve(0);
+  });
+}

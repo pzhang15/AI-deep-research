@@ -95,11 +95,39 @@ def normalize_github_repo(repo: str | None) -> str | None:
     return f"{owner}/{name}"
 
 
+import unicodedata
+
 REPO_PREFIX_RE = re.compile(r"^([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)\s*(?::|—|–|-)\s*(.+)$")
+TRAILING_PAREN_ALIAS_RE = re.compile(r"\s*\([A-Za-z0-9μ _.-]{2,36}\)\s*$")
+ROMAN_PART_RE = re.compile(r"\b(?:ii|iii|iv|vi|vii|viii|ix|xi|xii|(?:part|programs?|volume|vol\.?)\s+[ivx]+)\b", re.IGNORECASE)
+
+ML_ACRONYM_MAP: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"\bstochastic\s+gradient\s+descent\b", re.IGNORECASE), "sgd"),
+    (re.compile(r"\breinforcement\s+learning\b", re.IGNORECASE), "rl"),
+    (re.compile(r"\blarge\s+language\s+models?\b", re.IGNORECASE), "llm"),
+    (re.compile(r"\bllms\b", re.IGNORECASE), "llm"),
+    (re.compile(r"\bmixture\s+of\s+experts\b", re.IGNORECASE), "moe"),
+    (re.compile(r"\bstate\s+space\s+models?\b", re.IGNORECASE), "ssm"),
+]
+
+
+def _fold_unicode_and_acronyms(text: str) -> str:
+    s = text.replace("μ", "mu").replace("µ", "mu").replace("Δ", "delta").replace("δ", "delta")
+    s = unicodedata.normalize("NFKD", s)
+    s = "".join(ch for ch in s if not unicodedata.combining(ch))
+    for pat, repl in ML_ACRONYM_MAP:
+        s = pat.sub(repl, s)
+    return s
+
+
+def _light_singular(word: str) -> str:
+    if len(word) > 5 and word.endswith("s") and not word.endswith(("ss", "us", "is")):
+        return word[:-1]
+    return word
 
 
 def normalize_title_fingerprint(title: str | None) -> str:
-    """Exact collision key invariant to case, punctuation, hyphens, and trailing venue tags."""
+    """Exact collision key invariant to case, diacritics, ML acronyms, plurals, repo prefixes, and venue tags."""
     if not title:
         return ""
     s = VENUE_SUFFIX_RE.sub("", title.strip())
@@ -108,23 +136,39 @@ def normalize_title_fingerprint(title: str | None) -> str:
         repo_name, rest = m_repo.group(2), m_repo.group(3)
         repo_alpha = NON_ALNUM_RE.sub("", repo_name.lower())
         rest_alpha = NON_ALNUM_RE.sub("", rest.lower())
-        s = rest if (repo_alpha and rest_alpha.startswith(repo_alpha)) else f"{repo_name} {rest}"
-    s = NON_ALNUM_RE.sub("", s.lower())
-    return s
+        # If `rest` already starts with `repo_name` OR `rest` already has its own `Moniker: Subtitle` colon, keep `rest`
+        if (repo_alpha and rest_alpha.startswith(repo_alpha)) or (":" in rest[:45]):
+            s = rest
+        else:
+            s = f"{repo_name} {rest}"
+    s = TRAILING_PAREN_ALIAS_RE.sub("", s)
+    s = _fold_unicode_and_acronyms(s).lower()
+    tokens = [_light_singular(tok) for tok in re.findall(r"[a-z0-9\u4e00-\u9fff]+", s)]
+    return "".join(tokens)
 
 
 def informative_title_tokens(title: str | None) -> set[str]:
     if not title:
         return set()
-    s = VENUE_SUFFIX_RE.sub("", title.lower())
-    words = re.findall(r"(?:[a-z]{3,}|[a-z]*\d+[a-z]*)", s)
-    return {w for w in words if w not in GENERIC_TITLE_STOPWORDS}
+    s = VENUE_SUFFIX_RE.sub("", title)
+    s = TRAILING_PAREN_ALIAS_RE.sub("", s)
+    s = _fold_unicode_and_acronyms(s).lower()
+    words = re.findall(r"(?:[a-z]{2,}|[a-z]*\d+[a-z]*)", s)
+    out: set[str] = set()
+    for w in words:
+        w_sing = _light_singular(w)
+        if w_sing in {"sgd", "rl", "moe", "ssm", "mup"} or (
+            len(w_sing) >= 3 and w_sing not in GENERIC_TITLE_STOPWORDS
+        ) or any(ch.isdigit() for ch in w_sing):
+            out.add(w_sing)
+    return out
 
 
 def extract_first_author_surname(authors: str | None) -> str:
     if not authors:
         return ""
     first = authors.split(",")[0].strip()
+    first = re.sub(r"\bet\s+al\.?$", "", first, flags=re.IGNORECASE).strip()
     if not first:
         return ""
     tokens = re.findall(r"[a-zA-Z]{2,}", first.lower())
@@ -146,22 +190,44 @@ def key_authority_rank(canonical_key: str) -> int:
     return 0
 
 
+def _structural_series_markers(title: str) -> tuple[set[str], set[str]]:
+    clean = VENUE_SUFFIX_RE.sub("", title)
+    clean = TRAILING_PAREN_ALIAS_RE.sub("", clean)
+    nums = set(re.findall(r"\d+", clean))
+    romans = {m.lower() for m in ROMAN_PART_RE.findall(clean)}
+    return nums, romans
+
+
 def titles_refer_to_same_work(
     title_a: str,
     authors_a: str,
     title_b: str,
     authors_b: str,
 ) -> bool:
+    # Never merge titles with conflicting numeric or Roman-numeral series markers (e.g. Llama 2 vs 3, Part IV vs V)
+    nums_a, rom_a = _structural_series_markers(title_a)
+    nums_b, rom_b = _structural_series_markers(title_b)
+    if nums_a != nums_b or rom_a != rom_b:
+        return False
+
     fp_a = normalize_title_fingerprint(title_a)
     fp_b = normalize_title_fingerprint(title_b)
     if len(fp_a) >= 18 and fp_a == fp_b:
         return True
 
-    # Never fuzzy-merge titles with conflicting numeric/scale markers (e.g. Llama 2 vs 3, 7B vs 70B, Part 1 vs 2)
-    nums_a = set(re.findall(r"\d+", VENUE_SUFFIX_RE.sub("", title_a)))
-    nums_b = set(re.findall(r"\d+", VENUE_SUFFIX_RE.sub("", title_b)))
-    if nums_a != nums_b:
-        return False
+    # Handle `Moniker: Full Subtitle` vs `Full Subtitle` when subtitle is >= 28 alnum chars and authors match
+    if ":" in title_a and ":" not in title_b:
+        sub_fp_a = normalize_title_fingerprint(title_a.split(":", 1)[1])
+        if len(sub_fp_a) >= 28 and sub_fp_a == fp_b:
+            sur_a, sur_b = extract_first_author_surname(authors_a), extract_first_author_surname(authors_b)
+            if not (sur_a and sur_b) or sur_a == sur_b:
+                return True
+    elif ":" in title_b and ":" not in title_a:
+        sub_fp_b = normalize_title_fingerprint(title_b.split(":", 1)[1])
+        if len(sub_fp_b) >= 28 and sub_fp_b == fp_a:
+            sur_a, sur_b = extract_first_author_surname(authors_a), extract_first_author_surname(authors_b)
+            if not (sur_a and sur_b) or sur_a == sur_b:
+                return True
 
     toks_a = informative_title_tokens(title_a)
     toks_b = informative_title_tokens(title_b)

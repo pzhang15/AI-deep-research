@@ -803,3 +803,42 @@ def test_v61_entity_resolution_cross_source_dedup_and_throughput(isolated_db):
     assert len(deduped) == 1500
     assert bench_stats.title_fingerprint_merges == 500
     assert elapsed_ms < 500.0, f"Expected O(N) ER < 500ms for 2,000 items, took {elapsed_ms:.1f}ms"
+
+
+def test_v62_matching_precision_recall_evaluation():
+    from ai_deep_research.entity_resolution import titles_refer_to_same_work
+
+    positives = [
+        ("Scaling Law for SGD in Quadratically Parameterized Linear Regression", "Shihong Ding, Cong Fang",
+         "Scaling Law for Stochastic Gradient Descent in Quadratically Parameterized Linear Regression", "Shihong Ding, Cong Fang"),
+        ("Loss of Plasticity in Deep Continual Learning (Continual Backprop)", "Shibhansh Dohare, Richard S. Sutton",
+         "Loss of plasticity in deep continual learning", "Shibhansh Dohare, J. Fernando Hernandez-Garcia"),
+        ("Darwin Gödel Machine: Open-Ended Evolution of Self-Improving Agents", "Jenny Zhang, Jeff Clune",
+         "Darwin Godel Machine: Open-Ended Evolution of Self-Improving Agents", "Jenny Zhang, Jeff Clune"),
+        ("deepseek-ai/NSA: Native Sparse Attention: Hardware-Aligned and Natively Trainable Sparse Attention", "",
+         "Native Sparse Attention: Hardware-Aligned and Natively Trainable Sparse Attention", "Jingyang Yuan"),
+        ("Byte Latent Transformer: Patches Scale Better Than Tokens", "Artidoro Pagnoni",
+         "Byte Latent Transformers: Patches Scale Better Than Tokens", "Artidoro Pagnoni"),
+        ("Training Large Language Models to Reason in a Continuous Latent Space", "Shibo Hao",
+         "Coconut: Training Large Language Models to Reason in a Continuous Latent Space", "Shibo Hao"),
+    ]
+    hard_negatives = [
+        ("Mamba: Linear-Time Sequence Modeling with Selective State Spaces", "Albert Gu, Tri Dao",
+         "Mamba-2: Transformers are SSMs: Generalized Models and Efficient Algorithms", "Tri Dao, Albert Gu"),
+        ("Scaling Laws for Autoregressive Generative Modeling Part IV", "Tom Henighan",
+         "Scaling Laws for Autoregressive Generative Modeling Part V", "Tom Henighan"),
+        ("Qwen2.5-7B Technical Report on Mathematical Reasoning", "Qwen Team",
+         "Qwen2.5-72B Technical Report on Mathematical Reasoning", "Qwen Team"),
+        ("SPECTRA: Pushing the KV Cache Beyond the 2-Bit Barrier", "K. Park",
+         "From spectrum to structure: Identifying molecules with Mass Spectra", "DeepMind"),
+        ("Beam Model Technical Report", "Beam AI",
+         "VoxMel TTS Technical Report", "Vox Lab"),
+        ("On the Convergence of Adam in Overparameterized Linear Networks", "P. Zhang",
+         "On the Convergence of Lion in Overparameterized Linear Networks", "P. Zhang"),
+    ]
+
+    tp = sum(1 for ta, aa, tb, ab in positives if titles_refer_to_same_work(ta, aa, tb, ab))
+    fp = sum(1 for ta, aa, tb, ab in hard_negatives if titles_refer_to_same_work(ta, aa, tb, ab))
+    assert fp == 0
+    assert tp == len(positives)
+

@@ -36,12 +36,22 @@ WORD_TOKEN_RE = re.compile(r"[a-z0-9μ][a-z0-9μ_-]{2,}")
 ARXIV_ANY_RE = re.compile(r"\b(\d{4}\.\d{4,5})(?:v\d+)?\b")
 
 
+POLYSEMOUS_MONIKERS_REQUIRING_CONTEXT = {
+    "spectra", "spectrum", "lethe", "titans", "titan", "genie", "prism",
+    "atlas", "spark", "pulse", "focus", "trace", "orbit", "nexus", "omega",
+    "alpha", "delta", "sigma", "vista", "forge", "arena", "pilot", "scout",
+    "bridge", "scale", "principia", "fork", "ambit", "worldcast",
+}
+
+
 def align_bilingual_mentions(session: Session) -> dict[str, int]:
     """
     O(N) Inverted-Index Cross-Source & Cross-Lingual Mention Resolver.
     Links both Chinese (ZH) and English (EN) commentary blogs and code repos onto
     canonical paper entities without O(B * P) regex scanning!
     """
+    from ai_deep_research.entity_resolution import informative_title_tokens
+
     commentaries = session.scalars(
         select(TechArtifact).where(
             TechArtifact.artifact_type.in_(("blog", "repo")),
@@ -59,10 +69,12 @@ def align_bilingual_mentions(session: Session) -> dict[str, int]:
     # 1. Build O(1) Inverted Indexes over all canonical papers
     by_arxiv: dict[str, TechArtifact] = {}
     by_gh: dict[str, TechArtifact] = {}
-    single_token_index: dict[str, list[TechArtifact]] = defaultdict(list)
+    paper_info_tokens: dict[str, set[str]] = {}
+    single_token_index: dict[str, list[tuple[TechArtifact, bool]]] = defaultdict(list)
     phrase_rules: list[tuple[str, TechArtifact]] = []
 
     for p in papers:
+        paper_info_tokens[p.canonical_key] = informative_title_tokens(p.title)
         if p.arxiv_id:
             aid = canonicalize_arxiv_id(p.arxiv_id)
             if aid:
@@ -71,7 +83,7 @@ def align_bilingual_mentions(session: Session) -> dict[str, int]:
         if gh:
             by_gh[gh.lower()] = p
 
-        # Distinctive single-word moniker index (strictly avoiding common English collisions)
+        # Distinctive single-word moniker index (with context guard for polysemous English words)
         moniker = (p.short_moniker or "").strip().lower()
         if (
             len(moniker) >= 5
@@ -79,28 +91,36 @@ def align_bilingual_mentions(session: Session) -> dict[str, int]:
             and "…" not in moniker
             and moniker not in AMBIGUOUS_SHORT_MONIKERS
         ):
-            single_token_index[moniker].append(p)
+            needs_ctx = moniker in POLYSEMOUS_MONIKERS_REQUIRING_CONTEXT
+            single_token_index[moniker].append((p, needs_ctx))
+
+        # Full distinctive title / subtitle phrase (>= 24 chars) for blogs citing full paper titles
+        clean_title = p.title.strip().lower()
+        if len(clean_title) >= 24:
+            phrase_rules.append((clean_title, p))
 
         for pat in STATIC_CROSS_LINGUAL_RULES.get(p.canonical_key, []):
             pl = pat.lower()
             if " " not in pl and not any("\u4e00" <= ch <= "\u9fff" for ch in pl) and len(pl) >= 3:
-                single_token_index[pl].append(p)
+                needs_ctx = pl in POLYSEMOUS_MONIKERS_REQUIRING_CONTEXT
+                single_token_index[pl].append((p, needs_ctx))
             else:
                 phrase_rules.append((pl, p))
 
     links_added = 0
     papers_updated: set[str] = set()
 
-    # 2. Resolve each commentary item in O(tokens + small_phrases)
+    # 2. Resolve each commentary item in O(tokens + phrases) using ONLY authentic source text (never synthetic tldr_zh!)
     for item in commentaries:
         zh_m = json.loads(item.zh_mentions_json or "[]")
         en_m = json.loads(item.en_mentions_json or "[]")
         is_zh = bool(zh_m)
-        mention_entry = (zh_m[0] if is_zh else (en_m[0] if en_m else None))
+        mention_entry = zh_m[0] if is_zh else (en_m[0] if en_m else None)
         if not mention_entry or not mention_entry.get("url"):
             continue
 
-        hay = f"{item.title} {item.tldr_zh} {item.summary_text[:600]}".lower()
+        hay = f"{item.title} {item.summary_text[:800]}".lower()
+        item_toks = informative_title_tokens(hay)
         matched_papers: dict[str, TechArtifact] = {}
 
         # 2a. Exact arXiv ID references inside commentary text
@@ -114,12 +134,16 @@ def align_bilingual_mentions(session: Session) -> dict[str, int]:
             target_p = by_gh[gh.lower()]
             matched_papers[target_p.canonical_key] = target_p
 
-        # 2c. O(1) Token Hash Lookup
+        # 2c. O(1) Token Hash Lookup (enforcing domain-token overlap on polysemous English words)
         for tok in set(WORD_TOKEN_RE.findall(hay)):
-            for p in single_token_index.get(tok, ()):
+            for p, needs_ctx in single_token_index.get(tok, ()):
+                if needs_ctx:
+                    p_toks = paper_info_tokens.get(p.canonical_key, set()) - {tok}
+                    if len(p_toks & item_toks) < 1:
+                        continue
                 matched_papers[p.canonical_key] = p
 
-        # 2d. Curated multi-word / CJK phrases
+        # 2d. Curated multi-word / CJK / full-title phrases
         for phrase, p in phrase_rules:
             if phrase in hay:
                 matched_papers[p.canonical_key] = p

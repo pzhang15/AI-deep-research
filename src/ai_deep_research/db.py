@@ -138,7 +138,81 @@ def init_db(database_url: str | None = None) -> Engine:
                 "CREATE INDEX IF NOT EXISTS ix_tech_artifacts_pillar ON tech_artifacts (primary_pillar)"
             )
             conn.exec_driver_sql(
+                "CREATE INDEX IF NOT EXISTS ix_tech_artifacts_kept_disc ON tech_artifacts (is_filtered_out, discovered_at DESC)"
+            )
+            conn.exec_driver_sql(
                 "CREATE INDEX IF NOT EXISTS ix_source_runs_sid_ran ON source_runs (source_id, ran_at DESC)"
+            )
+            conn.exec_driver_sql(
+                "CREATE INDEX IF NOT EXISTS ix_pipeline_jobs_status_prio ON pipeline_jobs (status, priority DESC, id ASC)"
+            )
+
+            # Real-Time SQLite FTS5 Full-Text Search Index + Auto-Sync Triggers
+            conn.exec_driver_sql(
+                """
+                CREATE VIRTUAL TABLE IF NOT EXISTS papers_fts USING fts5(
+                    canonical_key UNINDEXED,
+                    title,
+                    title_zh,
+                    headline_en,
+                    short_moniker,
+                    authors,
+                    subtopic,
+                    summary_text,
+                    tldr_zh,
+                    tldr_en,
+                    custom_tags_json,
+                    tokenize='unicode61'
+                )
+                """
+            )
+            conn.exec_driver_sql(
+                """
+                CREATE TRIGGER IF NOT EXISTS trg_papers_fts_ai AFTER INSERT ON tech_artifacts BEGIN
+                    INSERT INTO papers_fts (
+                        rowid, canonical_key, title, title_zh, headline_en, short_moniker,
+                        authors, subtopic, summary_text, tldr_zh, tldr_en, custom_tags_json
+                    ) VALUES (
+                        new.id, new.canonical_key, new.title, new.title_zh, new.headline_en, new.short_moniker,
+                        new.authors, new.subtopic, new.summary_text, new.tldr_zh, new.tldr_en, new.custom_tags_json
+                    );
+                END
+                """
+            )
+            conn.exec_driver_sql(
+                """
+                CREATE TRIGGER IF NOT EXISTS trg_papers_fts_ad AFTER DELETE ON tech_artifacts BEGIN
+                    DELETE FROM papers_fts WHERE rowid = old.id;
+                END
+                """
+            )
+            conn.exec_driver_sql(
+                """
+                CREATE TRIGGER IF NOT EXISTS trg_papers_fts_au AFTER UPDATE ON tech_artifacts BEGIN
+                    DELETE FROM papers_fts WHERE rowid = old.id;
+                    INSERT INTO papers_fts (
+                        rowid, canonical_key, title, title_zh, headline_en, short_moniker,
+                        authors, subtopic, summary_text, tldr_zh, tldr_en, custom_tags_json
+                    ) VALUES (
+                        new.id, new.canonical_key, new.title, new.title_zh, new.headline_en, new.short_moniker,
+                        new.authors, new.subtopic, new.summary_text, new.tldr_zh, new.tldr_en, new.custom_tags_json
+                    );
+                END
+                """
+            )
+            # Idempotent backfill for existing rows not yet indexed in papers_fts
+            conn.exec_driver_sql(
+                """
+                INSERT INTO papers_fts (
+                    rowid, canonical_key, title, title_zh, headline_en, short_moniker,
+                    authors, subtopic, summary_text, tldr_zh, tldr_en, custom_tags_json
+                )
+                SELECT
+                    id, canonical_key, title, title_zh, headline_en, short_moniker,
+                    authors, subtopic, summary_text, tldr_zh, tldr_en, custom_tags_json
+                FROM tech_artifacts
+                WHERE id NOT IN (SELECT rowid FROM papers_fts)
+                """
             )
     return engine
 

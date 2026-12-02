@@ -150,19 +150,72 @@ def enrich_artifact(session: Session, artifact: TechArtifact, client: httpx.Clie
             client.close()
 
 
+def _fetch_s2_bulk_map(arxiv_ids: list[str]) -> dict[str, dict[str, Any]]:
+    """
+    Fetch Semantic Scholar citation counts, venues, TLDRs, and references for up to 200 papers
+    in ONE single `POST /graph/v1/paper/batch` request (100x fewer HTTP round-trips!).
+    """
+    from ai_deep_research.config import Settings
+
+    clean_ids = [aid.strip() for aid in arxiv_ids if aid and aid.strip()]
+    if not clean_ids:
+        return {}
+
+    s = Settings()
+    headers = {"User-Agent": "Principia-AI-Research-Workbench/0.8"}
+    if s.semantic_scholar_api_key.strip():
+        headers["x-api-key"] = s.semantic_scholar_api_key.strip()
+
+    out: dict[str, dict[str, Any]] = {}
+    fields = "externalIds,citationCount,influentialCitationCount,venue,tldr,references.externalIds"
+    url = f"https://api.semanticscholar.org/graph/v1/paper/batch?fields={fields}"
+
+    try:
+        with httpx.Client(timeout=18.0, headers=headers) as client:
+            for start in range(0, len(clean_ids), 200):
+                chunk = clean_ids[start : start + 200]
+                resp = client.post(url, json={"ids": [f"ARXIV:{aid}" for aid in chunk]})
+                if resp.status_code != 200:
+                    continue
+                items = resp.json()
+                if not isinstance(items, list):
+                    continue
+                for aid, item in zip(chunk, items):
+                    if not isinstance(item, dict):
+                        continue
+                    ref_arxiv_ids: list[str] = []
+                    for ref in item.get("references") or []:
+                        ext = (ref or {}).get("externalIds") or {}
+                        raid = ext.get("ArXiv")
+                        if raid:
+                            ref_arxiv_ids.append(str(raid))
+                    tldr_obj = item.get("tldr") or {}
+                    out[aid] = {
+                        "citation_count": int(item.get("citationCount") or 0),
+                        "influential_citation_count": int(item.get("influentialCitationCount") or 0),
+                        "venue": str(item.get("venue") or ""),
+                        "s2_tldr": str(tldr_obj.get("text") or ""),
+                        "reference_arxiv_ids": ref_arxiv_ids,
+                    }
+    except Exception:
+        return out
+    return out
+
+
 def _fetch_enrichment_signals_parallel(
     arxiv_id: str | None,
     title: str,
     authors: str,
     artifact_type: str,
     github_repo: str | None,
+    preloaded_s2: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     with httpx.Client(
         timeout=12.0,
         follow_redirects=True,
-        headers={"User-Agent": "Principia-AI-Research-Workbench/0.6"},
+        headers={"User-Agent": "Principia-AI-Research-Workbench/0.8"},
     ) as client:
-        s2 = fetch_semantic_scholar(arxiv_id, client) if arxiv_id else {}
+        s2 = preloaded_s2 if preloaded_s2 is not None else (fetch_semantic_scholar(arxiv_id, client) if arxiv_id else {})
         oa = (
             fetch_openalex(arxiv_id, title, authors, client)
             if arxiv_id
@@ -185,10 +238,10 @@ def _fetch_enrichment_signals_parallel(
 def run_multi_dimensional_enrichment(
     session: Session,
     *,
-    limit: int = 40,
+    limit: int = 60,
     concurrency: int = 6,
 ) -> dict[str, Any]:
-    """Run O(N) bilingual/cross-source alignment + concurrent multi-worker enrichment."""
+    """Run O(N) bilingual/cross-source alignment + S2 bulk POST /paper/batch + concurrent multi-worker enrichment."""
     from concurrent.futures import ThreadPoolExecutor
 
     bilingual_stats = align_bilingual_mentions(session)
@@ -207,7 +260,9 @@ def run_multi_dimensional_enrichment(
     if not targets:
         return {"bilingual": bilingual_stats, "papers_enriched": 0, "new_citation_edges": 0}
 
-    # Preload known canonical keys & edges once (zero N+1 queries!)
+    # Bulk-fetch Semantic Scholar in 1 single POST /paper/batch call!
+    bulk_s2 = _fetch_s2_bulk_map([t.arxiv_id for t in targets if t.arxiv_id])
+
     known_by_key = {
         r.canonical_key: r
         for r in session.scalars(select(TechArtifact)).all()
@@ -228,6 +283,7 @@ def run_multi_dimensional_enrichment(
                     art.authors,
                     art.artifact_type,
                     art.github_repo,
+                    bulk_s2.get(art.arxiv_id or ""),
                 ),
             )
             for art in targets

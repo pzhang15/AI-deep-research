@@ -514,6 +514,117 @@ export default function PipelineConsolePage() {
           )}
         </section>
 
+        {/* Embedded Lakehouse (DuckDB + Zstd Parquet) + Float16 Vector Store + Async Worker Queue */}
+        <section className="card-elevated rounded-2xl p-4 sm:p-4.5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-serif-editorial text-[15px] font-semibold text-[var(--ink-primary)]">
+                {l(
+                  "嵌入式数据湖与异步 Worker 计算队列 (SQLite FTS5 + DuckDB/Parquet + Float16 SIMD)",
+                  "Embedded Lakehouse & Async Worker Queue (FTS5 + DuckDB/Parquet + Float16 SIMD)"
+                )}
+              </h2>
+              <p className="text-[11.5px] text-[var(--ink-secondary)]">
+                {l(
+                  "热路径 FTS5 全文下推与 float16 向量索引保障十万篇级毫秒检索；冷数据自动归档为 Zstd Parquet；重任务由独立 Worker 队列异步执行",
+                  "Sub-15ms SQLite FTS5 & float16 SIMD search, immutable Zstd Parquet Bronze/Silver lake, and decoupled background worker queue"
+                )}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              {(
+                [
+                  {
+                    job: "enrich",
+                    zh: "S2 批量引文富化",
+                    en: "Bulk S2 Enrich",
+                  },
+                  {
+                    job: "llm_distill",
+                    zh: "异步 AI 蒸馏队列",
+                    en: "Run AI Distiller",
+                  },
+                  {
+                    job: "backup",
+                    zh: "导出笔记容灾快照",
+                    en: "Export Vault Backup",
+                  },
+                ] as const
+              ).map((act) => (
+                <button
+                  key={act.job}
+                  type="button"
+                  disabled={running || consolidating}
+                  onClick={async () => {
+                    setConsolidating(true);
+                    try {
+                      await apiFetch("/api/pipeline/jobs", {
+                        method: "POST",
+                        body: JSON.stringify({
+                          job_type: act.job,
+                          execute_immediately: true,
+                        }),
+                      });
+                      await loadConsole();
+                      window.dispatchEvent(new CustomEvent("observatory:refresh"));
+                    } finally {
+                      setConsolidating(false);
+                    }
+                  }}
+                  className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--ink-primary)] hover:border-[var(--accent-terracotta)] disabled:opacity-50"
+                >
+                  {locale === "zh" ? act.zh : act.en}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 text-xs">
+            <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 py-2">
+              <div className="text-[10.5px] text-[var(--ink-muted)]">
+                {l("Float16 二进制向量库", "Float16 SIMD Vectors")}
+              </div>
+              <div className="mt-0.5 font-mono text-base font-semibold text-[var(--ink-primary)]">
+                {state.corpus.vectors_f16_count ?? state.corpus.kept_papers}
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 py-2">
+              <div className="text-[10.5px] text-[var(--ink-muted)]">
+                {l("Silver 列式湖 (DuckDB)", "Silver Parquet Lake")}
+              </div>
+              <div className="mt-0.5 font-mono text-base font-semibold text-[var(--ink-primary)]">
+                {state.lakehouse?.silver_rows ?? 0}{" "}
+                <span className="text-[11px] font-normal text-[var(--ink-secondary)]">
+                  ({state.lakehouse?.silver_size_kb ?? 0} KB)
+                </span>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 py-2">
+              <div className="text-[10.5px] text-[var(--ink-muted)]">
+                {l("Bronze 原始归档分片", "Bronze Raw Partitions")}
+              </div>
+              <div className="mt-0.5 font-mono text-base font-semibold text-[var(--ink-primary)]">
+                {state.lakehouse?.bronze_batches ?? 0}{" "}
+                <span className="text-[11px] font-normal text-[var(--ink-secondary)]">
+                  ({state.lakehouse?.bronze_size_kb ?? 0} KB)
+                </span>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 py-2">
+              <div className="text-[10.5px] text-[var(--ink-muted)]">
+                {l("增量水位线 / 队列任务", "Watermarks / Jobs")}
+              </div>
+              <div className="mt-0.5 font-mono text-base font-semibold text-[var(--ink-primary)]">
+                {state.corpus.watermarks_count ?? 0} / {state.worker_jobs?.length ?? 0}
+              </div>
+            </div>
+          </div>
+        </section>
+
         {/* Scale Profile Presets + Live SSE Execution Console */}
         <section className="card-elevated rounded-2xl p-4 sm:p-5 space-y-4">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">

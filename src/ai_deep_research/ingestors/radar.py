@@ -988,6 +988,77 @@ def _merge_mentions(existing_json: str, incoming: list[dict[str, Any]]) -> str:
     return json.dumps(current, ensure_ascii=False)
 
 
+import threading as _rl_threading
+
+_DOMAIN_LOCKS: dict[str, _rl_threading.Lock] = {}
+_DOMAIN_LAST_TS: dict[str, float] = {}
+_GLOBAL_RL_LOCK = _rl_threading.Lock()
+
+
+class PoliteRateLimitedTransport(httpx.BaseTransport):
+    """
+    Production HTTP transport enforcing:
+      1. Per-domain polite spacing across concurrent harvester threads
+      2. Automatic OpenAlex Polite Pool `mailto`, Semantic Scholar `x-api-key`, and GitHub `Bearer` headers
+      3. Automatic `429` / `503` `Retry-After` exponential backoff (strictly respecting rate limits)
+    """
+
+    def __init__(self) -> None:
+        from ai_deep_research.config import Settings
+
+        self._inner = httpx.HTTPTransport(retries=1)
+        s = Settings()
+        self.openalex_mailto = s.openalex_mailto.strip()
+        self.s2_key = s.semantic_scholar_api_key.strip()
+        self.gh_token = s.github_token.strip()
+
+    def _min_interval_for_host(self, host: str) -> float:
+        if "arxiv.org" in host:
+            return 0.45
+        if "semanticscholar.org" in host:
+            return 0.25 if self.s2_key else 0.90
+        if "openalex.org" in host:
+            return 0.12 if self.openalex_mailto else 0.45
+        if "api.github.com" in host:
+            return 0.25 if self.gh_token else 1.00
+        return 0.08
+
+    def _throttle(self, host: str) -> None:
+        min_gap = self._min_interval_for_host(host)
+        with _GLOBAL_RL_LOCK:
+            lock = _DOMAIN_LOCKS.setdefault(host, _rl_threading.Lock())
+        with lock:
+            now = time.monotonic()
+            prev = _DOMAIN_LAST_TS.get(host, 0.0)
+            wait = min_gap - (now - prev)
+            if wait > 0:
+                time.sleep(wait)
+            _DOMAIN_LAST_TS[host] = time.monotonic()
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        host = (request.url.host or "").lower()
+        if "openalex.org" in host and self.openalex_mailto and "mailto" not in request.url.params:
+            request.url = request.url.copy_add_param("mailto", self.openalex_mailto)
+        if "semanticscholar.org" in host and self.s2_key and "x-api-key" not in request.headers:
+            request.headers["x-api-key"] = self.s2_key
+        if "api.github.com" in host and self.gh_token and "authorization" not in request.headers:
+            request.headers["authorization"] = f"Bearer {self.gh_token}"
+
+        for attempt in range(3):
+            self._throttle(host)
+            resp = self._inner.handle_request(request)
+            if resp.status_code not in (429, 503) or attempt == 2:
+                return resp
+            retry_hdr = resp.headers.get("retry-after", "")
+            delay = float(retry_hdr) if retry_hdr.isdigit() else (1.2 * (2**attempt))
+            resp.close()
+            time.sleep(min(delay, 4.0))
+        return resp
+
+    def close(self) -> None:
+        self._inner.close()
+
+
 def _fetch_single_source_worker(src: dict[str, Any], cfg: PipelineConfig) -> dict[str, Any]:
     """Thread-safe HTTP worker fetching candidates for one source."""
     sid = src["id"]
@@ -1003,7 +1074,8 @@ def _fetch_single_source_worker(src: dict[str, Any], cfg: PipelineConfig) -> dic
         with httpx.Client(
             timeout=cfg.request_timeout_sec,
             follow_redirects=True,
-            headers={"User-Agent": "Principia-AI-Research-Workbench/0.6 (+https://github.com/pzhang15/AI-deep-research)"},
+            transport=PoliteRateLimitedTransport(),
+            headers={"User-Agent": "Principia-AI-Research-Workbench/0.8 (+https://github.com/pzhang15/AI-deep-research)"},
         ) as client:
             if kind == "arxiv":
                 fetched = _ingest_arxiv(
@@ -1287,10 +1359,18 @@ def run_radar_ingestion(
                     )
                     auto_lineage_edges += 1
 
+    from ai_deep_research.models import SourceWatermark
+    from ai_deep_research.data_engine.fts import invalidate_corpus_caches
+    from ai_deep_research.data_engine.lakehouse import append_bronze_candidates, refresh_silver_parquet
+    from ai_deep_research.data_engine.vector_store import sync_corpus_vectors
+
+    now_utc = datetime.now(timezone.utc)
+    wm_map = {w.source_id: w for w in session.scalars(select(SourceWatermark)).all()}
     for st in run_stats:
+        sid = st["source_id"]
         session.add(
             SourceRun(
-                source_id=st["source_id"],
+                source_id=sid,
                 source_name=st["source_name"],
                 lang=st["lang"],
                 status=st["status"],
@@ -1300,6 +1380,19 @@ def run_radar_ingestion(
                 error_message=st["error_message"],
             )
         )
+        if st["status"] == "ok":
+            wm = wm_map.get(sid)
+            if wm is None:
+                session.add(
+                    SourceWatermark(
+                        source_id=sid,
+                        last_published_at=now_utc,
+                        total_harvested=int(st["items_fetched"]),
+                    )
+                )
+            else:
+                wm.last_published_at = now_utc
+                wm.total_harvested = int(wm.total_harvested or 0) + int(st["items_fetched"])
 
     session.flush()
     consol_stats = consolidate_existing_corpus(session)
@@ -1330,6 +1423,12 @@ def run_radar_ingestion(
 
     ensure_research_briefings(session)
 
+    # Persist Bronze immutable Parquet batch + refresh Silver Parquet + sync float16 vector index
+    append_bronze_candidates(raw_batch)
+    lake_stats = refresh_silver_parquet(session)
+    vec_stats = sync_corpus_vectors(session)
+    invalidate_corpus_caches()
+
     total_active_in_db = len(
         session.scalars(select(TechArtifact.id).where(TechArtifact.is_filtered_out.is_(False))).all()
     )
@@ -1345,6 +1444,8 @@ def run_radar_ingestion(
         "total_active_corpus": total_active_in_db,
         "bilingual_aligned": bilingual_stats,
         "entity_resolution": er_payload,
+        "lakehouse": lake_stats,
+        "vectors": vec_stats,
         "source_runs": run_stats,
     }
     if progress_cb:

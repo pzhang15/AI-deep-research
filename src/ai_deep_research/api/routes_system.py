@@ -10,7 +10,7 @@ from sqlalchemy import func, select
 
 from ai_deep_research.config import Settings, settings
 from ai_deep_research.db import session_scope
-from ai_deep_research.models import TechArtifact
+from ai_deep_research.models import ArtifactVector, TechArtifact
 from ai_deep_research.ota import (
     check_remote_git_updates,
     detect_tailscale_identity,
@@ -20,10 +20,12 @@ from ai_deep_research.ota import (
     perform_transactional_ota_update,
 )
 from ai_deep_research.pipeline_config import load_pipeline_config
+from ai_deep_research.data_engine.lakehouse import query_lakehouse_telemetry
+from ai_deep_research.worker import export_vault_and_offhost_backup, is_system_busy
 
 router = APIRouter(prefix="/api/system", tags=["system"])
 
-APP_VERSION = "0.7.0"
+APP_VERSION = "0.8.0"
 
 
 def resolve_active_api_token() -> str:
@@ -38,14 +40,12 @@ def resolve_active_api_token() -> str:
 class OtaApplyRequest(BaseModel):
     branch: str | None = None
     restart_daemon: bool = True
+    force: bool = False
 
 
 @router.get("/ping")
 def public_node_ping():
-    """
-    Public unauthenticated handshake endpoint so Tauri v2 Desktop clients can probe
-    Tailscale latency, node identity, and whether Bearer API Token auth is required.
-    """
+    """Public unauthenticated handshake endpoint for Tailscale latency & node identity probing."""
     live = Settings()
     git = get_git_revision_info(settings.repo_root, live.principia_git_branch)
     host = get_host_summary(live.principia_node_name)
@@ -64,9 +64,16 @@ def public_node_ping():
     }
 
 
+@router.get("/busy")
+def get_system_busy_drain_state():
+    """Graceful drain probe consulted before OTA restarts so active harvests/deep-reads are never killed."""
+    with session_scope() as session:
+        return is_system_busy(session)
+
+
 @router.get("/status")
 def get_node_system_status():
-    """Authenticated Mac mini node diagnostics, Tailscale endpoint, DB footprint, and OTA backup state."""
+    """Authenticated Mac mini node diagnostics, Lakehouse & Vector telemetry, and OTA backup state."""
     live = Settings()
     git = get_git_revision_info(settings.repo_root, live.principia_git_branch)
     host = get_host_summary(live.principia_node_name)
@@ -83,23 +90,31 @@ def get_node_system_status():
             )
             or 0
         )
+        vec_count = int(session.scalar(select(func.count()).select_from(ArtifactVector)) or 0)
         pipe_cfg = load_pipeline_config(session)
+        busy_state = is_system_busy(session)
+        lakehouse = query_lakehouse_telemetry(session)
 
     return {
         "version": APP_VERSION,
         "host": host,
         "git": git,
         "tailscale": tailscale,
+        "busy": busy_state,
         "auth_enabled": bool(resolve_active_api_token()),
-        "auto_ota_enabled": bool(os.getenv("PRINCIPIA_AUTO_OTA", "").lower() in {"1", "true", "yes"} or live.principia_auto_ota),
+        "auto_ota_enabled": bool(
+            os.getenv("PRINCIPIA_AUTO_OTA", "").lower() in {"1", "true", "yes"} or live.principia_auto_ota
+        ),
         "auto_sync_enabled": pipe_cfg.auto_sync_enabled,
         "auto_sync_interval_hours": pipe_cfg.auto_sync_interval_hours,
         "database": {
-            "backend": "PostgreSQL" if settings.resolved_database_url.startswith("postgres") else "SQLite (WAL)",
+            "backend": "PostgreSQL" if settings.resolved_database_url.startswith("postgres") else "SQLite (WAL + FTS5)",
             "size_mb": db_size_mb,
             "active_papers": active_papers,
+            "vectors_f16_count": vec_count,
             "backups": backups,
         },
+        "lakehouse": lakehouse,
     }
 
 
@@ -112,6 +127,18 @@ def check_backend_ota(branch: str | None = None):
 
 @router.post("/ota/apply")
 def apply_backend_ota(body: OtaApplyRequest):
+    if not body.force:
+        with session_scope() as session:
+            drain = is_system_busy(session)
+            if drain["busy"]:
+                return {
+                    "ok": False,
+                    "status": "busy_draining",
+                    "restarting": False,
+                    "busy": drain,
+                    "message": "Active background job or deep-read is running; deferring OTA restart until idle.",
+                }
+
     live = Settings()
     target_branch = (body.branch or live.principia_git_branch or "main").strip()
     db_file: Path | None = (
@@ -125,3 +152,10 @@ def apply_backend_ota(body: OtaApplyRequest):
         sqlite_db_path=db_file,
         restart_daemon=body.restart_daemon,
     )
+
+
+@router.post("/backup")
+def trigger_offhost_vault_and_db_backup():
+    """Export ResearchNotes Markdown vault, bookmarks manifest, and atomic SQLite snapshot."""
+    with session_scope() as session:
+        return export_vault_and_offhost_backup(session)

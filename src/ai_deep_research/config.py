@@ -49,9 +49,24 @@ class Settings(BaseSettings):
     principia_git_branch: str = "main"
     principia_auto_ota: bool = False
 
+    # Scholarly Upstream Polite-Pool / API Credentials & Async AI Worker Budgets
+    openalex_mailto: str = ""
+    semantic_scholar_api_key: str = ""
+    github_token: str = ""
+    daily_llm_distill_budget: int = 60
+    auto_deep_read_top_k: int = 0
+    principia_backup_sync_dir: str = ""
+
     @property
     def data_dir(self) -> Path:
         return self.repo_root / "data"
+
+    @property
+    def lake_dir(self) -> Path:
+        if self.database_url.startswith("sqlite:///") and ":memory:" not in self.database_url:
+            db_path = Path(self.database_url.removeprefix("sqlite:///")).resolve()
+            return db_path.parent / "lake"
+        return self.data_dir / "lake"
 
     @property
     def cache_dir(self) -> Path:

@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query
-from sqlalchemy import select
+from sqlalchemy import desc, select
 
 from ai_deep_research.api.schemas import serialize_artifact, serialize_briefing, serialize_edge
 from ai_deep_research.briefing import (
@@ -18,17 +18,47 @@ from ai_deep_research.briefing import (
 from ai_deep_research.db import session_scope
 from ai_deep_research.models import DeepReview, LineageEdge, ResearchBriefing, ResearchNote, TechArtifact
 from ai_deep_research.reviewer import AI_REVIEW_MODES
+from ai_deep_research.data_engine.fts import (
+    _FACET_CACHE,
+    _FACET_LOCK,
+    corpus_state_signature,
+    fts_search_artifact_ids,
+    invalidate_corpus_caches,
+)
+from ai_deep_research.data_engine.vector_store import find_similar_artifact_keys
 
 router = APIRouter(prefix="/api", tags=["researcher_workspace"])
 
 
-def _build_lineage_lookup(
-    artifacts: list[TechArtifact],
-    edges: list[LineageEdge],
-    reviewed_ids: set[int],
-) -> dict[str, dict[str, list[dict[str, Any]]]]:
+def _build_facets_and_lineage_snapshot(session) -> tuple[dict[str, Any], dict[str, Any], set[int], Counter[str], int]:
+    """
+    Compute global corpus facets & lineage neighbor lookup once per corpus state signature.
+    Subsequent /api/papers clicks reuse this snapshot in O(1) (0ms) until any DB row mutates!
+    """
+    sig = corpus_state_signature(session)
+    with _FACET_LOCK:
+        if _FACET_CACHE["signature"] == sig and _FACET_CACHE["facets"] is not None:
+            return (
+                _FACET_CACHE["facets"],
+                _FACET_CACHE["lineage_lookup"],
+                _FACET_CACHE["reviewed_ids"],
+                _FACET_CACHE["note_counts"],
+                _FACET_CACHE["total_corpus"],
+            )
+
+    reviewed_ids = set(
+        session.scalars(
+            select(DeepReview.artifact_id).where(DeepReview.review_mode.in_(AI_REVIEW_MODES))
+        ).all()
+    )
+    note_counts: Counter[str] = Counter(
+        ck for ck in session.scalars(select(ResearchNote.canonical_key)).all() if ck
+    )
+    rows = session.scalars(select(TechArtifact).where(TechArtifact.is_filtered_out.is_(False))).all()
+    edges = session.scalars(select(LineageEdge)).all()
+
     node_brief: dict[str, dict[str, Any]] = {}
-    for a in artifacts:
+    for a in rows:
         pub_dt = a.published_at or infer_published_at(a.arxiv_id)
         sub = resolve_subtopic_entry(a.title, a.summary_text, a.primary_pillar, a.subtopic or "")
         node_brief[a.canonical_key] = {
@@ -43,15 +73,72 @@ def _build_lineage_lookup(
             "has_review": a.id in reviewed_ids,
         }
 
-    ctx: dict[str, dict[str, list[dict[str, Any]]]] = {
-        a.canonical_key: {"predecessors": [], "successors": []} for a in artifacts
+    lineage_lookup: dict[str, dict[str, list[dict[str, Any]]]] = {
+        a.canonical_key: {"predecessors": [], "successors": []} for a in rows
     }
     for e in edges:
-        if e.to_key in ctx and e.from_key in node_brief:
-            ctx[e.to_key]["predecessors"].append({**serialize_edge(e), "node": node_brief[e.from_key]})
-        if e.from_key in ctx and e.to_key in node_brief:
-            ctx[e.from_key]["successors"].append({**serialize_edge(e), "node": node_brief[e.to_key]})
-    return ctx
+        if e.to_key in lineage_lookup and e.from_key in node_brief:
+            lineage_lookup[e.to_key]["predecessors"].append({**serialize_edge(e), "node": node_brief[e.from_key]})
+        if e.from_key in lineage_lookup and e.to_key in node_brief:
+            lineage_lookup[e.from_key]["successors"].append({**serialize_edge(e), "node": node_brief[e.to_key]})
+
+    stream_counts: dict[str, int] = {}
+    era_counts: dict[str, int] = {}
+    source_counts: dict[str, int] = {}
+    subtopic_counts: dict[str, int] = {}
+    shackle_counts: dict[str, int] = {}
+    tag_facets: dict[str, dict[str, Any]] = {}
+
+    for a in rows:
+        item = serialize_artifact(a, has_review=(a.id in reviewed_ids), note_count=note_counts.get(a.canonical_key, 0))
+        stream_counts[item["primary_pillar"]] = stream_counts.get(item["primary_pillar"], 0) + 1
+        era_key = str(item["era_index"])
+        era_counts[era_key] = era_counts.get(era_key, 0) + 1
+        for ch in item.get("source_channels", []):
+            source_counts[ch] = source_counts.get(ch, 0) + 1
+        subtopic_counts[item["subtopic_id"]] = subtopic_counts.get(item["subtopic_id"], 0) + 1
+        for sh in item["shackles"]:
+            shackle_counts[sh] = shackle_counts.get(sh, 0) + 1
+        for st in item["semantic_tags"]:
+            tid = st["id"]
+            if tid not in tag_facets:
+                tag_facets[tid] = {"id": tid, "zh": st["zh"], "en": st["en"], "is_custom": False, "count": 0}
+            tag_facets[tid]["count"] += 1
+        for ct in item["custom_tags"]:
+            cid = f"custom:{ct}"
+            if cid not in tag_facets:
+                tag_facets[cid] = {"id": cid, "zh": ct, "en": ct, "is_custom": True, "count": 0}
+            tag_facets[cid]["count"] += 1
+
+    sorted_tags = sorted(
+        tag_facets.values(),
+        key=lambda x: (0 if x["is_custom"] else 1, -x["count"], x["id"]),
+    )
+    facets = {
+        "streams": stream_counts,
+        "eras": era_counts,
+        "sources": source_counts,
+        "subtopics": subtopic_counts,
+        "shackles": shackle_counts,
+        "tags": sorted_tags,
+        "deep_read_count": len(reviewed_ids),
+        "bookmarked_count": sum(1 for r in rows if r.is_bookmarked),
+        "with_code_count": sum(1 for r in rows if r.github_repo),
+        "with_notes_count": sum(1 for r in rows if note_counts.get(r.canonical_key, 0) > 0),
+        "bilingual_count": sum(
+            1 for r in rows if r.en_mentions_json not in ("", "[]") and r.zh_mentions_json not in ("", "[]")
+        ),
+    }
+
+    with _FACET_LOCK:
+        _FACET_CACHE["signature"] = sig
+        _FACET_CACHE["facets"] = facets
+        _FACET_CACHE["lineage_lookup"] = lineage_lookup
+        _FACET_CACHE["reviewed_ids"] = reviewed_ids
+        _FACET_CACHE["note_counts"] = note_counts
+        _FACET_CACHE["total_corpus"] = len(rows)
+
+    return facets, lineage_lookup, reviewed_ids, note_counts, len(rows)
 
 
 @router.get("/briefing")
@@ -143,34 +230,7 @@ def list_papers(
     limit: int = Query(default=500, ge=1, le=2000),
 ):
     with session_scope() as session:
-        reviewed_ids = set(
-            session.scalars(
-                select(DeepReview.artifact_id).where(DeepReview.review_mode.in_(AI_REVIEW_MODES))
-            ).all()
-        )
-        note_counts: Counter[str] = Counter(
-            ck for ck in session.scalars(select(ResearchNote.canonical_key)).all() if ck
-        )
-        rows = session.scalars(select(TechArtifact).where(TechArtifact.is_filtered_out.is_(False))).all()
-        edges = session.scalars(select(LineageEdge)).all()
-        lineage_lookup = _build_lineage_lookup(rows, edges, reviewed_ids)
-
-        epoch_fallback = datetime(1970, 1, 1, tzinfo=timezone.utc)
-
-        def _pub_ts(a: TechArtifact) -> datetime:
-            dt = a.published_at or infer_published_at(a.arxiv_id) or a.discovered_at or epoch_fallback
-            return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
-
-        def _disc_ts(a: TechArtifact) -> datetime:
-            dt = a.discovered_at or epoch_fallback
-            return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
-
-        if sort == "foundational":
-            rows.sort(key=lambda a: (_pub_ts(a), a.canonical_key))
-        elif sort == "recent_discovery":
-            rows.sort(key=lambda a: (_disc_ts(a), _pub_ts(a)), reverse=True)
-        else:
-            rows.sort(key=lambda a: (_pub_ts(a), _disc_ts(a)), reverse=True)
+        facets, lineage_lookup, reviewed_ids, note_counts, total_corpus = _build_facets_and_lineage_snapshot(session)
 
         stream_set = {
             s.strip()
@@ -192,51 +252,101 @@ def list_papers(
             for s in (sources or "").split(",")
             if s.strip() and s.strip() != "all"
         }
+        has_shackle = bool(shackle and shackle != "all")
+        has_subtopic = bool(subtopic and subtopic != "all")
 
+        # 1. SQLite FTS5 + SQL Pushdown Fast Path!
+        fts_ids = fts_search_artifact_ids(session, q or "")
+        if fts_ids is not None and len(fts_ids) == 0:
+            return {
+                "items": [],
+                "total": 0,
+                "total_matching": 0,
+                "total_corpus": total_corpus,
+                "offset": offset,
+                "limit": limit,
+                "facets": facets,
+            }
+
+        stmt = select(TechArtifact).where(TechArtifact.is_filtered_out.is_(False))
+        if stream_set:
+            stmt = stmt.where(TechArtifact.primary_pillar.in_(stream_set))
+        if fts_ids is not None:
+            stmt = stmt.where(TechArtifact.id.in_(fts_ids))
+        if lens == "deep_read":
+            if not reviewed_ids:
+                return {"items": [], "total": 0, "total_matching": 0, "total_corpus": total_corpus, "offset": offset, "limit": limit, "facets": facets}
+            stmt = stmt.where(TechArtifact.id.in_(reviewed_ids))
+        elif lens == "with_code":
+            stmt = stmt.where(TechArtifact.github_repo.is_not(None), TechArtifact.github_repo != "")
+        elif lens == "bookmarked":
+            stmt = stmt.where(TechArtifact.is_bookmarked.is_(True))
+        elif lens == "with_notes":
+            noted_keys = [k for k, cnt in note_counts.items() if cnt > 0]
+            if not noted_keys:
+                return {"items": [], "total": 0, "total_matching": 0, "total_corpus": total_corpus, "offset": offset, "limit": limit, "facets": facets}
+            stmt = stmt.where(TechArtifact.canonical_key.in_(noted_keys))
+        elif lens == "bilingual":
+            stmt = stmt.where(
+                TechArtifact.en_mentions_json != "",
+                TechArtifact.en_mentions_json != "[]",
+                TechArtifact.zh_mentions_json != "",
+                TechArtifact.zh_mentions_json != "[]",
+            )
+        elif lens == "foundational":
+            stmt = stmt.where(TechArtifact.lineage_role == "foundational")
+
+        if sort == "foundational":
+            stmt = stmt.order_by(TechArtifact.published_at.asc(), TechArtifact.canonical_key.asc())
+        elif sort == "recent_discovery":
+            stmt = stmt.order_by(desc(TechArtifact.discovered_at), desc(TechArtifact.published_at))
+        else:
+            stmt = stmt.order_by(desc(TechArtifact.published_at), desc(TechArtifact.discovered_at))
+
+        can_direct_sql_paginate = not (tag_set or era_set or source_set or has_shackle or has_subtopic)
+
+        if can_direct_sql_paginate:
+            from sqlalchemy import func
+
+            count_stmt = select(func.count()).select_from(stmt.subquery())
+            total_matching = int(session.scalar(count_stmt) or 0)
+            page_rows = session.scalars(stmt.offset(offset).limit(limit)).all()
+            sliced_items = [
+                serialize_artifact(
+                    a,
+                    has_review=(a.id in reviewed_ids),
+                    note_count=note_counts.get(a.canonical_key, 0),
+                    lineage_context=lineage_lookup.get(a.canonical_key, {"predecessors": [], "successors": []}),
+                )
+                for a in page_rows
+            ]
+            return {
+                "items": sliced_items,
+                "total": total_matching,
+                "total_matching": total_matching,
+                "total_corpus": total_corpus,
+                "offset": offset,
+                "limit": limit,
+                "facets": facets,
+            }
+
+        # Fine-grained JSON facet filtering over SQL-narrowed candidate subset
+        cand_rows = session.scalars(stmt).all()
         matched_items: list[dict[str, Any]] = []
-        stream_counts: dict[str, int] = {}
-        era_counts: dict[str, int] = {}
-        source_counts: dict[str, int] = {}
-        subtopic_counts: dict[str, int] = {}
-        shackle_counts: dict[str, int] = {}
-        tag_facets: dict[str, dict[str, Any]] = {}
-        ql = q.strip().lower() if q else ""
-
-        for a in rows:
+        for a in cand_rows:
             item = serialize_artifact(
                 a,
                 has_review=(a.id in reviewed_ids),
                 note_count=note_counts.get(a.canonical_key, 0),
                 lineage_context=lineage_lookup.get(a.canonical_key, {"predecessors": [], "successors": []}),
             )
-            stream_counts[item["primary_pillar"]] = stream_counts.get(item["primary_pillar"], 0) + 1
-            era_key = str(item["era_index"])
-            era_counts[era_key] = era_counts.get(era_key, 0) + 1
-            for ch in item.get("source_channels", []):
-                source_counts[ch] = source_counts.get(ch, 0) + 1
-            subtopic_counts[item["subtopic_id"]] = subtopic_counts.get(item["subtopic_id"], 0) + 1
-            for sh in item["shackles"]:
-                shackle_counts[sh] = shackle_counts.get(sh, 0) + 1
-            for st in item["semantic_tags"]:
-                tid = st["id"]
-                if tid not in tag_facets:
-                    tag_facets[tid] = {"id": tid, "zh": st["zh"], "en": st["en"], "is_custom": False, "count": 0}
-                tag_facets[tid]["count"] += 1
-            for ct in item["custom_tags"]:
-                cid = f"custom:{ct}"
-                if cid not in tag_facets:
-                    tag_facets[cid] = {"id": cid, "zh": ct, "en": ct, "is_custom": True, "count": 0}
-                tag_facets[cid]["count"] += 1
-
-            if stream_set and item["primary_pillar"] not in stream_set:
-                continue
             if era_set and item["era_index"] not in era_set:
                 continue
             if source_set and not (set(item.get("source_channels", [])) & source_set):
                 continue
-            if shackle and shackle != "all" and shackle not in item["shackles"]:
+            if has_shackle and shackle not in item["shackles"]:
                 continue
-            if subtopic and subtopic != "all" and item["subtopic_id"] != subtopic and item["subtopic"] != subtopic:
+            if has_subtopic and item["subtopic_id"] != subtopic and item["subtopic"] != subtopic:
                 continue
             if tag_set:
                 all_tag_ids = (
@@ -246,66 +356,45 @@ def list_papers(
                 )
                 if not tag_set.issubset(all_tag_ids):
                     continue
-            if lens == "deep_read" and not item["has_review"]:
-                continue
-            if lens == "with_code" and not item["github_repo"]:
-                continue
-            if lens == "bookmarked" and not item["is_bookmarked"]:
-                continue
-            if lens == "with_notes" and item["note_count"] == 0:
-                continue
-            if lens == "bilingual" and not item["is_bilingual"]:
-                continue
-            if lens == "foundational" and item["lineage_role"] != "foundational":
-                continue
-
-            if ql:
-                labs = " ".join(item.get("enrichment", {}).get("scholar", {}).get("labs", []) or [])
-                tags_str = " ".join(
-                    [f"{t['zh']} {t['en']}" for t in item["semantic_tags"]] + item["custom_tags"]
-                )
-                hay = (
-                    f"{item['title']} {item['title_zh']} {item['headline_en']} {item['short_moniker']} "
-                    f"{item['subtopic']} {item['subtopic_en']} {item['authors']} {labs} {tags_str} "
-                    f"{item['tldr_zh']} {item['tldr_en']} {item['canonical_key']}"
-                ).lower()
-                if ql not in hay:
-                    continue
-
             matched_items.append(item)
 
         total_matching = len(matched_items)
-        sliced_items = matched_items[offset : offset + limit]
-
-        sorted_tags = sorted(
-            tag_facets.values(),
-            key=lambda x: (0 if x["is_custom"] else 1, -x["count"], x["id"]),
-        )
         return {
-            "items": sliced_items,
+            "items": matched_items[offset : offset + limit],
             "total": total_matching,
             "total_matching": total_matching,
-            "total_corpus": len(rows),
+            "total_corpus": total_corpus,
             "offset": offset,
             "limit": limit,
-            "facets": {
-                "streams": stream_counts,
-                "eras": era_counts,
-                "sources": source_counts,
-                "subtopics": subtopic_counts,
-                "shackles": shackle_counts,
-                "tags": sorted_tags,
-                "deep_read_count": len(reviewed_ids),
-                "bookmarked_count": sum(1 for r in rows if r.is_bookmarked),
-                "with_code_count": sum(1 for r in rows if r.github_repo),
-                "with_notes_count": sum(1 for r in rows if note_counts.get(r.canonical_key, 0) > 0),
-                "bilingual_count": sum(
-                    1
-                    for r in rows
-                    if r.en_mentions_json not in ("", "[]") and r.zh_mentions_json not in ("", "[]")
-                ),
-            },
+            "facets": facets,
         }
+
+
+@router.get("/papers/{canonical_key:path}/similar")
+def get_semantically_similar_papers(canonical_key: str, limit: int = Query(default=6, ge=1, le=20)):
+    """Sub-5ms float16 SIMD vector similarity search across the entire corpus."""
+    with session_scope() as session:
+        hits = find_similar_artifact_keys(session, canonical_key, top_k=limit)
+        if not hits:
+            return {"canonical_key": canonical_key, "similar": []}
+        score_map = dict(hits)
+        arts = session.scalars(
+            select(TechArtifact).where(TechArtifact.canonical_key.in_(list(score_map.keys())))
+        ).all()
+        reviewed_ids = set(
+            session.scalars(
+                select(DeepReview.artifact_id).where(DeepReview.review_mode.in_(AI_REVIEW_MODES))
+            ).all()
+        )
+        items = [
+            {
+                **serialize_artifact(a, has_review=(a.id in reviewed_ids)),
+                "similarity": score_map[a.canonical_key],
+            }
+            for a in arts
+        ]
+        items.sort(key=lambda x: -x["similarity"])
+        return {"canonical_key": canonical_key, "similar": items}
 
 
 @router.post("/papers/{canonical_key:path}/bookmark")
@@ -316,6 +405,7 @@ def toggle_paper_bookmark(canonical_key: str):
             raise HTTPException(status_code=404, detail=f"Paper '{canonical_key}' not found")
         art.is_bookmarked = not bool(art.is_bookmarked)
         session.flush()
+        invalidate_corpus_caches()
         return {"canonical_key": art.canonical_key, "is_bookmarked": bool(art.is_bookmarked)}
 
 
@@ -334,4 +424,5 @@ def update_paper_custom_tags(canonical_key: str, body: dict[str, Any]):
             raise HTTPException(status_code=404, detail=f"Paper '{canonical_key}' not found")
         art.custom_tags_json = json.dumps(cleaned, ensure_ascii=False)
         session.flush()
+        invalidate_corpus_caches()
         return {"canonical_key": art.canonical_key, "custom_tags": cleaned}

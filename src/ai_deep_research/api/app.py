@@ -26,7 +26,7 @@ from ai_deep_research.db import init_db, session_scope
 from ai_deep_research.pipeline_config import ensure_background_scheduler
 from ai_deep_research.seed import seed_lineage_data
 
-PUBLIC_EXEMPT_PATHS = {"/healthz", "/api/system/ping", "/docs", "/openapi.json"}
+PUBLIC_EXEMPT_PATHS = {"/healthz", "/api/system/ping", "/api/system/busy", "/docs", "/openapi.json"}
 
 
 class BearerTokenAuthMiddleware(BaseHTTPMiddleware):

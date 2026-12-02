@@ -210,3 +210,47 @@ class ResearchNote(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
 
+
+class ArtifactVector(Base):
+    """Decoupled compact binary float16 vector store for sub-10ms SIMD semantic search & O(log N) ER."""
+
+    __tablename__ = "artifact_vectors"
+
+    canonical_key: Mapped[str] = mapped_column(String(255), primary_key=True)
+    dim: Mapped[int] = mapped_column(Integer, default=512, nullable=False)
+    model_name: Mapped[str] = mapped_column(String(64), default="hybrid-f16-512", nullable=False)
+    vector_f16: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+
+class SourceWatermark(Base):
+    """Incremental cursor / watermark per harvester source to avoid redundant full-page rescans."""
+
+    __tablename__ = "source_watermarks"
+
+    source_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    last_published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_cursor: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    total_harvested: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+
+class PipelineJob(Base):
+    """Persistent SQLite-backed job queue for decoupled worker execution & OTA graceful drain lock."""
+
+    __tablename__ = "pipeline_jobs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    job_type: Mapped[str] = mapped_column(String(64), index=True, nullable=False)  # harvest|enrich|llm_distill|deep_read|backup
+    status: Mapped[str] = mapped_column(String(32), default="queued", index=True, nullable=False)  # queued|running|completed|failed
+    priority: Mapped[int] = mapped_column(Integer, default=50, index=True, nullable=False)
+    payload_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    result_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    worker_pid: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+

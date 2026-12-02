@@ -19,6 +19,7 @@ if [[ "${PRINCIPIA_AUTO_OTA:-true}" != "true" && "${PRINCIPIA_AUTO_OTA:-1}" != "
 fi
 
 BRANCH="${PRINCIPIA_GIT_BRANCH:-main}"
+PORT="${API_PORT:-8000}"
 cd "$REPO_ROOT"
 
 git fetch origin "$BRANCH" --quiet
@@ -29,9 +30,16 @@ if [[ "$LOCAL_SHA" == "$REMOTE_SHA" ]]; then
   exit 0
 fi
 
+# Graceful Drain Check: never interrupt an in-flight harvest, LLM distillation, or .tex deep-read!
+BUSY_JSON="$(curl -fsS "http://127.0.0.1:${PORT}/api/system/busy" 2>/dev/null || echo '{"busy":false}')"
+if echo "$BUSY_JSON" | grep -q '"busy":[[:space:]]*true'; then
+  echo "[$(date -u +"%Y-%m-%dT%H:%M:%SZ")] Principia OTA: active job running ($BUSY_JSON); deferring restart to next window."
+  exit 0
+fi
+
 echo "[$(date -u +"%Y-%m-%dT%H:%M:%SZ")] Principia OTA: updating $LOCAL_SHA -> $REMOTE_SHA on branch $BRANCH"
 
-# 1. Online hot backup of SQLite WAL database
+# 1. Online hot backup of SQLite WAL database + Vault export
 uv run python -c "
 from pathlib import Path
 from ai_deep_research.ota import create_sqlite_hot_backup
@@ -50,14 +58,16 @@ if ! uv sync; then
   exit 1
 fi
 
-if ! uv run python -c "import ai_deep_research.api.app"; then
+if ! uv run python -c "import ai_deep_research.api.app, ai_deep_research.worker"; then
   echo "[OTA ERROR] Sanity import failed; rolling back to $LOCAL_SHA"
   git reset --hard "$LOCAL_SHA"
   exit 1
 fi
 
-# 3. Kickstart launchd backend service on macOS
+# 3. Kickstart BOTH API and Worker launchd services on macOS
 if [[ "$(uname -s)" == "Darwin" ]]; then
-  launchctl kickstart -k "gui/$(id -u)/ai.principia.backend"
-  echo "[$(date -u +"%Y-%m-%dT%H:%M:%SZ")] Principia OTA: restarted ai.principia.backend at $REMOTE_SHA"
+  UID_NUM="$(id -u)"
+  launchctl kickstart -k "gui/$UID_NUM/ai.principia.backend"
+  launchctl kickstart -k "gui/$UID_NUM/ai.principia.worker" || true
+  echo "[$(date -u +"%Y-%m-%dT%H:%M:%SZ")] Principia OTA: restarted backend & worker daemons at $REMOTE_SHA"
 fi

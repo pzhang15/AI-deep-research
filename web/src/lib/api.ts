@@ -578,12 +578,36 @@ export interface PipelineConsoleResponse {
     lineage_edges: number;
     enabled_sources: number;
     total_sources: number;
+    vectors_f16_count?: number;
+    watermarks_count?: number;
     by_channel: Record<string, number>;
     by_pillar: Record<string, number>;
     by_type?: Record<string, number>;
     by_namespace?: Record<string, number>;
   };
-  entity_resolution?: EntityResolutionTelemetry;
+  lakehouse?: {
+    engine: string;
+    silver_ready: boolean;
+    silver_rows: number;
+    silver_size_kb: number;
+    bronze_batches: number;
+    bronze_rows?: number;
+    bronze_size_kb: number;
+  };
+  worker_jobs?: Array<{
+    id: number;
+    job_type: string;
+    status: string;
+    priority: number;
+    attempts: number;
+    error_message?: string | null;
+    created_at?: string | null;
+    finished_at?: string | null;
+  }>;
+  entity_resolution?: EntityResolutionTelemetry & {
+    semantic_abstract_merges?: number;
+    semantic_mentions_linked?: number;
+  };
   recent_runs: Array<{
     id: number;
     source_id: string;
@@ -610,6 +634,13 @@ import {
   isTauriDesktop,
   resolveBackendApiUrl,
 } from "./connection";
+import {
+  enqueueOfflineNoteMutation,
+  flushOfflineOutbox,
+  getCachedGetResponse,
+  isCacheableReadPath,
+  putCachedGetResponse,
+} from "./offlineCache";
 
 export function paperHref(canonicalKey: string): string {
   if (isTauriDesktop()) {
@@ -618,9 +649,9 @@ export function paperHref(canonicalKey: string): string {
   return `/papers/${encodeURIComponent(canonicalKey)}`;
 }
 
-export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+async function rawSend(path: string, init?: RequestInit): Promise<Response> {
   const targetUrl = resolveBackendApiUrl(path);
-  const res = await fetch(targetUrl, {
+  return fetch(targetUrl, {
     ...init,
     headers: {
       "Content-Type": "application/json",
@@ -629,14 +660,65 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
     },
     cache: "no-store",
   });
-  if (!res.ok) {
-    if (res.status === 401 && typeof window !== "undefined") {
-      window.dispatchEvent(new CustomEvent("principia:auth-error"));
+}
+
+export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const method = (init?.method || "GET").toUpperCase();
+
+  try {
+    const res = await rawSend(path, init);
+    if (!res.ok) {
+      if (res.status === 401 && typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("principia:auth-error"));
+      }
+      const txt = await res.text();
+      throw new Error(txt || `HTTP ${res.status}`);
     }
-    const txt = await res.text();
-    throw new Error(txt || `HTTP ${res.status}`);
+    const json = (await res.json()) as T;
+    if (method === "GET" && isCacheableReadPath(path)) {
+      void putCachedGetResponse(path, json);
+      void flushOfflineOutbox(async (p, o) => {
+        const r = await rawSend(p, o);
+        if (!r.ok) throw new Error("flush failed");
+      });
+    }
+    return json;
+  } catch (err) {
+    // Airplane / Offline Mode Fallback for GET reads and Note writes!
+    const isNetworkOffline =
+      err instanceof TypeError ||
+      (err instanceof Error && /fetch|network|failed/i.test(err.message));
+
+    if (isNetworkOffline && method === "GET" && isCacheableReadPath(path)) {
+      const cached = await getCachedGetResponse<T>(path);
+      if (cached !== null) {
+        return cached;
+      }
+    }
+    if (
+      isNetworkOffline &&
+      (method === "POST" || method === "PATCH") &&
+      path.startsWith("/api/notes") &&
+      typeof init?.body === "string"
+    ) {
+      await enqueueOfflineNoteMutation(path, method, init.body);
+      const parsed = JSON.parse(init.body) as Record<string, unknown>;
+      return {
+        id: Date.now(),
+        canonical_key: (parsed.canonical_key as string) || null,
+        section_key: (parsed.section_key as string) || "general",
+        anchor_quote: (parsed.anchor_quote as string) || "",
+        title: (parsed.title as string) || "Offline Note (Pending Sync)",
+        content_md: (parsed.content_md as string) || "",
+        tags: (parsed.tags as string[]) || [],
+        is_pinned: Boolean(parsed.is_pinned),
+        paper: null,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      } as unknown as T;
+    }
+    throw err;
   }
-  return res.json() as Promise<T>;
 }
 
 export async function consumeSSE(

@@ -137,10 +137,9 @@ def apply_preset_to_config(cfg: PipelineConfig, preset_name: str) -> PipelineCon
     return PipelineConfig(**data)
 
 
-# Lightweight optional background auto-sync scheduler state
+# Persistent SQLite-backed background auto-sync scheduler
 _scheduler_lock = threading.Lock()
 _scheduler_started = False
-_last_auto_sync_ts: float = 0.0
 
 
 def ensure_background_scheduler() -> None:
@@ -151,23 +150,39 @@ def ensure_background_scheduler() -> None:
         _scheduler_started = True
 
     def _loop() -> None:
-        global _last_auto_sync_ts
         while True:
             time.sleep(60)
             try:
                 from ai_deep_research.db import session_scope
-                from ai_deep_research.ingestors.radar import run_radar_ingestion
+                from ai_deep_research.worker import enqueue_pipeline_job, execute_single_queued_job
 
+                should_execute_fallback = False
                 with session_scope() as session:
                     cfg = load_pipeline_config(session)
                     if not cfg.auto_sync_enabled:
                         continue
+
+                    ts_row = session.scalar(
+                        select(WorkbenchSetting).where(WorkbenchSetting.key == "last_auto_sync_ts")
+                    )
+                    last_ts = float(json.loads(ts_row.value_json).get("ts", 0.0)) if (ts_row and ts_row.value_json) else 0.0
                     now = time.time()
-                    if now - _last_auto_sync_ts < cfg.auto_sync_interval_hours * 3600:
+                    if now - last_ts < cfg.auto_sync_interval_hours * 3600:
                         continue
-                    _last_auto_sync_ts = now
-                    logger.info("Running scheduled background pipeline harvest...")
-                    run_radar_ingestion(session, pipeline_cfg=cfg)
+
+                    payload_str = json.dumps({"ts": now})
+                    if ts_row is None:
+                        session.add(WorkbenchSetting(key="last_auto_sync_ts", value_json=payload_str))
+                    else:
+                        ts_row.value_json = payload_str
+
+                    enqueue_pipeline_job(session, "harvest", {}, priority=60)
+                    should_execute_fallback = True
+
+                # If standalone worker daemon hasn't claimed the job within 4s (single-process mode), run it
+                if should_execute_fallback:
+                    time.sleep(4.0)
+                    execute_single_queued_job()
             except Exception as exc:
                 logger.warning("Scheduled background sync skipped: %s", exc)
 

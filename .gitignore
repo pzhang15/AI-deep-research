@@ -12,6 +12,7 @@ data/*.db-journal
 data/*.db-wal
 data/*.db-shm
 data/backups/
+data/lake/
 cache/
 vault/
 

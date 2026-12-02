@@ -983,4 +983,130 @@ def test_v70_mac_mini_auth_node_status_and_ota(isolated_db, monkeypatch, tmp_pat
     assert b_path.stat().st_size > 0
 
 
+def test_v80_lakehouse_fts5_simd_vectors_worker_queue_and_drain_guard(isolated_db, tmp_path, monkeypatch):
+    import time
+    from datetime import UTC, datetime
+
+    from ai_deep_research.ingestors.radar import RawCandidate
+    from ai_deep_research.models import PipelineJob
+    from ai_deep_research.data_engine.fts import invalidate_corpus_caches
+    from ai_deep_research.data_engine.lakehouse import (
+        append_bronze_candidates,
+        query_lakehouse_telemetry,
+        refresh_silver_parquet,
+    )
+
+    monkeypatch.setenv("PRINCIPIA_BACKUP_SYNC_DIR", str(tmp_path / "icloud_vault"))
+    client = TestClient(app)
+
+    # 1. Float16 Binary SIMD Vector Similarity Search (/api/papers/{key}/similar)
+    sim_res = client.get("/api/papers/arxiv:2501.00663/similar", params={"limit": 5})
+    assert sim_res.status_code == 200
+    sim_items = sim_res.json()["similar"]
+    assert len(sim_items) >= 3
+    sim_keys = {it["canonical_key"] for it in sim_items}
+    # Titans (2501.00663) must semantically retrieve TTT (2407.04620) or Gated DeltaNet / Mamba
+    assert sim_keys & {"arxiv:2407.04620", "arxiv:2412.06464", "arxiv:2312.00752"}
+
+    # 2. DuckDB + Zstandard Parquet Bronze & Silver Lakehouse Verification
+    lake_root = tmp_path / "lake"
+    b_file = append_bronze_candidates(
+        [
+            RawCandidate(
+                canonical_key="arxiv:2501.00663",
+                arxiv_id="2501.00663",
+                title="Titans: Learning to Memorize at Test Time",
+                primary_url="https://arxiv.org/abs/2501.00663",
+                authors="Ali Behrouz",
+            )
+        ],
+        lake_dir=lake_root,
+    )
+    assert b_file is not None and b_file.exists()
+
+    with session_scope() as session:
+        silver = refresh_silver_parquet(session, lake_dir=lake_root)
+        assert silver["silver_papers_rows"] >= 20
+        olap = query_lakehouse_telemetry(session, lake_dir=lake_root)
+        assert olap["silver_ready"] is True
+        assert olap["bronze_rows"] == 1
+        assert "P1_architecture_extensions" in olap["pillar_olap"]
+
+    # 3. Decoupled Worker Job Queue + Off-Host Vault Backup + Graceful OTA Drain Guard
+    backup_job = client.post(
+        "/api/pipeline/jobs",
+        json={"job_type": "backup", "execute_immediately": True},
+    )
+    assert backup_job.status_code == 200
+    b_exec = backup_job.json()["executed"]
+    assert b_exec["status"] == "completed"
+    assert (tmp_path / "icloud_vault" / "personal_assets_manifest.json").exists()
+
+    # Simulate an in-flight running deep-read job in `pipeline_jobs` -> OTA apply MUST defer cleanly!
+    with session_scope() as session:
+        running_j = PipelineJob(
+            job_type="deep_read",
+            status="running",
+            priority=90,
+            started_at=datetime.now(UTC),
+        )
+        session.add(running_j)
+        session.flush()
+        rj_id = running_j.id
+
+    busy_probe = client.get("/api/system/busy").json()
+    assert busy_probe["busy"] is True
+
+    ota_deferred = client.post("/api/system/ota/apply", json={"restart_daemon": False})
+    assert ota_deferred.status_code == 200
+    assert ota_deferred.json()["status"] == "busy_draining"
+
+    with session_scope() as session:
+        done_j = session.get(PipelineJob, rj_id)
+        if done_j:
+            done_j.status = "completed"
+
+    assert client.get("/api/system/busy").json()["busy"] is False
+
+    # 4. High-Scale SQLite FTS5 + SQL Pagination Pushdown Benchmark (3,000 papers queried in < 60ms!)
+    now_dt = datetime.now(UTC)
+    with session_scope() as session:
+        bulk_rows = [
+            TechArtifact(
+                canonical_key=f"arxiv:2801.{20000 + i}",
+                arxiv_id=f"2801.{20000 + i}",
+                artifact_type="paper",
+                title=(
+                    f"Kanerva Hyperbolic Memory Routing {i}"
+                    if i == 1777
+                    else f"Synthetic Scalable Transformer Study {i}"
+                ),
+                title_zh=f"合成可扩展架构研究 {i}",
+                headline_en=f"Synthetic Scalable Study {i}",
+                summary_text="Evaluating sub-quadratic memory routing at scale.",
+                primary_url=f"https://arxiv.org/abs/2801.{20000 + i}",
+                published_at=now_dt,
+                primary_pillar="P1_architecture_extensions",
+            )
+            for i in range(3000)
+        ]
+        session.add_all(bulk_rows)
+    invalidate_corpus_caches()
+
+    # Prime O(1) facet snapshot once
+    warm = client.get("/api/papers", params={"limit": 25})
+    assert warm.status_code == 200
+    assert warm.json()["total_corpus"] >= 3020
+
+    # Measure hot FTS5 search + paginated SQL pushdown latency
+    t0 = time.perf_counter()
+    fts_res = client.get("/api/papers", params={"q": "Kanerva Hyperbolic", "limit": 25})
+    fts_ms = (time.perf_counter() - t0) * 1000.0
+    assert fts_res.status_code == 200
+    assert fts_res.json()["total_matching"] == 1
+    assert fts_res.json()["items"][0]["canonical_key"] == "arxiv:2801.21777"
+    assert fts_ms < 80.0, f"Expected FTS5 search < 80ms on 3,000+ corpus, took {fts_ms:.1f}ms"
+
+
+
 

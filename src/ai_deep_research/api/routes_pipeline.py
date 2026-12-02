@@ -166,6 +166,18 @@ def get_pipeline_console_state():
         by_type = Counter(a.artifact_type for a in kept_arts)
         by_id_namespace = Counter(a.canonical_key.split(":", 1)[0] for a in kept_arts)
 
+        from sqlalchemy import func
+        from ai_deep_research.models import ArtifactVector, PipelineJob, SourceWatermark
+        from ai_deep_research.data_engine.lakehouse import query_lakehouse_telemetry
+        from ai_deep_research.worker import serialize_job
+
+        vec_count = int(session.scalar(select(func.count()).select_from(ArtifactVector)) or 0)
+        wm_count = int(session.scalar(select(func.count()).select_from(SourceWatermark)) or 0)
+        job_rows = session.scalars(
+            select(PipelineJob).order_by(desc(PipelineJob.id)).limit(20)
+        ).all()
+        lakehouse_info = query_lakehouse_telemetry(session)
+
         return {
             "config": cfg.model_dump(),
             "presets": PIPELINE_PRESETS,
@@ -180,21 +192,53 @@ def get_pipeline_console_state():
                 "lineage_edges": edge_count,
                 "enabled_sources": sum(1 for s in enriched_sources if s["enabled"]),
                 "total_sources": len(enriched_sources),
+                "vectors_f16_count": vec_count,
+                "watermarks_count": wm_count,
                 "by_channel": dict(channel_counts.most_common()),
                 "by_pillar": dict(pillar_counts),
                 "by_type": dict(by_type),
                 "by_namespace": dict(by_id_namespace),
             },
+            "lakehouse": lakehouse_info,
+            "worker_jobs": [serialize_job(j) for j in job_rows],
             "entity_resolution": last_er,
             "recent_runs": [serialize_source_run(r) for r in recent_runs_rows[:25]],
             "quarantine_items": [serialize_artifact(a) for a in quarantined_arts[:60]],
             "runtime": {
-                "database_backend": "PostgreSQL" if settings.resolved_database_url.startswith("postgres") else "SQLite (WAL)",
+                "database_backend": "PostgreSQL" if settings.resolved_database_url.startswith("postgres") else "SQLite (WAL + FTS5)",
                 "vertex_ready": llm_client.is_vertex_ready,
                 "triage_model": settings.vertex_triage_model,
                 "deep_read_model": settings.vertex_pass1_model,
             },
         }
+
+
+class EnqueueJobRequest(BaseModel):
+    job_type: str  # harvest | enrich | llm_distill | deep_read | backup
+    payload: dict[str, Any] = {}
+    priority: int = 60
+    execute_immediately: bool = False
+
+
+@router.post("/jobs")
+def enqueue_or_run_worker_job(body: EnqueueJobRequest):
+    """Enqueue a decoupled compute job into `pipeline_jobs` (optionally executing immediately if no external worker is running)."""
+    from ai_deep_research.worker import enqueue_pipeline_job, execute_single_queued_job, serialize_job
+
+    with session_scope() as session:
+        job = enqueue_pipeline_job(
+            session,
+            body.job_type,
+            body.payload,
+            priority=body.priority,
+            deduplicate_queued=False,
+        )
+        queued_info = serialize_job(job)
+
+    if body.execute_immediately:
+        outcome = execute_single_queued_job()
+        return {"enqueued": queued_info, "executed": outcome}
+    return {"enqueued": queued_info}
 
 
 @router.post("/consolidate")
@@ -203,11 +247,17 @@ def trigger_corpus_entity_consolidation():
     import time
     from ai_deep_research.entity_resolution import consolidate_existing_corpus
     from ai_deep_research.ingestors.bilingual import align_bilingual_mentions
+    from ai_deep_research.data_engine.fts import invalidate_corpus_caches
+    from ai_deep_research.data_engine.lakehouse import refresh_silver_parquet
+    from ai_deep_research.data_engine.vector_store import sync_corpus_vectors
 
     t0 = time.perf_counter()
     with session_scope() as session:
         consol = consolidate_existing_corpus(session)
         bilingual = align_bilingual_mentions(session)
+        refresh_silver_parquet(session)
+        sync_corpus_vectors(session)
+        invalidate_corpus_caches()
         elapsed_ms = int((time.perf_counter() - t0) * 1000)
 
         er_row = session.scalar(
@@ -272,21 +322,30 @@ def _resolve_run_filter(session, body: PipelineRunRequest) -> tuple[PipelineConf
 
 @router.post("/run")
 def run_pipeline_synchronously(body: PipelineRunRequest):
-    with session_scope() as session:
-        cfg, source_filter = _resolve_run_filter(session, body)
-        return run_radar_ingestion(
-            session,
-            source_ids_filter=source_filter,
-            pipeline_cfg=cfg,
-        )
+    from ai_deep_research.worker import mark_sync_op_end, mark_sync_op_start
+
+    mark_sync_op_start()
+    try:
+        with session_scope() as session:
+            cfg, source_filter = _resolve_run_filter(session, body)
+            return run_radar_ingestion(
+                session,
+                source_ids_filter=source_filter,
+                pipeline_cfg=cfg,
+            )
+    finally:
+        mark_sync_op_end()
 
 
 @router.post("/run-stream")
 def run_pipeline_streaming(body: PipelineRunRequest):
     """Stream real-time concurrent multi-source harvesting progress via SSE."""
+    from ai_deep_research.worker import mark_sync_op_end, mark_sync_op_start
+
     q: queue.Queue[dict[str, Any] | None] = queue.Queue()
 
     def _worker() -> None:
+        mark_sync_op_start()
         try:
             with session_scope() as session:
                 cfg, source_filter = _resolve_run_filter(session, body)
@@ -299,6 +358,7 @@ def run_pipeline_streaming(body: PipelineRunRequest):
         except Exception as exc:
             q.put({"event": "error", "message": str(exc)})
         finally:
+            mark_sync_op_end()
             q.put(None)
 
     threading.Thread(target=_worker, daemon=True).start()
@@ -316,6 +376,8 @@ def run_pipeline_streaming(body: PipelineRunRequest):
 @router.post("/quarantine/{canonical_key:path}/rescue")
 def rescue_quarantined_paper(canonical_key: str):
     """Rescue an artifact from the noise quarantine into the active workbench."""
+    from ai_deep_research.data_engine.fts import invalidate_corpus_caches
+
     with session_scope() as session:
         art = session.scalar(select(TechArtifact).where(TechArtifact.canonical_key == canonical_key))
         if art is None:
@@ -323,4 +385,5 @@ def rescue_quarantined_paper(canonical_key: str):
         art.is_filtered_out = False
         art.filter_reason = None
         session.flush()
+        invalidate_corpus_caches()
         return {"rescued": True, "canonical_key": canonical_key}

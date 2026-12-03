@@ -185,23 +185,63 @@ def format_published_ym(dt: datetime | None, arxiv_id: str | None = None) -> str
     return f"{resolved.year}.{resolved.month:02d}"
 
 
+BASE_ERA_DEFINITIONS: list[dict[str, Any]] = [
+    {"index": 0, "short": "≤2022", "label": "2019–2022 · 理论奠基", "label_en": "2019–2022 · Foundations"},
+    {"index": 1, "short": "2023", "label": "2023 · 状态空间与世界模型", "label_en": "2023 · State Spaces & Worlds"},
+    {"index": 2, "short": "2024 H1", "label": "2024 H1 · 交互环境演进", "label_en": "2024 H1 · Interactive Worlds"},
+    {"index": 3, "short": "2024 H2", "label": "2024 H2 · 测试期记忆与潜空间", "label_en": "2024 H2 · Test-Time & Latent"},
+    {"index": 4, "short": "2025 Q1", "label": "2025 Q1 · 神经记忆与可验证 RL", "label_en": "2025 Q1 · Neural Memory & RL"},
+    {"index": 5, "short": "2025 Q2", "label": "2025 Q2 · 开放式自演化", "label_en": "2025 Q2 · Self-Evolution"},
+]
+
+
+def _dynamic_era_meta(index: int) -> dict[str, Any]:
+    if 0 <= index < len(BASE_ERA_DEFINITIONS):
+        return BASE_ERA_DEFINITIONS[index]
+    # index 6 => 2025 H2, index 7 => 2026 H1, index 8 => 2026 H2, ...
+    offset = index - 6
+    year = 2025 + (offset + 1) // 2
+    half = "H2" if (offset % 2 == 0) else "H1"
+    short = f"{year} {half}"
+    return {
+        "index": index,
+        "short": short,
+        "label": f"{short} · 前沿持续演化",
+        "label_en": f"{short} · Continual Frontier",
+    }
+
+
+def build_dynamic_era_catalog(present_indices: set[int] | list[int] | None = None) -> list[dict[str, Any]]:
+    max_idx = max([5, *(present_indices or [])])
+    return [_dynamic_era_meta(i) for i in range(max_idx + 1)]
+
+
 def classify_era_bucket(dt: datetime | None, arxiv_id: str | None = None) -> tuple[int, str, str, str]:
-    """Return (era_index, era_short, label_zh, label_en)."""
+    """Return (era_index, era_short, label_zh, label_en) with dynamic chronological scaling past 2025."""
     resolved = dt or infer_published_at(arxiv_id)
     if resolved is None:
-        return (5, "2025 Q2+", "2025 下半年至今 · 开放演化与前沿深水区", "2025 H2+ · Open-Ended Frontier")
+        meta = _dynamic_era_meta(5)
+        return (5, meta["short"], meta["label"], meta["label_en"])
     y, m = resolved.year, resolved.month
     if y <= 2022:
-        return (0, "≤2022", "2019 – 2022 · 理论奠基与早期原点", "2019 – 2022 · Foundational Origins")
-    if y == 2023:
-        return (1, "2023", "2023 · 状态空间、世界模型与可塑性觉醒", "2023 · State Spaces, World Models & Plasticity")
-    if y == 2024 and m <= 6:
-        return (2, "2024 H1", "2024 上半年 · 交互世界生成与测试期适应", "2024 H1 · Interactive Worlds & Adaptation")
-    if y == 2024:
-        return (3, "2024 H2", "2024 下半年 · 潜空间推理与新型架构分化", "2024 H2 · Latent Reasoning & Architecture Splits")
-    if y == 2025 and m <= 2:
-        return (4, "2025 Q1", "2025 初 · 神经记忆、矩阵正交与可验证强化学习爆发", "2025 Q1 · Neural Memory, Muon & Verifiable RL")
-    return (5, "2025 Q2+", "2025 春季至今 · 开放自演化与训练动力学深水区", "2025 Q2+ · Self-Improving Agents & RL Dynamics")
+        idx = 0
+    elif y == 2023:
+        idx = 1
+    elif y == 2024 and m <= 6:
+        idx = 2
+    elif y == 2024:
+        idx = 3
+    elif y == 2025 and m <= 2:
+        idx = 4
+    elif y == 2025 and m <= 6:
+        idx = 5
+    elif y == 2025:
+        idx = 6
+    else:
+        idx = 7 + (y - 2026) * 2 + (0 if m <= 6 else 1)
+    meta = _dynamic_era_meta(idx)
+    return (idx, meta["short"], meta["label"], meta["label_en"])
+
 
 
 def infer_moniker(title: str, explicit: str = "") -> str:

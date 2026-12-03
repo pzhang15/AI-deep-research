@@ -2,7 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Loader2, Search, X } from "lucide-react";
+import { Loader2, RefreshCw, Search, X } from "lucide-react";
 import {
   apiFetch,
   ArtifactItem,
@@ -10,10 +10,12 @@ import {
   LineageEdgeItem,
 } from "@/lib/api";
 import { useWorkbench } from "@/lib/i18n";
-import { pillarColor, PILLARS } from "@/lib/pillars";
+import { getPillarMeta, pillarColor, PILLARS } from "@/lib/pillars";
 import {
   CollapsibleFilterSidebar,
-  FilterCheckItem,
+  DynamicFilterOption,
+  DynamicMultiSelectDropdown,
+  DynamicSelectDropdown,
   FilterSection,
   FilterSidebarToggleButton,
 } from "@/components/CollapsibleFilterSidebar";
@@ -42,8 +44,9 @@ function LineageAtlasInner() {
 
   const [atlas, setAtlas] = useState<LineageAtlasResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [evolving, setEvolving] = useState(false);
 
-  // 100vh Left Filter Sidebar state
+  // 100vh Left Collapsible Filter Rail / Panel state
   const [filterOpen, setFilterOpen] = useState(true);
   const [keyword, setKeyword] = useState("");
   const [selectedPillars, setSelectedPillars] = useState<string[]>([]);
@@ -78,7 +81,24 @@ function LineageAtlasInner() {
 
   useEffect(() => {
     loadAtlas();
+    const onRefresh = () => loadAtlas();
+    window.addEventListener("observatory:refresh", onRefresh);
+    return () => window.removeEventListener("observatory:refresh", onRefresh);
   }, [loadAtlas]);
+
+  const handleEvolveLineage = useCallback(async () => {
+    if (evolving) return;
+    setEvolving(true);
+    try {
+      const res = await apiFetch<LineageAtlasResponse>("/api/lineage/evolve", {
+        method: "POST",
+      });
+      setAtlas(res);
+      window.dispatchEvent(new CustomEvent("observatory:refresh"));
+    } finally {
+      setEvolving(false);
+    }
+  }, [evolving]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -102,16 +122,25 @@ function LineageAtlasInner() {
     return m;
   }, [atlas]);
 
-  // Facet aggregations from full lineage graph
+  // Dynamic Facets from full live lineage graph
   const facets = useMemo(() => {
     const pillars: Record<string, number> = {};
     const eras: Record<number, number> = {};
     const relations: Record<string, number> = {};
     const tagMap = new Map<string, { id: string; zh: string; en: string; count: number }>();
+    let foundational = 0;
+    let deepRead = 0;
+    let withCode = 0;
+    let bookmarked = 0;
 
     for (const n of atlas?.nodes || []) {
       pillars[n.primary_pillar] = (pillars[n.primary_pillar] || 0) + 1;
       eras[n.era_index] = (eras[n.era_index] || 0) + 1;
+      if (n.lineage_role === "foundational") foundational += 1;
+      if (n.has_review) deepRead += 1;
+      if (n.github_repo) withCode += 1;
+      if (n.is_bookmarked) bookmarked += 1;
+
       for (const st of n.semantic_tags || []) {
         const cur = tagMap.get(st.id) || { id: st.id, zh: st.zh, en: st.en, count: 0 };
         cur.count += 1;
@@ -125,15 +154,31 @@ function LineageAtlasInner() {
       }
     }
     for (const e of atlas?.edges || []) {
-      const k = e.is_cross_pillar || e.relation_type === "transfers_to" ? "bridge" : e.relation_type;
+      const k =
+        e.is_cross_pillar || e.relation_type === "transfers_to"
+          ? "bridge"
+          : e.relation_type;
       relations[k] = (relations[k] || 0) + 1;
     }
 
     const sortedTags = Array.from(tagMap.values()).sort((a, b) => b.count - a.count);
-    return { pillars, eras, relations, tags: sortedTags };
+    return {
+      pillars,
+      eras,
+      relations,
+      tags: sortedTags,
+      foundational,
+      deepRead,
+      withCode,
+      bookmarked,
+    };
   }, [atlas]);
 
-  const toggleItem = <T,>(arr: T[], val: T, setter: React.Dispatch<React.SetStateAction<T[]>>) => {
+  const toggleItem = <T,>(
+    arr: T[],
+    val: T,
+    setter: React.Dispatch<React.SetStateAction<T[]>>
+  ) => {
     setter(arr.includes(val) ? arr.filter((x) => x !== val) : [...arr, val]);
   };
 
@@ -155,14 +200,131 @@ function LineageAtlasInner() {
     setSubgraphMode("strict");
   };
 
-  // Dynamically prune & re-construct the rendered Lineage Subgraph!
+  // Dynamic Dropdown Option Lists
+  const spineJumpOptions = useMemo<DynamicFilterOption<string>[]>(() => {
+    const spines = atlas?.featured_spines || [];
+    return [
+      { value: "", label: l("跳转至高中心度演化主线…", "Jump to featured spine…") },
+      ...spines.map((sp) => {
+        const pm = sp.pillar ? getPillarMeta(sp.pillar) : null;
+        return {
+          value: sp.key,
+          label: locale === "zh" ? sp.zh : sp.en,
+          sublabel: sp.chain,
+          dotColor: pm ? pillarColor(pm, isDark) : undefined,
+        };
+      }),
+    ];
+  }, [atlas?.featured_spines, locale, isDark, l]);
+
+  const subgraphModeOptions = useMemo<DynamicFilterOption<SubgraphContextMode>[]>(
+    () => [
+      { value: "strict", label: l("严格仅重绘筛选站点", "Strict Filtered Subgraph") },
+      { value: "neighbors", label: l("自动保留一跳桥接邻居", "Include 1-Hop Bridges") },
+      { value: "causal_cone", label: l("连带完整上下游因果链", "Full Causal Lineage") },
+    ],
+    [l]
+  );
+
+  const pillarOptions = useMemo<DynamicFilterOption<string>[]>(
+    () =>
+      PILLARS.map((p) => ({
+        value: p.id,
+        label: locale === "zh" ? p.shortZh : p.shortEn,
+        count: facets.pillars[p.id] || 0,
+        dotColor: pillarColor(p, isDark),
+      })),
+    [locale, facets.pillars, isDark]
+  );
+
+  const eraOptions = useMemo<DynamicFilterOption<number>[]>(
+    () =>
+      (atlas?.eras || []).map((er) => ({
+        value: er.index,
+        label: er.short,
+        sublabel: locale === "zh" ? er.label : er.label_en,
+        count: facets.eras[er.index] || 0,
+      })),
+    [atlas?.eras, locale, facets.eras]
+  );
+
+  const lensOptions = useMemo<DynamicFilterOption<PaperAttrLens>[]>(
+    () => [
+      {
+        value: "all",
+        label: l("全部族谱站点", "All Works"),
+        count: atlas?.nodes.length || 0,
+      },
+      {
+        value: "foundational",
+        label: l("理论奠基节点", "Foundational Origins"),
+        count: facets.foundational,
+      },
+      {
+        value: "deep_read",
+        label: l("含 AI 精读手稿", "AI Deep Read Ready"),
+        count: facets.deepRead,
+      },
+      {
+        value: "with_code",
+        label: l("含开源实现代码", "Open-Source Code"),
+        count: facets.withCode,
+      },
+      {
+        value: "bookmarked",
+        label: l("已收藏文献", "Bookmarked"),
+        count: facets.bookmarked,
+      },
+    ],
+    [atlas?.nodes.length, facets, l]
+  );
+
+  const tagOptions = useMemo<DynamicFilterOption<string>[]>(
+    () =>
+      facets.tags.map((tg) => ({
+        value: tg.id,
+        label: locale === "zh" ? tg.zh : tg.en,
+        count: tg.count,
+      })),
+    [facets.tags, locale]
+  );
+
+  const relationOptions = useMemo<DynamicFilterOption<string>[]>(
+    () => [
+      {
+        value: "extends",
+        label: l("直系延续升级", "Extends"),
+        count: facets.relations.extends || 0,
+      },
+      {
+        value: "bridge",
+        label: l("跨脉机制嫁接", "Cross-Stream Bridge"),
+        count: facets.relations.bridge || 0,
+        dotColor: isDark ? "#F28E6B" : "#B85A3A",
+      },
+      {
+        value: "unifies",
+        label: l("多脉数学合流", "Unifies"),
+        count: facets.relations.unifies || 0,
+      },
+      {
+        value: "challenges",
+        label: l("范式挑战与争鸣", "Challenges"),
+        count: facets.relations.challenges || 0,
+      },
+    ],
+    [facets.relations, isDark, l]
+  );
+
+  // Dynamically prune & re-construct the rendered Lineage Subgraph
   const { renderedEras, renderedNodes, renderedEdges } = useMemo(() => {
     if (!atlas) return { renderedEras: [], renderedNodes: [], renderedEdges: [] };
     const q = keyword.trim().toLowerCase();
 
     const matchedKeys = new Set<string>();
     for (const n of atlas.nodes) {
-      if (selectedPillars.length > 0 && !selectedPillars.includes(n.primary_pillar)) continue;
+      if (selectedPillars.length > 0 && !selectedPillars.includes(n.primary_pillar))
+        continue;
       if (selectedEras.length > 0 && !selectedEras.includes(n.era_index)) continue;
       if (attrLens === "foundational" && n.lineage_role !== "foundational") continue;
       if (attrLens === "deep_read" && !n.has_review) continue;
@@ -190,7 +352,11 @@ function LineageAtlasInner() {
     });
 
     const finalKeys = new Set<string>(matchedKeys);
-    if (subgraphMode !== "strict" && matchedKeys.size > 0 && matchedKeys.size < atlas.nodes.length) {
+    if (
+      subgraphMode !== "strict" &&
+      matchedKeys.size > 0 &&
+      matchedKeys.size < atlas.nodes.length
+    ) {
       if (subgraphMode === "neighbors") {
         for (const e of allowedEdges) {
           if (matchedKeys.has(e.from_key)) finalKeys.add(e.to_key);
@@ -246,7 +412,9 @@ function LineageAtlasInner() {
       });
       finalKeys.clear();
       inc.forEach((k) => finalKeys.add(k));
-      rEdges = allowedEdges.filter((e) => finalKeys.has(e.from_key) && finalKeys.has(e.to_key));
+      rEdges = allowedEdges.filter(
+        (e) => finalKeys.has(e.from_key) && finalKeys.has(e.to_key)
+      );
     }
 
     const rNodes = atlas.nodes.filter((n) => finalKeys.has(n.canonical_key));
@@ -365,6 +533,7 @@ function LineageAtlasInner() {
 
   const focusNode = focusKey ? nodeMap.get(focusKey) || null : null;
   const compareNode = compareKey ? nodeMap.get(compareKey) || null : null;
+  const pendingChanges = atlas?.evolution?.pending_ai_reviewed_changes || 0;
 
   const wrapperClass = isMaximized
     ? "fixed inset-0 z-40 flex h-screen w-screen overflow-hidden bg-[var(--bg-canvas)]"
@@ -372,7 +541,7 @@ function LineageAtlasInner() {
 
   return (
     <div className={wrapperClass}>
-      {/* 100vh Left Lineage Subgraph Filter Panel */}
+      {/* 100vh Left Collapsible Lineage Filter Rail & Dynamic Dropdowns */}
       {!isMaximized && (
         <CollapsibleFilterSidebar
           open={filterOpen}
@@ -381,11 +550,14 @@ function LineageAtlasInner() {
           activeFilterCount={activeFilterCount}
           title={l("族谱子图筛选", "Lineage Filter")}
           subtitle={l(
-            `已重绘 ${renderedNodes.length} / ${atlas?.nodes.length || 0} 篇站点`,
+            `动态渲染 ${renderedNodes.length} / ${atlas?.nodes.length || 0} 篇站点`,
             `Rendering ${renderedNodes.length} / ${atlas?.nodes.length || 0} works`
           )}
         >
-          <FilterSection title={l("站点 / 作者检索", "Keyword & Moniker")}>
+          <FilterSection
+            title={l("站点 / 作者检索", "Keyword & Moniker")}
+            collapsible={false}
+          >
             <div className="relative">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--ink-muted)]" />
               <input
@@ -407,130 +579,131 @@ function LineageAtlasInner() {
             </div>
           </FilterSection>
 
-          <FilterSection title={l("子图重绘模式", "Subgraph Re-Layout Mode")}>
-            {(
-              [
-                { id: "strict", zh: "严格仅重绘筛选站点", en: "Strict Filtered Subgraph" },
-                { id: "neighbors", zh: "自动保留一跳桥接邻居", en: "Include 1-Hop Bridges" },
-                { id: "causal_cone", zh: "连带完整上下游因果链", en: "Full Causal Lineage" },
-              ] as const
-            ).map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => setSubgraphMode(m.id)}
-                className={`w-full rounded-lg px-2.5 py-1.5 text-left text-[11.5px] transition-colors border ${
-                  subgraphMode === m.id
-                    ? "border-[var(--accent-terracotta)]/50 bg-[var(--accent-terracotta-soft)] font-medium text-[var(--accent-terracotta)]"
-                    : "border-transparent text-[var(--ink-body)] hover:bg-[var(--bg-hover)]"
-                }`}
-              >
-                {locale === "zh" ? m.zh : m.en}
-              </button>
-            ))}
-          </FilterSection>
-
-          <FilterSection title={l("研究范式主脉 (多选)", "Research Paradigms")}>
-            {PILLARS.map((p) => (
-              <FilterCheckItem
-                key={p.id}
-                checked={selectedPillars.includes(p.id)}
-                onToggle={() => toggleItem(selectedPillars, p.id, setSelectedPillars)}
-                label={locale === "zh" ? p.shortZh : p.shortEn}
-                count={facets.pillars[p.id] || 0}
-                dotColor={pillarColor(p, isDark)}
+          {spineJumpOptions.length > 1 && (
+            <FilterSection title={l("典型演化主线定位", "Featured Lineage Spines")}>
+              <DynamicSelectDropdown
+                value={
+                  focusKey && spineJumpOptions.some((o) => o.value === focusKey)
+                    ? focusKey
+                    : ""
+                }
+                options={spineJumpOptions}
+                accentIcon="sparkles"
+                searchable
+                onChange={(val) => {
+                  if (!val) return;
+                  resetFilters();
+                  setFocusKey(val);
+                  setInspectorOpen(true);
+                }}
               />
-            ))}
-          </FilterSection>
+            </FilterSection>
+          )}
 
-          <FilterSection title={l("发表时期列 (多选)", "Publication Eras")}>
-            {(atlas?.eras || []).map((er) => (
-              <FilterCheckItem
-                key={er.index}
-                checked={selectedEras.includes(er.index)}
-                onToggle={() => toggleItem(selectedEras, er.index, setSelectedEras)}
-                label={er.short}
-                count={facets.eras[er.index] || 0}
+          <FilterSection title={l("多维分类筛选", "Categorical Facets")}>
+            <div className="space-y-2.5">
+              <DynamicSelectDropdown
+                label={l("子图重绘模式", "Subgraph Re-Layout")}
+                value={subgraphMode}
+                options={subgraphModeOptions}
+                onChange={setSubgraphMode}
               />
-            ))}
-          </FilterSection>
 
-          <FilterSection title={l("文献切片状态", "Artifact Lens")}>
-            {(
-              [
-                { id: "all", zh: "全部族谱站点", en: "All Works" },
-                { id: "foundational", zh: "理论奠基节点", en: "Foundational Origins" },
-                { id: "deep_read", zh: "含 AI 精读手稿", en: "AI Deep Read Ready" },
-                { id: "with_code", zh: "含开源实现代码", en: "Open-Source Code" },
-                { id: "bookmarked", zh: "已收藏文献", en: "Bookmarked" },
-              ] as const
-            ).map((al) => (
-              <button
-                key={al.id}
-                type="button"
-                onClick={() => setAttrLens(al.id)}
-                className={`w-full rounded-lg px-2.5 py-1.5 text-left text-[12px] transition-colors ${
-                  attrLens === al.id
-                    ? "bg-[var(--bg-surface)] font-medium text-[var(--ink-primary)] border border-[var(--border-strong)]"
-                    : "text-[var(--ink-body)] hover:bg-[var(--bg-hover)] border border-transparent"
-                }`}
-              >
-                {locale === "zh" ? al.zh : al.en}
-              </button>
-            ))}
-          </FilterSection>
+              <DynamicMultiSelectDropdown
+                label={l("研究范式主脉", "Research Paradigms")}
+                selected={selectedPillars}
+                options={pillarOptions}
+                onToggleValue={(v) => toggleItem(selectedPillars, v, setSelectedPillars)}
+                onSetValues={setSelectedPillars}
+                placeholder={l("全部研究范式 (5)", "All Paradigms (5)")}
+              />
 
-          <FilterSection title={l("机制与研究标签", "Mechanism Tags")}>
-            <div className="max-h-48 overflow-y-auto space-y-1 pr-0.5">
-              {facets.tags.map((tg) => (
-                <FilterCheckItem
-                  key={tg.id}
-                  checked={selectedTags.includes(tg.id)}
-                  onToggle={() => toggleItem(selectedTags, tg.id, setSelectedTags)}
-                  label={locale === "zh" ? tg.zh : tg.en}
-                  count={tg.count}
+              <DynamicMultiSelectDropdown
+                label={l("发表时期列", "Publication Eras")}
+                selected={selectedEras}
+                options={eraOptions}
+                onToggleValue={(v) => toggleItem(selectedEras, v, setSelectedEras)}
+                onSetValues={setSelectedEras}
+                placeholder={l(
+                  `全部时期 (${eraOptions.length})`,
+                  `All Eras (${eraOptions.length})`
+                )}
+              />
+
+              <DynamicSelectDropdown
+                label={l("文献切片状态", "Artifact Lens")}
+                value={attrLens}
+                options={lensOptions}
+                onChange={setAttrLens}
+              />
+
+              {tagOptions.length > 0 && (
+                <DynamicMultiSelectDropdown
+                  label={l("机制与研究标签", "Mechanism Tags")}
+                  selected={selectedTags}
+                  options={tagOptions}
+                  onToggleValue={(v) => toggleItem(selectedTags, v, setSelectedTags)}
+                  onSetValues={setSelectedTags}
+                  searchable
+                  placeholder={l(
+                    `全部标签 (${tagOptions.length})`,
+                    `All Tags (${tagOptions.length})`
+                  )}
                 />
-              ))}
+              )}
+
+              <DynamicMultiSelectDropdown
+                label={l("演化关系类型", "Evolutionary Edges")}
+                selected={selectedRelations}
+                options={relationOptions}
+                onToggleValue={(v) =>
+                  toggleItem(selectedRelations, v, setSelectedRelations)
+                }
+                onSetValues={setSelectedRelations}
+                placeholder={l("全部关系类型 (4)", "All Edge Types (4)")}
+              />
             </div>
           </FilterSection>
 
-          <FilterSection title={l("演化关系类型", "Evolutionary Edges")}>
-            {[
-              { id: "extends", zh: "直系延续升级", en: "Extends" },
-              { id: "bridge", zh: "跨脉机制嫁接", en: "Cross-Stream Bridge" },
-              { id: "unifies", zh: "多脉数学合流", en: "Unifies" },
-              { id: "challenges", zh: "范式挑战与争鸣", en: "Challenges" },
-            ].map((rel) => (
-              <FilterCheckItem
-                key={rel.id}
-                checked={selectedRelations.includes(rel.id)}
-                onToggle={() => toggleItem(selectedRelations, rel.id, setSelectedRelations)}
-                label={locale === "zh" ? rel.zh : rel.en}
-                count={facets.relations[rel.id] || 0}
-              />
-            ))}
+          <FilterSection title={l("周度族谱动态归纳", "Weekly Lineage Evolution")}>
+            <button
+              type="button"
+              disabled={evolving}
+              onClick={handleEvolveLineage}
+              className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-[var(--ink-primary)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--bg-canvas)] hover:opacity-90 transition-opacity disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3 w-3 ${evolving ? "animate-spin" : ""}`} />
+              <span>
+                {evolving
+                  ? l("正在发现演化边…", "Discovering Edges…")
+                  : pendingChanges > 0
+                  ? l(`AI 归纳新演化边 (${pendingChanges})`, `AI Evolve (${pendingChanges})`)
+                  : l("AI 审阅并归纳新演化边", "Review & Evolve Lineage")}
+              </span>
+            </button>
           </FilterSection>
         </CollapsibleFilterSidebar>
       )}
 
       {/* Center Main Canvas Stage */}
-      <div className="flex-1 min-w-0 h-full overflow-y-auto flex flex-col px-4 sm:px-5 py-4 space-y-3 animate-workbench-in">
+      <div className="flex-1 min-w-0 h-full overflow-y-auto flex flex-col px-4 sm:px-5 py-3.5 space-y-2.5 animate-workbench-in">
         {!isMaximized && (
-          <header className="flex flex-col gap-2.5 border-b border-[var(--border-hairline)] pb-3 sm:flex-row sm:items-center sm:justify-between shrink-0">
-            <div>
-              <h1 className="font-serif-editorial text-2xl sm:text-[24px] font-semibold text-[var(--ink-primary)]">
+          <header className="flex flex-col gap-2 border-b border-[var(--border-hairline)] pb-2.5 sm:flex-row sm:items-center sm:justify-between shrink-0">
+            <div className="min-w-0">
+              <h1 className="font-serif-editorial text-xl sm:text-[22px] font-semibold text-[var(--ink-primary)] truncate">
                 {l("交互式技术演化族谱", "Interactive Lineage Canvas")}
               </h1>
-              <p className="mt-0.5 text-[12.5px] text-[var(--ink-secondary)]">
+              <p className="text-[12px] text-[var(--ink-secondary)] truncate">
                 {l(
-                  "左侧过滤面板可动态裁剪并重绘任意范式/时期/标签子图；支持全屏最大化、时间轴回放与双篇机制对比",
-                  "Prune and re-render focused subgraphs via the left filter panel; supports fullscreen, playback, and pairwise diff"
+                  "随周度入库与 AI 精读动态扩展时间列与因果边；支持子图重绘、历史回放与双篇机制对比",
+                  "Dynamically expands eras and causal edges as weekly harvests & AI monographs evolve"
                 )}
               </p>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 shrink-0">
               <FilterSidebarToggleButton
+                mobileOnly
                 open={filterOpen}
                 onToggle={() => setFilterOpen((v) => !v)}
                 activeCount={activeFilterCount}
@@ -552,7 +725,7 @@ function LineageAtlasInner() {
           {loading || !atlas ? (
             <div className="card-elevated rounded-2xl h-[560px] flex items-center justify-center gap-2 text-xs text-[var(--ink-secondary)]">
               <Loader2 className="h-4 w-4 animate-spin" />
-              {l("正在排布时间—脉络演化画布...", "Rendering interactive lineage canvas...")}
+              {l("正在动态排布时间—脉络演化画布...", "Rendering dynamic lineage canvas...")}
             </div>
           ) : renderedNodes.length === 0 ? (
             <div className="card-elevated rounded-2xl h-[520px] flex flex-col items-center justify-center gap-3 text-center text-xs text-[var(--ink-secondary)] p-6">
@@ -586,7 +759,7 @@ function LineageAtlasInner() {
         </div>
       </div>
 
-      {/* Full-Height 100vh Collapsible Right Sidepanel (Evolution Spine & Pairwise Diff) */}
+      {/* Full-Height 100vh Collapsible Right Sidepanel */}
       <CollapsibleInspector
         open={inspectorOpen}
         onToggle={toggleInspector}
@@ -602,6 +775,7 @@ function LineageAtlasInner() {
           compareNode={compareNode}
           spine={spotlight.spine}
           nodeMap={nodeMap}
+          featuredSpines={atlas?.featured_spines}
           onSelectFocus={(ck) => handleSelectNode(ck, false)}
           onClearCompare={() => setCompareKey(null)}
         />

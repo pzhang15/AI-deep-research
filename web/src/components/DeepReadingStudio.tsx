@@ -36,7 +36,7 @@ import {
   InspectorToggleButton,
   SmoothCollapse,
 } from "./CollapsibleInspector";
-import { MarkdownMath } from "./MarkdownMath";
+import { InlineMathText, MarkdownMath } from "./MarkdownMath";
 
 export function DeepReadingStudio({ canonicalKey }: { canonicalKey: string }) {
   const {
@@ -522,7 +522,9 @@ export function DeepReadingStudio({ canonicalKey }: { canonicalKey: string }) {
                     <strong className="font-mono text-[10.5px] uppercase tracking-wider text-[var(--ink-muted)] mr-2">
                       {l("AI 核心提要", "AI Thesis")}
                     </strong>
-                    <span>{paperThesis(artifact)}</span>
+                    <span>
+                      <InlineMathText text={paperThesis(artifact)} />
+                    </span>
                   </span>
                   <ChevronDown
                     className={`h-4 w-4 shrink-0 text-[var(--ink-secondary)] transition-transform duration-300 ${
@@ -537,19 +539,25 @@ export function DeepReadingStudio({ canonicalKey }: { canonicalKey: string }) {
                       <div className="font-semibold text-[var(--ink-primary)] mb-1">
                         {l("01 · 针对局限", "01 · Bottleneck")}
                       </div>
-                      <p className="text-[var(--ink-secondary)]">{hl.bottleneck}</p>
+                      <p className="text-[var(--ink-secondary)]">
+                        <InlineMathText text={hl.bottleneck} />
+                      </p>
                     </div>
                     <div>
                       <div className="font-semibold text-[var(--ink-primary)] mb-1">
                         {l("02 · 机制增量 Δ", "02 · Mechanism Delta")}
                       </div>
-                      <p className="text-[var(--ink-body)]">{hl.mechanism_delta}</p>
+                      <p className="text-[var(--ink-body)]">
+                        <InlineMathText text={hl.mechanism_delta} />
+                      </p>
                     </div>
                     <div>
                       <div className="font-semibold text-[var(--ink-primary)] mb-1">
                         {l("03 · 实证结论与边界", "03 · Verdict & Limits")}
                       </div>
-                      <p className="text-[var(--ink-secondary)]">{hl.empirical_verdict}</p>
+                      <p className="text-[var(--ink-secondary)]">
+                        <InlineMathText text={hl.empirical_verdict} />
+                      </p>
                     </div>
                   </div>
                 </SmoothCollapse>
@@ -751,7 +759,7 @@ export function DeepReadingStudio({ canonicalKey }: { canonicalKey: string }) {
                     </div>
 
                     <p className="font-serif-editorial text-[16.5px] leading-[1.78] text-[var(--ink-primary)]">
-                      {hl.executive_summary}
+                      <InlineMathText text={hl.executive_summary} />
                     </p>
 
                     <div className="grid grid-cols-1 gap-4 pt-1 md:grid-cols-3 text-[13px] leading-relaxed">
@@ -759,19 +767,25 @@ export function DeepReadingStudio({ canonicalKey }: { canonicalKey: string }) {
                         <div className="font-mono text-[10.5px] uppercase tracking-wider text-[var(--ink-muted)]">
                           {l("01 · 针对局限", "01 · Bottleneck")}
                         </div>
-                        <p className="text-[var(--ink-body)]">{hl.bottleneck}</p>
+                        <p className="text-[var(--ink-body)]">
+                          <InlineMathText text={hl.bottleneck} />
+                        </p>
                       </div>
                       <div className="rounded-xl bg-[var(--bg-subtle)]/70 p-4 space-y-1.5">
                         <div className="font-mono text-[10.5px] uppercase tracking-wider text-[var(--accent-terracotta)]">
                           {l("02 · 机制增量 Δ", "02 · Mechanism Delta")}
                         </div>
-                        <p className="text-[var(--ink-primary)]">{hl.mechanism_delta}</p>
+                        <p className="text-[var(--ink-primary)]">
+                          <InlineMathText text={hl.mechanism_delta} />
+                        </p>
                       </div>
                       <div className="rounded-xl bg-[var(--bg-subtle)]/70 p-4 space-y-1.5">
                         <div className="font-mono text-[10.5px] uppercase tracking-wider text-[var(--ink-muted)]">
                           {l("03 · 实证结论与边界", "03 · Verdict & Limits")}
                         </div>
-                        <p className="text-[var(--ink-body)]">{hl.empirical_verdict}</p>
+                        <p className="text-[var(--ink-body)]">
+                          <InlineMathText text={hl.empirical_verdict} />
+                        </p>
                       </div>
                     </div>
 

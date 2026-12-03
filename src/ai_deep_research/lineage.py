@@ -85,4 +85,14 @@ def recall_and_link_lineage(
             break
 
     session.flush()
+    if len(created) < 3:
+        from ai_deep_research.graph_evolution import discover_semantic_lineage_edges
+
+        sem_edges = discover_semantic_lineage_edges(
+            session,
+            focus_keys={artifact.canonical_key},
+            max_new_edges=max(1, 3 - len(created)),
+        )
+        created.extend(sem_edges)
     return created
+

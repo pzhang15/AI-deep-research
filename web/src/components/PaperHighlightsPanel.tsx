@@ -22,6 +22,7 @@ import {
   RELATION_META,
   ROLE_META,
 } from "@/lib/pillars";
+import { InlineMathText } from "./MarkdownMath";
 
 interface PaperHighlightsPanelProps {
   paper: ArtifactItem | null;
@@ -266,7 +267,7 @@ export function PaperHighlightsPanel({
             {l("AI 重点导读", "AI Executive Summary")}
           </div>
           <p className="text-[13px] leading-[1.74] text-[var(--ink-primary)]">
-            {hl.executive_summary}
+            <InlineMathText text={hl.executive_summary} />
           </p>
         </div>
 
@@ -278,7 +279,7 @@ export function PaperHighlightsPanel({
               <span>{l("针对局限", "Target Bottleneck")}</span>
             </div>
             <p className="pl-5 text-[12.5px] leading-[1.7] text-[var(--ink-body)]">
-              {hl.bottleneck}
+              <InlineMathText text={hl.bottleneck} />
             </p>
           </div>
 
@@ -288,7 +289,7 @@ export function PaperHighlightsPanel({
               <span>{l("核心机制增量 Δ", "Mechanism Delta")}</span>
             </div>
             <p className="pl-5 text-[12.5px] leading-[1.7] text-[var(--ink-primary)]">
-              {hl.mechanism_delta}
+              <InlineMathText text={hl.mechanism_delta} />
             </p>
           </div>
 
@@ -298,7 +299,7 @@ export function PaperHighlightsPanel({
               <span>{l("实证结论与边界", "Empirical Verdict & Limits")}</span>
             </div>
             <p className="pl-5 text-[12.5px] leading-[1.7] text-[var(--ink-body)]">
-              {hl.empirical_verdict}
+              <InlineMathText text={hl.empirical_verdict} />
             </p>
           </div>
         </div>
@@ -339,7 +340,7 @@ export function PaperHighlightsPanel({
                         </span>
                       </div>
                       <p className="text-[11px] text-[var(--ink-secondary)] truncate">
-                        Δ {edgeShortDelta(edge)}
+                        Δ <InlineMathText text={edgeShortDelta(edge)} />
                       </p>
                     </div>
                     <span className="shrink-0 rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--ink-secondary)]">
@@ -368,7 +369,7 @@ export function PaperHighlightsPanel({
                         </span>
                       </div>
                       <p className="text-[11px] text-[var(--ink-secondary)] truncate">
-                        Δ {edgeShortDelta(edge)}
+                        Δ <InlineMathText text={edgeShortDelta(edge)} />
                       </p>
                     </div>
                     <span className="shrink-0 rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--ink-secondary)]">

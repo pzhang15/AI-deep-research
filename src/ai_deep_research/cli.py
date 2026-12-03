@@ -17,13 +17,40 @@ console = Console()
 
 @app.command("init")
 def cmd_init() -> None:
-    """Initialize SQLite/Cloud SQL schema and seed 24 foundational ASI lineage papers."""
+    """Initialize SQLite schema, dynamic Ontology & Lineage graphs, SIMD vectors, and Silver Parquet."""
+    from ai_deep_research.data_engine.lakehouse import refresh_silver_parquet
+    from ai_deep_research.data_engine.vector_store import sync_corpus_vectors
+    from ai_deep_research.graph_evolution import ensure_dynamic_ontology_seeded
+
     init_db()
     with session_scope() as session:
         n_art, n_edge = seed_lineage_data(session)
+        ont_seed = ensure_dynamic_ontology_seeded(session)
+        vec_stats = sync_corpus_vectors(session, allow_cloud_embed=False)
+        session.flush()
+        refresh_silver_parquet(session)
     console.print(
         f"[bold green]Initialized DB[/bold green] at [cyan]{settings.resolved_database_url}[/cyan] "
-        f"(+{n_art} seed papers, +{n_edge} lineage edges)."
+        f"(+{n_art} seed papers, +{n_edge} lineage edges, +{ont_seed.get('nodes_added', 0)} ontology nodes, "
+        f"{vec_stats.get('total_indexed', 0)} vectors synced, Silver Parquet refreshed)."
+    )
+
+
+@app.command("evolve")
+def cmd_evolve() -> None:
+    """Run AI-reviewed weekly Lineage & Ontology graph evolution, concept re-clustering, and summary refresh."""
+    from ai_deep_research.graph_evolution import run_weekly_graph_evolution
+
+    init_db()
+    with session_scope() as session:
+        seed_lineage_data(session)
+        report = run_weekly_graph_evolution(session, trigger_source="cli")
+    console.print(
+        f"[bold green]Graph evolution complete ({report['synthesis_mode']} · {report['week_key']}):[/bold green]\n"
+        f"  AI reviews synthesized : {report['reviewed_papers_count']}\n"
+        f"  Ontology links updated : +{report['linked_papers_updated']} (new concepts: +{report['added_ontology_nodes']}, new concept edges: +{report['added_ontology_edges']})\n"
+        f"  Lineage edges added    : +{report['added_lineage_edges']}\n"
+        f"  Summary                : {report['summary_zh']}"
     )
 
 
@@ -111,11 +138,19 @@ def cmd_mcp() -> None:
 @app.command("qa")
 def cmd_qa() -> None:
     """Run Principia's deterministic 10-invariant Product, Data & WCAG UX QA Audit."""
+    from ai_deep_research.data_engine.lakehouse import query_lakehouse_telemetry, refresh_silver_parquet
+    from ai_deep_research.data_engine.vector_store import sync_corpus_vectors
+    from ai_deep_research.graph_evolution import ensure_dynamic_ontology_seeded
     from ai_deep_research.qa_audit import run_full_qa_audit
 
     init_db()
     with session_scope() as session:
         seed_lineage_data(session)
+        ensure_dynamic_ontology_seeded(session)
+        sync_corpus_vectors(session, allow_cloud_embed=False)
+        session.flush()
+        if not query_lakehouse_telemetry().get("silver_ready"):
+            refresh_silver_parquet(session)
         audit = run_full_qa_audit(session)
 
     table = Table(title=f"Principia 10-Invariant QA Audit ({audit['overall_status']})")

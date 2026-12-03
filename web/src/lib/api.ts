@@ -235,6 +235,32 @@ export interface ConvergenceCell {
   paper_keys: string[];
 }
 
+export interface GraphEvolutionLogItem {
+  id: number;
+  week_key: string;
+  trigger_source: string;
+  synthesis_mode: "llm" | "semantic" | string;
+  reviewed_papers_count: number;
+  added_ontology_nodes: number;
+  added_ontology_edges: number;
+  added_lineage_edges: number;
+  linked_papers_updated: number;
+  headline_zh: string;
+  headline_en: string;
+  summary_zh: string;
+  summary_en: string;
+  created_at: string | null;
+}
+
+export interface GraphEvolutionStatus {
+  current_week: string;
+  ai_ready: boolean;
+  total_ai_reviews: number;
+  pending_ai_reviewed_changes: number;
+  latest_log: GraphEvolutionLogItem | null;
+  history: GraphEvolutionLogItem[];
+}
+
 export interface PulseDashboardResponse {
   granularity: string;
   pillars: string[];
@@ -247,6 +273,7 @@ export interface PulseDashboardResponse {
     highlight_keys: string[];
     top_bridge: { pillar_a: string; pillar_b: string; count: number };
   };
+  evolution?: GraphEvolutionStatus;
   papers_map: Record<string, ArtifactItem>;
   total_tracked: number;
 }
@@ -274,6 +301,8 @@ export interface RadarStats {
   code_backed_count?: number;
   filtered_noise_count: number;
   lineage_edge_count?: number;
+  ontology_node_count?: number;
+  ontology_edge_count?: number;
   hypothesis_count?: number;
   note_count?: number;
   pillar_counts: Record<string, number>;
@@ -392,6 +421,14 @@ export interface EraColumn {
   label_en: string;
 }
 
+export interface FeaturedLineageSpine {
+  key: string;
+  zh: string;
+  en: string;
+  chain: string;
+  pillar?: string;
+}
+
 export interface LineageAtlasResponse {
   eras: EraColumn[];
   nodes: ArtifactItem[];
@@ -407,6 +444,8 @@ export interface LineageAtlasResponse {
       incoming_deltas: LineageEdgeItem[];
     }>;
   } | null;
+  featured_spines?: FeaturedLineageSpine[];
+  evolution?: GraphEvolutionStatus;
 }
 
 export interface WorkbenchSourceItem {
@@ -487,6 +526,7 @@ export interface OntologyNode {
   era_index: number;
   year_hint: string;
   is_modern_synthesis: boolean;
+  source_mode?: "seed" | "ai_evolved" | string;
   name_zh: string;
   name_en: string;
   short_zh: string;
@@ -515,6 +555,16 @@ export interface OntologyEdge {
   relation: "generalizes" | "recombines" | "fixes_bottleneck" | "dual_of";
   delta_zh: string;
   delta_en: string;
+  source_mode?: string;
+}
+
+export interface OntologySpotlightItem {
+  id: string;
+  zh: string;
+  en: string;
+  lane?: string;
+  linked_count?: number;
+  source_mode?: string;
 }
 
 export interface KnowledgeOntologyResponse {
@@ -522,6 +572,8 @@ export interface KnowledgeOntologyResponse {
   lanes: OntologyLane[];
   nodes: OntologyNode[];
   edges: OntologyEdge[];
+  spotlights?: OntologySpotlightItem[];
+  evolution?: GraphEvolutionStatus;
 }
 
 export interface PipelineConfigData {

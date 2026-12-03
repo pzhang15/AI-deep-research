@@ -16,6 +16,7 @@ import {
 import { OntologyEdge, OntologyEra, OntologyLane, OntologyNode } from "@/lib/api";
 import { useWorkbench } from "@/lib/i18n";
 import { themeHex } from "@/lib/pillars";
+import { InlineMathText } from "./MarkdownMath";
 
 export const ONTOLOGY_RELATION_META: Record<
   OntologyEdge["relation"],
@@ -235,11 +236,30 @@ export function OntologyAtlasCanvas({
     setPan({ x: nx, y: ny });
   }, [layout.totalWidth, layout.totalHeight]);
 
-  // Re-fit smoothly whenever filtered subgraph dimensions or fullscreen state changes!
+  // Re-fit smoothly whenever filtered subgraph dimensions, fullscreen state, or sidebar width changes!
   useEffect(() => {
     const t = window.setTimeout(fitToViewport, 45);
     return () => window.clearTimeout(t);
   }, [isMaximized, fitToViewport, activeEras.length, activeLanes.length, nodes.length]);
+
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    let raf = 0;
+    let timer: number | null = null;
+    const ro = new ResizeObserver(() => {
+      if (timer) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        raf = window.requestAnimationFrame(fitToViewport);
+      }, 120);
+    });
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      if (timer) window.clearTimeout(timer);
+      if (raf) window.cancelAnimationFrame(raf);
+    };
+  }, [fitToViewport]);
 
   const handleWheel = useCallback((e: WheelEvent) => {
     e.preventDefault();
@@ -299,23 +319,6 @@ export function OntologyAtlasCanvas({
     );
   }, [nodes, canvasQuery]);
 
-  const flyToNode = useCallback(
-    (id: string) => {
-      const pos = layout.posMap.get(id);
-      const el = viewportRef.current;
-      if (!pos || !el) return;
-      const rect = el.getBoundingClientRect();
-      const targetScale = Math.max(scale, 0.98);
-      setScale(targetScale);
-      setPan({
-        x: rect.width * 0.5 - pos.x * targetScale,
-        y: rect.height * 0.5 - pos.y * targetScale,
-      });
-      onSelectNode(id);
-    },
-    [layout.posMap, onSelectNode, scale]
-  );
-
   const toggleLane = (laneId: string) => {
     setCollapsedLanes((prev) => {
       const next = new Set(prev);
@@ -367,126 +370,75 @@ export function OntologyAtlasCanvas({
       data-rendered-edges={edges.length}
       data-demystify-mode={String(demystifyMode)}
       className={`relative flex flex-col overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] transition-shadow ${
-        isMaximized ? "h-full flex-1 shadow-2xl" : "flex-1 min-h-[540px]"
+        isMaximized ? "h-full flex-1 shadow-2xl" : "flex-1 min-h-[560px]"
       }`}
     >
-      {/* Top Interactive Ontology Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[var(--border-hairline)] bg-[var(--bg-panel)] px-3.5 py-2 text-xs">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="relative flex items-center">
-            <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[var(--ink-muted)]" />
-            <input
-              type="text"
-              value={canvasQuery}
-              onChange={(e) => setCanvasQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && matchedSearchIds.size > 0) {
-                  flyToNode(Array.from(matchedSearchIds)[0]);
-                }
-              }}
-              placeholder={l("画布内定位节点（回车跳转）...", "Fly to node (Enter)...")}
-              className="w-48 sm:w-56 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] py-1 pl-8 pr-2.5 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--ink-primary)] focus:outline-none"
-            />
-          </div>
-
+      {/* Unobtrusive Floating Camera HUD (Top-Right Corner — Zero Visual Intrusion on Canvas) */}
+      <div className="pointer-events-auto absolute right-3 top-3 z-20 flex items-center gap-0.5 rounded-xl border border-[var(--border-strong)]/80 bg-[var(--bg-panel)]/88 px-1.5 py-1 text-xs shadow-sm backdrop-blur-md">
+        {focusId && (
           <button
             type="button"
-            onClick={onToggleDemystify}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors ${
-              demystifyMode
-                ? "border-[var(--accent-terracotta)] bg-[var(--accent-terracotta-soft)] text-[var(--accent-terracotta)]"
-                : "border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
-            }`}
+            onClick={() => onSelectNode(null)}
+            className="mr-1 rounded-md bg-[var(--accent-terracotta-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent-terracotta)] hover:opacity-90"
           >
-            <Sparkles className="h-3 w-3" />
-            <span>{l("聚光 2025+ 合流概念", "Spotlight 2025+")}</span>
+            {l("取消聚焦 ×", "Clear ×")}
           </button>
+        )}
 
-          <span className="hidden xl:inline font-mono text-[11px] text-[var(--ink-muted)]">
-            {l(
-              `当前渲染：${nodes.length} 个节点 · ${edges.length} 条演化边 · ${activeLanes.length} 泳道`,
-              `Rendered: ${nodes.length} nodes · ${edges.length} edges · ${activeLanes.length} lanes`
-            )}
-          </span>
-        </div>
+        <button
+          type="button"
+          onClick={() => zoomStep(0.86)}
+          title={l("缩小", "Zoom out")}
+          className="rounded-md p-1 text-[var(--ink-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)]"
+        >
+          <ZoomOut className="h-3.5 w-3.5" />
+        </button>
+        <span className="w-10 text-center font-mono text-[10px] text-[var(--ink-secondary)]">
+          {Math.round(scale * 100)}%
+        </span>
+        <button
+          type="button"
+          onClick={() => zoomStep(1.16)}
+          title={l("放大", "Zoom in")}
+          className="rounded-md p-1 text-[var(--ink-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)]"
+        >
+          <ZoomIn className="h-3.5 w-3.5" />
+        </button>
 
-        {/* Camera & Fullscreen Controls */}
-        <div className="flex items-center gap-1">
-          {focusId && (
-            <button
-              type="button"
-              onClick={() => onSelectNode(null)}
-              className="mr-1.5 rounded-md border border-[var(--accent-terracotta)]/40 bg-[var(--accent-terracotta-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--accent-terracotta)] hover:opacity-90"
-            >
-              {l("取消聚焦 ×", "Clear Focus ×")}
-            </button>
-          )}
+        <button
+          type="button"
+          onClick={fitToViewport}
+          title={l("适配画布视口 (0)", "Fit to viewport (0)")}
+          className="rounded-md p-1 text-[var(--ink-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)]"
+        >
+          <Scan className="h-3.5 w-3.5" />
+        </button>
 
-          <button
-            type="button"
-            onClick={() => zoomStep(0.86)}
-            title={l("缩小", "Zoom out")}
-            className="rounded-md p-1.5 text-[var(--ink-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)]"
-          >
-            <ZoomOut className="h-3.5 w-3.5" />
-          </button>
-          <span className="w-11 text-center font-mono text-[10.5px] text-[var(--ink-secondary)]">
-            {Math.round(scale * 100)}%
-          </span>
-          <button
-            type="button"
-            onClick={() => zoomStep(1.16)}
-            title={l("放大", "Zoom in")}
-            className="rounded-md p-1.5 text-[var(--ink-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)]"
-          >
-            <ZoomIn className="h-3.5 w-3.5" />
-          </button>
+        <button
+          type="button"
+          onClick={() => setShowMinimap((v) => !v)}
+          title={l("开关导航小地图", "Toggle minimap")}
+          className={`rounded-md p-1 transition-colors ${
+            showMinimap
+              ? "bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-2xs"
+              : "text-[var(--ink-muted)] hover:bg-[var(--bg-surface)]"
+          }`}
+        >
+          <MapIcon className="h-3.5 w-3.5" />
+        </button>
 
-          <button
-            type="button"
-            onClick={fitToViewport}
-            title={l("适配画布视口 (0)", "Fit to viewport (0)")}
-            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] text-[var(--ink-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)]"
-          >
-            <Scan className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">{l("适配", "Fit")}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowMinimap((v) => !v)}
-            title={l("开关导航小地图", "Toggle minimap")}
-            className={`rounded-md p-1.5 transition-colors ${
-              showMinimap
-                ? "bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-2xs"
-                : "text-[var(--ink-muted)] hover:bg-[var(--bg-surface)]"
-            }`}
-          >
-            <MapIcon className="h-3.5 w-3.5" />
-          </button>
-
-          <button
-            type="button"
-            onClick={onToggleMaximize}
-            className={`ml-1 inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors ${
-              isMaximized
-                ? "border-[var(--ink-primary)] bg-[var(--ink-primary)] text-[var(--bg-canvas)]"
-                : "border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--ink-primary)] hover:border-[var(--ink-primary)]"
-            }`}
-          >
-            {isMaximized ? (
-              <>
-                <Minimize2 className="h-3.5 w-3.5" />
-                <span>{l("退出全屏", "Restore")}</span>
-              </>
-            ) : (
-              <>
-                <Maximize2 className="h-3.5 w-3.5" />
-                <span>{l("全屏", "Maximize")}</span>
-              </>
-            )}
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={onToggleMaximize}
+          title={isMaximized ? l("退出全屏 (Esc)", "Restore (Esc)") : l("全屏最大化 (F)", "Maximize (F)")}
+          className={`ml-0.5 inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-medium transition-colors ${
+            isMaximized
+              ? "bg-[var(--ink-primary)] text-[var(--bg-canvas)]"
+              : "text-[var(--ink-primary)] hover:bg-[var(--bg-surface)]"
+          }`}
+        >
+          {isMaximized ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+        </button>
       </div>
 
       {/* Main Interactive Pan/Zoom SVG Stage */}
@@ -957,7 +909,13 @@ export function OntologyAtlasCanvas({
               <strong className="text-[var(--accent-terracotta)] mr-1">
                 {l("去魅：", "Essence:")}
               </strong>
-              {locale === "zh" ? hoveredNode.demystified_zh : hoveredNode.demystified_en}
+              <InlineMathText
+                text={
+                  locale === "zh"
+                    ? hoveredNode.demystified_zh
+                    : hoveredNode.demystified_en
+                }
+              />
             </p>
           </div>
         )}
@@ -1017,7 +975,7 @@ export function OntologyAtlasCanvas({
       </div>
 
       {/* Bottom Temporal Scrubber & Edge Delta Readout */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-2.5 text-xs">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-2 text-xs">
         <div className="flex items-center gap-3">
           <button
             type="button"
@@ -1072,13 +1030,15 @@ export function OntologyAtlasCanvas({
                   : ONTOLOGY_RELATION_META[hoveredEdge.relation].en}
                 ]
               </strong>
-              {locale === "zh" ? hoveredEdge.delta_zh : hoveredEdge.delta_en}
+              <InlineMathText
+                text={locale === "zh" ? hoveredEdge.delta_zh : hoveredEdge.delta_en}
+              />
             </span>
           ) : (
             <span>
               {l(
-                "左侧筛选栏可按家族/时期/关系裁剪并重排整张本体图 · 点击节点展开数学与去魅拆解",
-                "Use the left filter panel to prune & re-layout the ontology subgraph · Click any node for dossier"
+                `${nodes.length} 概念 · ${edges.length} 演化边 · 点击节点展开数学与去魅拆解`,
+                `${nodes.length} concepts · ${edges.length} edges · Click any node for dossier`
               )}
             </span>
           )}

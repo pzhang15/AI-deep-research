@@ -134,13 +134,13 @@ MCP_TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "enqueue_pipeline_action",
-        "description": "Enqueue an asynchronous background worker job on the Mac mini daemon (harvest, enrich, llm_distill, deep_read, or backup) or inspect worker queue status.",
+        "description": "Enqueue an asynchronous background worker job on the Mac mini daemon (harvest, enrich, llm_distill, graph_evolve, deep_read, or backup) or inspect worker queue status.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "job_type": {
                     "type": "string",
-                    "enum": ["status_only", "harvest", "enrich", "llm_distill", "deep_read", "backup"],
+                    "enum": ["status_only", "harvest", "enrich", "llm_distill", "graph_evolve", "deep_read", "backup"],
                     "default": "status_only",
                 },
                 "target_key": {"type": "string", "description": "Required when job_type='deep_read' (e.g. arxiv:2501.00663)"},
@@ -501,6 +501,9 @@ def build_agent_dossier(canonical_key: str) -> dict[str, Any]:
             .order_by(desc(ResearchNote.is_pinned), desc(ResearchNote.updated_at))
         ).all()
 
+        from ai_deep_research.graph_evolution import get_dynamic_ontology_payload
+
+        ont_payload = get_dynamic_ontology_payload(session)
         linked_ontology = [
             {
                 "id": n["id"],
@@ -513,7 +516,7 @@ def build_agent_dossier(canonical_key: str) -> dict[str, Any]:
                 "essence_en": n.get("role_en", ""),
                 "demystify_zh": n.get("demystified_zh", ""),
             }
-            for n in ONTOLOGY_NODES
+            for n in ont_payload["nodes"]
             if art.canonical_key in (n.get("paper_keys") or [])
         ]
 
@@ -601,13 +604,18 @@ def trace_ontology_and_lineage(
     paper_key: str | None = None,
     query: str | None = None,
 ) -> dict[str, Any]:
-    ont_by_id = {n["id"]: n for n in ONTOLOGY_NODES}
+    from ai_deep_research.graph_evolution import get_dynamic_ontology_payload
+
+    ont_payload = get_dynamic_ontology_payload(session)
+    ont_nodes = ont_payload["nodes"]
+    ont_edges = ont_payload["edges"]
+    ont_by_id = {n["id"]: n for n in ont_nodes}
     result: dict[str, Any] = {}
 
     resolved_ont_id = (ontology_id or "").strip()
     if not resolved_ont_id and query:
         ql = query.strip().lower()
-        for n in ONTOLOGY_NODES:
+        for n in ont_nodes:
             hay = f"{n['id']} {n['name_en']} {n['name_zh']} {n.get('role_en', '')} {n.get('role_zh', '')}".lower()
             if ql in hay:
                 resolved_ont_id = n["id"]
@@ -617,7 +625,7 @@ def trace_ontology_and_lineage(
         target = ont_by_id[resolved_ont_id]
         parents_map: dict[str, list[dict[str, Any]]] = defaultdict(list)
         children_map: dict[str, list[dict[str, Any]]] = defaultdict(list)
-        for e in ONTOLOGY_EDGES:
+        for e in ont_edges:
             parents_map[e["to_id"]].append(e)
             children_map[e["from_id"]].append(e)
 
@@ -829,12 +837,20 @@ def render_briefing_markdown(session: Session) -> str:
 
 
 def render_ontology_markdown() -> str:
+    from ai_deep_research.graph_evolution import get_dynamic_ontology_payload
+
+    with session_scope() as session:
+        ont = get_dynamic_ontology_payload(session)
+    eras = ont["eras"]
+    lanes = ont["lanes"]
+    nodes = ont["nodes"]
+    edges = ont["edges"]
     lines = [
-        "# Principia · AI Researcher Tooling & Concept Ontology",
-        f"- **Eras**: `{len(ONTOLOGY_ERAS)}` | **Lanes**: `{len(ONTOLOGY_LANES)}` | **Nodes**: `{len(ONTOLOGY_NODES)}` | **Evolutionary Edges**: `{len(ONTOLOGY_EDGES)}`",
+        "# Principia · AI Researcher Tooling & Concept Ontology (Dynamic)",
+        f"- **Eras**: `{len(eras)}` | **Lanes**: `{len(lanes)}` | **Nodes**: `{len(nodes)}` | **Evolutionary Edges**: `{len(edges)}`",
         "",
     ]
-    for n in ONTOLOGY_NODES:
+    for n in nodes:
         pkeys = ", ".join(f"`{k}`" for k in (n.get("paper_keys") or []))
         lines.append(
             f"## `{n['id']}` — {n['name_zh']} ({n['name_en']})\n"

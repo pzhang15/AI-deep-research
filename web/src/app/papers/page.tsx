@@ -35,7 +35,9 @@ import { getPillarMeta, pillarColor, PILLARS } from "@/lib/pillars";
 import { AIBriefingHero } from "@/components/AIBriefingHero";
 import {
   CollapsibleFilterSidebar,
-  FilterCheckItem,
+  DynamicFilterOption,
+  DynamicMultiSelectDropdown,
+  DynamicSelectDropdown,
   FilterSection,
   FilterSidebarToggleButton,
 } from "@/components/CollapsibleFilterSidebar";
@@ -44,6 +46,7 @@ import {
   InspectorToggleButton,
   SmoothCollapse,
 } from "@/components/CollapsibleInspector";
+import { InlineMathText } from "@/components/MarkdownMath";
 import { PaperHighlightsPanel } from "@/components/PaperHighlightsPanel";
 
 type SortColumn = "date" | "title" | "stream";
@@ -55,15 +58,6 @@ type QuickStatusLens =
   | "bookmarked"
   | "with_notes"
   | "bilingual";
-
-const ERA_LABELS: Array<{ index: number; label: string }> = [
-  { index: 5, label: "2025 Q2+" },
-  { index: 4, label: "2025 Q1" },
-  { index: 3, label: "2024 H2" },
-  { index: 2, label: "2024 H1" },
-  { index: 1, label: "2023" },
-  { index: 0, label: "≤2022" },
-];
 
 export default function PapersWorkbenchPage() {
   const router = useRouter();
@@ -395,9 +389,94 @@ export default function PapersWorkbenchPage() {
     [sourceFacets]
   );
 
+  const statusLensOptions = useMemo<DynamicFilterOption<QuickStatusLens>[]>(
+    () => [
+      { value: "all", label: l("全部入库文献", "All Active Papers"), count: papers.length },
+      {
+        value: "deep_read",
+        label: l("AI 已深度精读", "AI Monograph Ready"),
+        count: papers.filter((p) => p.has_review).length,
+      },
+      {
+        value: "with_code",
+        label: l("附开源训练代码", "Open-Source Code"),
+        count: papers.filter((p) => Boolean(p.github_repo)).length,
+      },
+      {
+        value: "bookmarked",
+        label: l("个人星标收藏", "Bookmarked"),
+        count: papers.filter((p) => p.is_bookmarked).length,
+      },
+      {
+        value: "with_notes",
+        label: l("含个人研究笔记", "With Research Notes"),
+        count: papers.filter((p) => (p.note_count || 0) > 0).length,
+      },
+      {
+        value: "bilingual",
+        label: l("中英双语社区共振", "EN × ZH Resonance"),
+        count: papers.filter((p) => p.is_bilingual).length,
+      },
+    ],
+    [papers, l]
+  );
+
+  const streamOptions = useMemo<DynamicFilterOption<string>[]>(
+    () =>
+      PILLARS.map((p) => ({
+        value: p.id,
+        label: locale === "zh" ? p.shortZh : p.shortEn,
+        count: streamFacets[p.id] || 0,
+        dotColor: pillarColor(p, isDark),
+      })),
+    [locale, streamFacets, isDark]
+  );
+
+  const tagDropdownOptions = useMemo<DynamicFilterOption<string>[]>(
+    () =>
+      visibleSidebarTags.map((tf) => ({
+        value: tf.id,
+        label: `#${locale === "zh" ? tf.zh : tf.en}`,
+        count: tf.count,
+        dotColor: tf.is_custom ? "var(--accent-terracotta)" : undefined,
+      })),
+    [visibleSidebarTags, locale]
+  );
+
+  const sourceOptions = useMemo<DynamicFilterOption<string>[]>(
+    () =>
+      sortedSources.map(([ch, cnt]) => ({
+        value: ch,
+        label: ch,
+        count: cnt,
+      })),
+    [sortedSources]
+  );
+
+  const dynamicEraOptions = useMemo<DynamicFilterOption<number>[]>(() => {
+    const eraNameMap = new Map<number, string>([
+      [0, "≤2022"],
+      [1, "2023"],
+      [2, "2024 H1"],
+      [3, "2024 H2"],
+      [4, "2025 Q1"],
+      [5, "2025 Q2"],
+    ]);
+    papers.forEach((p) => {
+      if (p.era_short) eraNameMap.set(p.era_index, p.era_short);
+    });
+    return Array.from(eraNameMap.entries())
+      .sort((a, b) => b[0] - a[0])
+      .map(([idx, lbl]) => ({
+        value: idx,
+        label: lbl,
+        count: eraFacets[String(idx)] || 0,
+      }));
+  }, [papers, eraFacets]);
+
   return (
     <div className="flex h-full w-full overflow-hidden">
-      {/* 100vh Left Faceted Filter Panel (Matching /lineage & /ontology) */}
+      {/* 100vh Left Collapsible Filter Rail & Dynamic Dropdowns */}
       <CollapsibleFilterSidebar
         open={filterOpen}
         onToggle={() => setFilterOpen((v) => !v)}
@@ -410,7 +489,10 @@ export default function PapersWorkbenchPage() {
         )}
       >
         {/* 1. Full-Text Query */}
-        <FilterSection title={l("全字段关键词检索", "Full-Text Search")}>
+        <FilterSection
+          title={l("全字段关键词检索", "Full-Text Search")}
+          collapsible={false}
+        >
           <div className="relative">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--ink-muted)]" />
             <input
@@ -438,105 +520,85 @@ export default function PapersWorkbenchPage() {
           </div>
         </FilterSection>
 
-        {/* 2. Quick Status Lens */}
-        <FilterSection title={l("文献精读与状态切片", "Status & Lenses")}>
-          {(
-            [
-              { id: "all", zh: "全部入库文献", en: "All Active Papers" },
-              { id: "deep_read", zh: "AI 已深度精读", en: "AI Monograph Ready" },
-              { id: "with_code", zh: "附开源训练代码", en: "Open-Source Code" },
-              { id: "bookmarked", zh: "个人星标收藏", en: "Bookmarked" },
-              { id: "with_notes", zh: "含个人研究笔记", en: "With Research Notes" },
-              { id: "bilingual", zh: "中英双语社区共振", en: "EN × ZH Resonance" },
-            ] as const
-          ).map((st) => (
-            <button
-              key={st.id}
-              type="button"
-              onClick={() => {
-                setStatusLens(st.id);
+        {/* 2. Dynamic Categorical Dropdowns */}
+        <FilterSection title={l("多维分类筛选", "Categorical Facets")}>
+          <div className="space-y-2.5">
+            <DynamicSelectDropdown
+              label={l("文献精读与状态切片", "Status & Lenses")}
+              value={statusLens}
+              options={statusLensOptions}
+              onChange={(next) => {
+                setStatusLens(next);
                 setPageIdx(0);
               }}
-              className={`w-full rounded-lg px-2.5 py-1.5 text-left text-[12px] transition-colors ${
-                statusLens === st.id
-                  ? "bg-[var(--bg-surface)] font-medium text-[var(--ink-primary)] border border-[var(--border-strong)]"
-                  : "text-[var(--ink-body)] hover:bg-[var(--bg-hover)] border border-transparent"
-              }`}
-            >
-              {locale === "zh" ? st.zh : st.en}
-            </button>
-          ))}
-        </FilterSection>
-
-        {/* 3. Research Streams (Multi-Select) */}
-        <FilterSection title={l("研究范式主脉 (多选)", "Research Streams")}>
-          {PILLARS.map((p) => (
-            <FilterCheckItem
-              key={p.id}
-              checked={selectedStreams.includes(p.id)}
-              onToggle={() => toggleArr(selectedStreams, p.id, setSelectedStreams)}
-              label={locale === "zh" ? p.shortZh : p.shortEn}
-              count={streamFacets[p.id] || 0}
-              dotColor={pillarColor(p, isDark)}
             />
-          ))}
-        </FilterSection>
 
-        {/* 4. Mechanism & Custom Filter Tags */}
-        <FilterSection title={l("机制标签与自定义标签", "Mechanism & Custom Tags")}>
-          <input
-            type="text"
-            value={tagQuery}
-            onChange={(e) => setTagQuery(e.target.value)}
-            placeholder={l("过滤标签名称...", "Filter tag list...")}
-            className="mb-1.5 w-full rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1 text-[11px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none"
-          />
-          <div className="max-h-52 overflow-y-auto space-y-1 pr-0.5">
-            {visibleSidebarTags.map((tf) => (
-              <FilterCheckItem
-                key={tf.id}
-                checked={selectedTags.includes(tf.id)}
-                onToggle={() => toggleTagFilter(tf.id)}
-                label={`#${locale === "zh" ? tf.zh : tf.en}`}
-                count={tf.count}
-                dotColor={tf.is_custom ? "var(--accent-terracotta)" : undefined}
+            <DynamicMultiSelectDropdown
+              label={l("研究范式主脉", "Research Streams")}
+              selected={selectedStreams}
+              options={streamOptions}
+              onToggleValue={(v) => toggleArr(selectedStreams, v, setSelectedStreams)}
+              onSetValues={(next) => {
+                setSelectedStreams(next);
+                setPageIdx(0);
+              }}
+              placeholder={l("全部研究脉络 (5)", "All Streams (5)")}
+            />
+
+            <DynamicMultiSelectDropdown
+              label={l("机制标签与自定义标签", "Mechanism & Custom Tags")}
+              selected={selectedTags}
+              options={tagDropdownOptions}
+              onToggleValue={toggleTagFilter}
+              onSetValues={(next) => {
+                setSelectedTags(next);
+                setPageIdx(0);
+              }}
+              searchable
+              placeholder={l(
+                `全部标签 (${tagDropdownOptions.length})`,
+                `All Tags (${tagDropdownOptions.length})`
+              )}
+            />
+
+            {sourceOptions.length > 0 && (
+              <DynamicMultiSelectDropdown
+                label={l("采集来源渠道", "Source Channels")}
+                selected={selectedSources}
+                options={sourceOptions}
+                onToggleValue={(v) => toggleArr(selectedSources, v, setSelectedSources)}
+                onSetValues={(next) => {
+                  setSelectedSources(next);
+                  setPageIdx(0);
+                }}
+                placeholder={l(
+                  `全部渠道 (${sourceOptions.length})`,
+                  `All Channels (${sourceOptions.length})`
+                )}
               />
-            ))}
+            )}
+
+            <DynamicMultiSelectDropdown
+              label={l("发表时期", "Publication Period")}
+              selected={selectedEras}
+              options={dynamicEraOptions}
+              onToggleValue={(v) => toggleArr(selectedEras, v, setSelectedEras)}
+              onSetValues={(next) => {
+                setSelectedEras(next);
+                setPageIdx(0);
+              }}
+              placeholder={l(
+                `全部时期 (${dynamicEraOptions.length})`,
+                `All Periods (${dynamicEraOptions.length})`
+              )}
+            />
           </div>
-        </FilterSection>
-
-        {/* 5. Source Origin Channels */}
-        {sortedSources.length > 0 && (
-          <FilterSection title={l("采集来源渠道 (多选)", "Source Channels")}>
-            {sortedSources.map(([ch, cnt]) => (
-              <FilterCheckItem
-                key={ch}
-                checked={selectedSources.includes(ch)}
-                onToggle={() => toggleArr(selectedSources, ch, setSelectedSources)}
-                label={ch}
-                count={cnt}
-              />
-            ))}
-          </FilterSection>
-        )}
-
-        {/* 6. Publication Eras */}
-        <FilterSection title={l("发表时期 (多选)", "Publication Period")}>
-          {ERA_LABELS.map((er) => (
-            <FilterCheckItem
-              key={er.index}
-              checked={selectedEras.includes(er.index)}
-              onToggle={() => toggleArr(selectedEras, er.index, setSelectedEras)}
-              label={er.label}
-              count={eraFacets[String(er.index)] || 0}
-            />
-          ))}
         </FilterSection>
       </CollapsibleFilterSidebar>
 
       {/* Center High-Density Data Table Stage */}
       <div className="flex-1 min-w-0 h-full overflow-y-auto">
-        <div className="mx-auto max-w-[1520px] px-4 sm:px-6 py-4 space-y-3.5 animate-workbench-in pb-12">
+        <div className="mx-auto max-w-[1520px] px-4 sm:px-6 py-4 space-y-3 animate-workbench-in pb-12">
           {/* Top Bar */}
           <header className="flex flex-col gap-2.5 border-b border-[var(--border-hairline)] pb-3 lg:flex-row lg:items-center lg:justify-between">
             <div>
@@ -553,6 +615,7 @@ export default function PapersWorkbenchPage() {
 
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <FilterSidebarToggleButton
+                mobileOnly
                 open={filterOpen}
                 onToggle={() => setFilterOpen((v) => !v)}
                 activeCount={activeFilterCount}
@@ -590,37 +653,6 @@ export default function PapersWorkbenchPage() {
               />
             </div>
           </header>
-
-          {/* Active Filter Pill Strip (When Filters Applied) */}
-          {activeFilterCount > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5 text-xs">
-              <span className="font-mono text-[11px] text-[var(--ink-muted)]">
-                {l("已启用筛选：", "Active filters:")}
-              </span>
-              {selectedTags.map((tg) => {
-                const meta = tagFacets.find((x) => x.id === tg);
-                const lbl = meta ? (locale === "zh" ? meta.zh : meta.en) : tg;
-                return (
-                  <button
-                    key={tg}
-                    type="button"
-                    onClick={() => toggleTagFilter(tg)}
-                    className="inline-flex items-center gap-1 rounded-md bg-[var(--accent-terracotta-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent-terracotta)]"
-                  >
-                    <span>#{lbl}</span>
-                    <X className="h-2.5 w-2.5" />
-                  </button>
-                );
-              })}
-              <button
-                type="button"
-                onClick={clearAllFilters}
-                className="text-[11px] font-medium text-[var(--ink-secondary)] hover:text-[var(--accent-terracotta)] underline underline-offset-3 ml-1"
-              >
-                {l("清除全部", "Clear all")}
-              </button>
-            </div>
-          )}
 
           {/* Optional Smooth Collapsible AI Field Synthesis Drawer */}
           <SmoothCollapse open={showBriefingDrawer}>
@@ -893,7 +925,7 @@ export default function PapersWorkbenchPage() {
                           {/* Col 5: Concise Core Thesis */}
                           <td className="py-3.5 px-3 hidden md:table-cell">
                             <p className="text-[12.5px] leading-[1.6] text-[var(--ink-body)] line-clamp-2 max-w-md">
-                              {paperThesis(it)}
+                              <InlineMathText text={paperThesis(it)} />
                             </p>
                           </td>
 

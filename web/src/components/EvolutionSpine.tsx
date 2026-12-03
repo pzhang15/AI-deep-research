@@ -2,9 +2,15 @@
 
 import Link from "next/link";
 import { ArrowUpRight, BookOpen, GitCompare, Sparkles, X } from "lucide-react";
-import { ArtifactItem, LineageEdgeItem, paperHref } from "@/lib/api";
+import {
+  ArtifactItem,
+  FeaturedLineageSpine,
+  LineageEdgeItem,
+  paperHref,
+} from "@/lib/api";
 import { useWorkbench } from "@/lib/i18n";
 import { getPillarMeta, pillarColor, RELATION_META } from "@/lib/pillars";
+import { InlineMathText } from "./MarkdownMath";
 
 export interface SpineStep {
   role: "ancestor" | "focus" | "descendant";
@@ -12,38 +18,12 @@ export interface SpineStep {
   incomingDeltas: LineageEdgeItem[];
 }
 
-const EXEMPLAR_SPOTLIGHTS = [
-  {
-    key: "arxiv:2501.00663",
-    zh: "测试期神经长期记忆主线",
-    en: "Test-Time Neural Long-Term Memory",
-    chain: "Mamba / AlgoDistill → TTT / Gated DeltaNet → Titans",
-  },
-  {
-    key: "arxiv:2502.16982",
-    zh: "矩阵谱正交优化主线",
-    en: "Matrix Spectral Orthogonal Optimization",
-    chain: "μP / VeLO → SOAP → Muon",
-  },
-  {
-    key: "arxiv:2503.14476",
-    zh: "可验证强化学习与抗熵坍缩主线",
-    en: "Verifiable RL & Entropy Control",
-    chain: "ARC-AGI → DeepSeek-R1 → DAPO",
-  },
-  {
-    key: "arxiv:2505.22954",
-    zh: "程序搜索与代码自演化主线",
-    en: "Program Search & Self-Modifying Agents",
-    chain: "FunSearch → AI Scientist → Darwin Gödel",
-  },
-];
-
 export function EvolutionSpine({
   focusNode,
   compareNode,
   spine,
   nodeMap,
+  featuredSpines = [],
   onSelectFocus,
   onClearCompare,
 }: {
@@ -51,6 +31,7 @@ export function EvolutionSpine({
   compareNode: ArtifactItem | null;
   spine: SpineStep[];
   nodeMap: Map<string, ArtifactItem>;
+  featuredSpines?: FeaturedLineageSpine[];
   onSelectFocus: (canonicalKey: string | null) => void;
   onClearCompare: () => void;
 }) {
@@ -67,7 +48,6 @@ export function EvolutionSpine({
   } = useWorkbench();
   const isDark = resolvedTheme === "dark";
 
-  // Pairwise Mechanism Diff Mode (Shift + Click second node)
   if (focusNode && compareNode) {
     const hlA = paperHighlights(focusNode);
     const hlB = paperHighlights(compareNode);
@@ -97,7 +77,6 @@ export function EvolutionSpine({
         </div>
 
         <div className="p-4 space-y-4 text-xs">
-          {/* Header Badges */}
           <div className="grid grid-cols-2 gap-3">
             {[focusNode, compareNode].map((item, idx) => (
               <div
@@ -125,7 +104,6 @@ export function EvolutionSpine({
             ))}
           </div>
 
-          {/* Dimension 1: Bottleneck */}
           <div className="space-y-1.5">
             <div className="font-semibold text-[var(--ink-primary)]">
               {l("01 · 针对局限对比", "01 · Target Bottleneck")}
@@ -136,7 +114,7 @@ export function EvolutionSpine({
                   {focusNode.short_moniker}：
                 </strong>
                 <span className="text-[var(--ink-body)] leading-relaxed">
-                  {hlA.bottleneck}
+                  <InlineMathText text={hlA.bottleneck} />
                 </span>
               </div>
               <div className="border-t border-[var(--border-hairline)] pt-2">
@@ -144,13 +122,12 @@ export function EvolutionSpine({
                   {compareNode.short_moniker}：
                 </strong>
                 <span className="text-[var(--ink-body)] leading-relaxed">
-                  {hlB.bottleneck}
+                  <InlineMathText text={hlB.bottleneck} />
                 </span>
               </div>
             </div>
           </div>
 
-          {/* Dimension 2: Mechanism Delta */}
           <div className="space-y-1.5">
             <div className="font-semibold text-[var(--ink-primary)]">
               {l("02 · 核心机制差异", "02 · Core Mechanism Delta")}
@@ -161,7 +138,7 @@ export function EvolutionSpine({
                   {focusNode.short_moniker}：
                 </strong>
                 <span className="text-[var(--ink-body)] leading-relaxed">
-                  {hlA.mechanism_delta}
+                  <InlineMathText text={hlA.mechanism_delta} />
                 </span>
               </div>
               <div className="border-t border-[var(--border-hairline)] pt-2">
@@ -169,13 +146,12 @@ export function EvolutionSpine({
                   {compareNode.short_moniker}：
                 </strong>
                 <span className="text-[var(--ink-body)] leading-relaxed">
-                  {hlB.mechanism_delta}
+                  <InlineMathText text={hlB.mechanism_delta} />
                 </span>
               </div>
             </div>
           </div>
 
-          {/* Dimension 3: Empirical Verdict */}
           <div className="space-y-1.5">
             <div className="font-semibold text-[var(--ink-primary)]">
               {l("03 · 实证表现与边界", "03 · Empirical Verdict & Trade-offs")}
@@ -186,7 +162,7 @@ export function EvolutionSpine({
                   {focusNode.short_moniker}：
                 </strong>
                 <span className="text-[var(--ink-body)] leading-relaxed">
-                  {hlA.empirical_verdict}
+                  <InlineMathText text={hlA.empirical_verdict} />
                 </span>
               </div>
               <div className="border-t border-[var(--border-hairline)] pt-2">
@@ -194,7 +170,7 @@ export function EvolutionSpine({
                   {compareNode.short_moniker}：
                 </strong>
                 <span className="text-[var(--ink-body)] leading-relaxed">
-                  {hlB.empirical_verdict}
+                  <InlineMathText text={hlB.empirical_verdict} />
                 </span>
               </div>
             </div>
@@ -226,29 +202,31 @@ export function EvolutionSpine({
           </p>
         </div>
 
-        <div className="space-y-2 border-t border-[var(--border-hairline)] pt-4">
-          <div className="font-mono text-[10.5px] uppercase tracking-wider text-[var(--ink-muted)]">
-            {l("典型演化主线一键聚焦", "Featured Lineage Spines")}
+        {featuredSpines.length > 0 && (
+          <div className="space-y-2 border-t border-[var(--border-hairline)] pt-4">
+            <div className="font-mono text-[10.5px] uppercase tracking-wider text-[var(--ink-muted)]">
+              {l("动态高中心度演化主线", "Dynamic Featured Spines")}
+            </div>
+            {featuredSpines.map((ex) => {
+              if (!nodeMap.has(ex.key)) return null;
+              return (
+                <button
+                  key={ex.key}
+                  type="button"
+                  onClick={() => onSelectFocus(ex.key)}
+                  className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-3 text-left hover:border-[var(--accent-terracotta)] hover:bg-[var(--bg-hover)] transition-colors space-y-1"
+                >
+                  <div className="text-xs font-semibold text-[var(--ink-primary)]">
+                    {locale === "zh" ? ex.zh : ex.en}
+                  </div>
+                  <div className="font-mono text-[10.5px] text-[var(--ink-secondary)]">
+                    {ex.chain}
+                  </div>
+                </button>
+              );
+            })}
           </div>
-          {EXEMPLAR_SPOTLIGHTS.map((ex) => {
-            if (!nodeMap.has(ex.key)) return null;
-            return (
-              <button
-                key={ex.key}
-                type="button"
-                onClick={() => onSelectFocus(ex.key)}
-                className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-3 text-left hover:border-[var(--accent-terracotta)] hover:bg-[var(--bg-hover)] transition-colors space-y-1"
-              >
-                <div className="text-xs font-semibold text-[var(--ink-primary)]">
-                  {locale === "zh" ? ex.zh : ex.en}
-                </div>
-                <div className="font-mono text-[10.5px] text-[var(--ink-secondary)]">
-                  {ex.chain}
-                </div>
-              </button>
-            );
-          })}
-        </div>
+        )}
       </div>
     );
   }
@@ -309,10 +287,10 @@ export function EvolutionSpine({
                           </span>
                         </div>
                         <div className="mt-0.5 font-semibold text-[var(--ink-primary)]">
-                          Δ {edgeShortDelta(ed)}
+                          Δ <InlineMathText text={edgeShortDelta(ed)} />
                         </div>
                         <p className="mt-0.5 text-[11px] text-[var(--ink-body)]">
-                          {edgeFullDelta(ed)}
+                          <InlineMathText text={edgeFullDelta(ed)} />
                         </p>
                       </div>
                     );
@@ -375,7 +353,9 @@ export function EvolutionSpine({
                 </h3>
 
                 <p className="mt-1 text-xs leading-relaxed text-[var(--ink-body)]">
-                  {isFocus ? focusHl.mechanism_delta : paperThesis(node)}
+                  <InlineMathText
+                    text={isFocus ? focusHl.mechanism_delta : paperThesis(node)}
+                  />
                 </p>
 
                 <div className="mt-2.5 flex items-center justify-between pt-1 text-[11px]">

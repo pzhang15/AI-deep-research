@@ -283,6 +283,17 @@ def run_deep_dive(
 
     review.vault_path = _export_vault_note(artifact, review)
     recall_and_link_lineage(session, artifact, tex_text=bundle.full_tex, citations=bundle.citations)
+    try:
+        from ai_deep_research.graph_evolution import run_weekly_graph_evolution
+
+        run_weekly_graph_evolution(
+            session,
+            trigger_source="ai_deep_read",
+            focus_keys={artifact.canonical_key},
+        )
+    except Exception as exc:
+        logger.warning("Incremental graph evolution after deep-read skipped: %s", exc)
     ensure_research_briefings(session)
     session.flush()
     return artifact, review
+

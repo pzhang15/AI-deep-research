@@ -378,7 +378,10 @@ def run_full_qa_audit(
         ):
             dangling_lineage.append({"from": edge.from_key, "to": edge.to_key})
 
-    valid_ont_ids = {n["id"] for n in ONTOLOGY_NODES}
+    from ai_deep_research.models import OntologyConceptEdge, OntologyConceptNode
+
+    db_ont_ids = set(session.scalars(select(OntologyConceptNode.id)).all())
+    valid_ont_ids = ({n["id"] for n in ONTOLOGY_NODES} | db_ont_ids)
     dangling_ont: list[dict[str, str]] = []
     for oedge in ONTOLOGY_EDGES:
         if (
@@ -387,6 +390,14 @@ def run_full_qa_audit(
             or oedge["to_id"] not in valid_ont_ids
         ):
             dangling_ont.append({"from": oedge["from_id"], "to": oedge["to_id"]})
+    if db_ont_ids:
+        for dbedge in session.scalars(select(OntologyConceptEdge)).all():
+            if (
+                dbedge.from_id == dbedge.to_id
+                or dbedge.from_id not in db_ont_ids
+                or dbedge.to_id not in db_ont_ids
+            ):
+                dangling_ont.append({"from": dbedge.from_id, "to": dbedge.to_id})
 
     invariants.append(
         {

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, BookOpen, GitFork, Loader2, RefreshCw } from "lucide-react";
+import { ArrowRight, BookOpen, GitFork, Loader2, RefreshCw, Sparkles } from "lucide-react";
 import { apiFetch, ArtifactItem, paperHref, PulseDashboardResponse } from "@/lib/api";
 import { useWorkbench } from "@/lib/i18n";
 import { getPillarMeta } from "@/lib/pillars";
@@ -10,6 +10,7 @@ import {
   CollapsibleInspector,
   InspectorToggleButton,
 } from "@/components/CollapsibleInspector";
+import { InlineMathText } from "@/components/MarkdownMath";
 import { TopicStreamgraph } from "@/components/TopicStreamgraph";
 import { SubtopicMomentumMatrix } from "@/components/SubtopicMomentumMatrix";
 
@@ -29,6 +30,7 @@ export default function WeeklyPulseDashboardPage() {
   const [pulse, setPulse] = useState<PulseDashboardResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
+  const [evolving, setEvolving] = useState(false);
 
   const [selectedBucketKey, setSelectedBucketKey] = useState<string | null>(null);
   const [selectedPillar, setSelectedPillar] = useState<string | null>(null);
@@ -65,6 +67,18 @@ export default function WeeklyPulseDashboardPage() {
       window.dispatchEvent(new CustomEvent("observatory:refresh"));
     } finally {
       setSyncing(false);
+    }
+  };
+
+  const handleEvolveGraphs = async () => {
+    if (evolving) return;
+    setEvolving(true);
+    try {
+      await apiFetch("/api/ontology/evolve", { method: "POST" });
+      await loadPulse(granularity);
+      window.dispatchEvent(new CustomEvent("observatory:refresh"));
+    } finally {
+      setEvolving(false);
     }
   };
 
@@ -216,6 +230,20 @@ export default function WeeklyPulseDashboardPage() {
 
               <button
                 type="button"
+                disabled={evolving}
+                onClick={handleEvolveGraphs}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--accent-terracotta)]/45 bg-[var(--accent-terracotta-soft)] px-3 py-1.5 font-medium text-[var(--accent-terracotta)] hover:opacity-90 transition-opacity disabled:opacity-50"
+              >
+                <Sparkles className={`h-3.5 w-3.5 ${evolving ? "animate-pulse" : ""}`} />
+                <span>
+                  {evolving
+                    ? l("归纳演化中...", "Evolving...")
+                    : l("AI 归纳周度图谱", "AI Evolve Graphs")}
+                </span>
+              </button>
+
+              <button
+                type="button"
                 disabled={syncing}
                 onClick={handleSyncFeeds}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-[var(--ink-body)] hover:border-[var(--ink-primary)] transition-colors disabled:opacity-50"
@@ -245,7 +273,7 @@ export default function WeeklyPulseDashboardPage() {
                       {digestCopy.headline}
                     </div>
                     <p className="text-[13px] leading-relaxed text-[var(--ink-body)]">
-                      {digestCopy.summary}
+                      <InlineMathText text={digestCopy.summary} />
                     </p>
                   </div>
                   <Link
@@ -350,7 +378,7 @@ export default function WeeklyPulseDashboardPage() {
                     </Link>
 
                     <p className="text-xs leading-relaxed text-[var(--ink-body)] line-clamp-2">
-                      {paperThesis(p)}
+                      <InlineMathText text={paperThesis(p)} />
                     </p>
 
                     <div className="flex items-center justify-between pt-1 text-[11px]">

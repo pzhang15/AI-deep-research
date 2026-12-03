@@ -67,20 +67,19 @@ def get_research_pulse(
         # Build time buckets
         buckets: list[dict[str, Any]] = []
         if granularity == "era":
-            era_defs = [
-                (0, "≤2022", "2019–2022", "2019–2022"),
-                (1, "2023", "2023 全年", "2023"),
-                (2, "2024 H1", "2024 上半年", "2024 H1"),
-                (3, "2024 H2", "2024 下半年", "2024 H2"),
-                (4, "2025 Q1", "2025 一季度", "2025 Q1"),
-                (5, "2025 Q2+", "2025 二季度至今", "2025 Q2+"),
-            ]
+            from ai_deep_research.briefing import build_dynamic_era_catalog
+
             bucket_items: dict[int, list[dict[str, Any]]] = defaultdict(list)
             for dt, it in dated_items:
                 e_idx, _, _, _ = classify_era_bucket(dt, it["arxiv_id"])
                 bucket_items[e_idx].append(it)
 
-            for idx, short_lbl, zh_lbl, en_lbl in era_defs:
+            era_defs = build_dynamic_era_catalog(set(bucket_items.keys()))
+            for era_meta in era_defs:
+                idx = era_meta["index"]
+                short_lbl = era_meta["short"]
+                zh_lbl = era_meta["label"]
+                en_lbl = era_meta["label_en"]
                 b_list = bucket_items[idx]
                 by_p = {pid: 0 for pid in PILLAR_ORDER}
                 by_s = {s["id"]: 0 for s in SUBTOPIC_CATALOG}
@@ -250,21 +249,42 @@ def get_research_pulse(
             for _, it in reversed(dated_items[-6:])
         ]
 
+        from ai_deep_research.graph_evolution import get_graph_evolution_status
+
+        evolution_status = get_graph_evolution_status(session)
+        latest_evo = evolution_status.get("latest_log")
+
         digest = {
             "zh": {
-                "headline": f"近期研究重心加速向{rising_zh}聚集",
+                "headline": (
+                    latest_evo["headline_zh"]
+                    if latest_evo and latest_evo.get("synthesis_mode") == "llm" and latest_evo.get("headline_zh")
+                    else f"近期研究重心加速向{rising_zh}聚集"
+                ),
                 "summary": (
-                    f"当前文献库共追踪 {len(serialized)} 篇底层研究。"
-                    f"在最近观察周期内，{top_rising[0]['label_zh']}与{top_rising[1]['label_zh']}呈现最高活跃度，"
-                    f"同时跨脉络交叉信号集中出现在高频共现区域（点击任意潮汐流带或矩阵热力格可在右侧检视对应代表文献）。"
+                    latest_evo["summary_zh"]
+                    if latest_evo and latest_evo.get("synthesis_mode") == "llm" and latest_evo.get("summary_zh")
+                    else (
+                        f"当前文献库共追踪 {len(serialized)} 篇底层研究。"
+                        f"在最近观察周期内，{top_rising[0]['label_zh']}与{top_rising[1]['label_zh']}呈现最高活跃度，"
+                        f"同时跨脉络交叉信号集中出现在高频共现区域（点击任意潮汐流带或矩阵热力格可在右侧检视对应代表文献）。"
+                    )
                 ),
             },
             "en": {
-                "headline": f"Research Momentum Concentrating Around {rising_en}",
+                "headline": (
+                    latest_evo["headline_en"]
+                    if latest_evo and latest_evo.get("synthesis_mode") == "llm" and latest_evo.get("headline_en")
+                    else f"Research Momentum Concentrating Around {rising_en}"
+                ),
                 "summary": (
-                    f"Across {len(serialized)} tracked fundamental works, recent windows show the strongest momentum in "
-                    f"{top_rising[0]['label_en']} and {top_rising[1]['label_en']}, accompanied by intensifying cross-stream bridges. "
-                    f"Select any stream ribbon or matrix cell to inspect the underlying papers in the right drawer."
+                    latest_evo["summary_en"]
+                    if latest_evo and latest_evo.get("synthesis_mode") == "llm" and latest_evo.get("summary_en")
+                    else (
+                        f"Across {len(serialized)} tracked fundamental works, recent windows show the strongest momentum in "
+                        f"{top_rising[0]['label_en']} and {top_rising[1]['label_en']}, accompanied by intensifying cross-stream bridges. "
+                        f"Select any stream ribbon or matrix cell to inspect the underlying papers in the right drawer."
+                    )
                 ),
             },
             "highlight_keys": newest_keys,
@@ -278,6 +298,8 @@ def get_research_pulse(
             "subtopic_momentum": subtopic_rows,
             "convergence_matrix": convergence_cells,
             "digest": digest,
+            "evolution": evolution_status,
             "papers_map": papers_map,
             "total_tracked": len(serialized),
         }
+

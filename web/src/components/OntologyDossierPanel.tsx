@@ -25,7 +25,7 @@ import {
 } from "@/lib/api";
 import { useWorkbench } from "@/lib/i18n";
 import { themeHex } from "@/lib/pillars";
-import { DisplayEquationBlock } from "./MarkdownMath";
+import { DisplayEquationBlock, InlineMathText } from "./MarkdownMath";
 import { ONTOLOGY_RELATION_META } from "./OntologyAtlasCanvas";
 
 export interface OntologyNeighborLink {
@@ -161,14 +161,18 @@ export function OntologyDossierPanel({
           <h2 className="font-serif-editorial text-lg font-semibold leading-snug text-[var(--ink-primary)]">
             {name}
           </h2>
-          <p className="mt-1 text-xs text-[var(--ink-secondary)]">{subtitle}</p>
+          <p className="mt-1 text-xs text-[var(--ink-secondary)]">
+            <InlineMathText text={subtitle} />
+          </p>
         </div>
 
         <div className="flex items-center justify-between gap-2 pt-1">
           {node.is_modern_synthesis ? (
             <span className="inline-flex items-center gap-1 rounded-md bg-[var(--accent-terracotta-soft)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--accent-terracotta)]">
               <Sparkles className="h-3 w-3" />
-              {l("现代多脉合流概念", "Modern Multi-Root Synthesis")}
+              {node.source_mode === "ai_evolved"
+                ? l("AI 周度演化新节点", "AI-Evolved Synthesis")
+                : l("现代多脉合流概念", "Modern Multi-Root Synthesis")}
             </span>
           ) : (
             <span className="inline-flex items-center gap-1 rounded-md bg-[var(--bg-subtle)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--ink-secondary)]">
@@ -205,17 +209,19 @@ export function OntologyDossierPanel({
           <span>{l("本质去魅 · 经典思想拆解", "Essence Demystified")}</span>
         </div>
         <p className="text-[12.5px] leading-relaxed text-[var(--ink-primary)]">
-          {demystified}
+          <InlineMathText text={demystified} />
         </p>
       </div>
 
       {/* 3. Canonical Mathematical Form */}
-      <div>
-        <DisplayEquationBlock
-          latex={node.formula}
-          label={l("标准数学形式 / 更新算子", "Canonical Equation / Update Operator")}
-        />
-      </div>
+      {node.formula && (
+        <div>
+          <DisplayEquationBlock
+            latex={node.formula}
+            label={l("标准数学形式 / 更新算子", "Canonical Equation / Update Operator")}
+          />
+        </div>
+      )}
 
       {/* 4. Role, Properties, Why Important, Limitations */}
       <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 space-y-4 text-xs">
@@ -223,7 +229,9 @@ export function OntologyDossierPanel({
           <h3 className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[var(--ink-secondary)]">
             {l("核心作用与机理解释", "Core Role & Mechanism")}
           </h3>
-          <p className="text-[12.5px] leading-relaxed text-[var(--ink-body)]">{role}</p>
+          <p className="text-[12.5px] leading-relaxed text-[var(--ink-body)]">
+            <InlineMathText text={role} />
+          </p>
         </div>
 
         <div className="border-t border-[var(--border-hairline)] pt-3 space-y-2">
@@ -237,7 +245,9 @@ export function OntologyDossierPanel({
                 className="flex items-start gap-2 text-[12px] leading-relaxed text-[var(--ink-body)]"
               >
                 <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent-terracotta)]" />
-                <span>{prop}</span>
+                <span>
+                  <InlineMathText text={prop} />
+                </span>
               </li>
             ))}
           </ul>
@@ -248,7 +258,7 @@ export function OntologyDossierPanel({
             {l("为什么重要 · 历史支点", "Why It Matters · Historical Fulcrum")}
           </h3>
           <p className="text-[12.5px] leading-relaxed text-[var(--ink-body)]">
-            {whyImportant}
+            <InlineMathText text={whyImportant} />
           </p>
         </div>
 
@@ -258,7 +268,7 @@ export function OntologyDossierPanel({
             <span>{l("固有边界与下游演进推力", "Bottleneck & Evolutionary Motivation")}</span>
           </h3>
           <p className="text-[12.5px] leading-relaxed text-[var(--ink-body)]">
-            {limitations}
+            <InlineMathText text={limitations} />
           </p>
         </div>
       </div>
@@ -302,7 +312,9 @@ export function OntologyDossierPanel({
                     </span>
                   </div>
                   <p className="text-[11.5px] leading-relaxed text-[var(--ink-secondary)]">
-                    {locale === "zh" ? edge.delta_zh : edge.delta_en}
+                    <InlineMathText
+                      text={locale === "zh" ? edge.delta_zh : edge.delta_en}
+                    />
                   </p>
                 </button>
               );
@@ -350,7 +362,9 @@ export function OntologyDossierPanel({
                     </span>
                   </div>
                   <p className="text-[11.5px] leading-relaxed text-[var(--ink-secondary)]">
-                    {locale === "zh" ? edge.delta_zh : edge.delta_en}
+                    <InlineMathText
+                      text={locale === "zh" ? edge.delta_zh : edge.delta_en}
+                    />
                   </p>
                 </button>
               );

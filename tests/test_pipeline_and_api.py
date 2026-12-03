@@ -1214,6 +1214,67 @@ def test_v90_parallel_agent_surface_mcp_qa_and_eval_suite(isolated_db, tmp_path,
     assert ev["tracks"]["qa_fault_detection"]["fault_detection_recall"] == 1.0
 
 
+def test_dynamic_graph_evolution_and_ontology_persistence(isolated_db):
+    from datetime import UTC, datetime
+    from ai_deep_research.models import DeepReview
+    from ai_deep_research.worker import enqueue_pipeline_job, execute_single_queued_job
+
+    client = TestClient(app)
+
+    # Insert a 2026 H2 AI-reviewed paper and verify dynamic era column expansion + semantic linking
+    with session_scope() as session:
+        art = TechArtifact(
+            canonical_key="arxiv:2609.04242",
+            arxiv_id="2609.04242",
+            artifact_type="paper",
+            title="Spectral Fast-Weight Titans: Continual Orthogonal Memory at Test Time",
+            short_moniker="Spectral-Titans",
+            primary_url="https://arxiv.org/abs/2609.04242",
+            primary_pillar="P1_architecture_extensions",
+            subtopic="测试期记忆与快权重",
+            summary_text=(
+                "We unify Titans test-time fast-weight neural memory with Muon Newton-Schulz "
+                "spectral orthogonalization to eliminate long-horizon plasticity rank collapse."
+            ),
+            total_score=91.0,
+            published_at=datetime(2026, 9, 15, tzinfo=UTC),
+        )
+        session.add(art)
+        session.flush()
+        session.add(
+            DeepReview(
+                artifact_id=art.id,
+                review_mode="ai_synthesized",
+                deconstruction_md="结合快权重 $(k_t, v_t)$ 与 Newton-Schulz 正交化。",
+                critique_md="显存降低 30%。",
+                synthesis_md="连接了 Titans 与 Muon。",
+            )
+        )
+        enqueue_pipeline_job(session, "graph_evolve", {"trigger": "test_weekly"})
+
+    job_out = execute_single_queued_job()
+    assert job_out is not None and job_out["status"] == "completed"
+
+    ont_res = client.get("/api/ontology")
+    assert ont_res.status_code == 200
+    ont = ont_res.json()
+    assert len(ont["nodes"]) >= 24
+    assert len(ont["spotlights"]) >= 4
+    assert ont["evolution"]["latest_log"] is not None
+
+    evolve_res = client.post("/api/lineage/evolve")
+    assert evolve_res.status_code == 200
+    lin = evolve_res.json()
+    assert any(er["short"] == "2026 H2" for er in lin["eras"])
+    assert len(lin["featured_spines"]) >= 2
+    assert any(
+        e["to_key"] == "arxiv:2609.04242" for e in lin["edges"]
+    )
+
+    stats = client.get("/api/radar/stats").json()
+    assert stats["ontology_node_count"] >= 24
+
+
 
 
 

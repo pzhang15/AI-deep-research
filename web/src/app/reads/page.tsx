@@ -17,6 +17,7 @@ import { apiFetch, ArtifactItem, paperHref, PapersFeedResponse } from "@/lib/api
 import { useWorkbench } from "@/lib/i18n";
 import { getPillarMeta } from "@/lib/pillars";
 import { SmoothCollapse } from "@/components/CollapsibleInspector";
+import { InlineMathText } from "@/components/MarkdownMath";
 
 export default function DeepReadsLibraryPage() {
   const { l, paperTitle, paperSubtopic, paperHighlights } = useWorkbench();
@@ -123,7 +124,7 @@ export default function DeepReadsLibraryPage() {
                         </h3>
 
                         <p className="text-[13px] leading-[1.7] text-[var(--ink-body)] line-clamp-3">
-                          {hl.executive_summary}
+                          <InlineMathText text={hl.executive_summary} />
                         </p>
                       </div>
 

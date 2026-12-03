@@ -153,7 +153,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     { href: "/", label: l("周度态势", "Weekly Pulse"), icon: BarChart3 },
     { href: "/papers", label: l("文献工作台", "Papers"), icon: Library, badge: stats?.total_kept },
     { href: "/lineage", label: l("演化族谱", "Lineage"), icon: GitFork, badge: stats?.lineage_edge_count },
-    { href: "/ontology", label: l("方法论本体", "Ontology"), icon: Network, badge: 24 },
+    { href: "/ontology", label: l("方法论本体", "Ontology"), icon: Network, badge: stats?.ontology_node_count },
     { href: "/reads", label: l("深度精读", "Deep Reads"), icon: BookOpen, badge: stats?.reviewed_count },
     { href: "/notes", label: l("研究笔记", "Notes"), icon: NotebookPen, badge: stats?.note_count },
     {
@@ -172,7 +172,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Left Workbench Rail (Smooth cubic-bezier width transition) */}
       <aside
         style={{ width: collapsed ? "60px" : "236px" }}
-        className="flex h-screen shrink-0 flex-col border-r border-[var(--border-hairline)] bg-[var(--bg-panel)] transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] overflow-hidden"
+        className="flex h-screen shrink-0 flex-col border-r border-[var(--border-hairline)] bg-[var(--bg-panel)] will-change-[width] transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] overflow-hidden"
       >
         {/* macOS Tauri Overlay Traffic-Lights Drag Safe Region */}
         {tauriShell && (
@@ -185,25 +185,37 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Masthead */}
         <div
           data-tauri-drag-region
-          className="flex h-13 shrink-0 items-center justify-between px-3.5 border-b border-[var(--border-hairline)]/60"
+          className="flex h-13 shrink-0 items-center justify-between px-3 border-b border-[var(--border-hairline)]/60"
         >
           <Link
             href="/"
-            className={`flex items-baseline gap-2 overflow-hidden whitespace-nowrap transition-[opacity,max-width] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-              collapsed ? "max-w-0 opacity-0 pointer-events-none" : "max-w-[160px] opacity-100"
+            className={`flex items-center gap-2 overflow-hidden whitespace-nowrap transition-[opacity,max-width] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              collapsed ? "max-w-0 opacity-0 pointer-events-none" : "max-w-[172px] opacity-100"
             }`}
           >
-            <span className="font-serif-editorial text-[17px] font-semibold tracking-tight text-[var(--ink-primary)]">
-              Principia
+            {/* Modern Principia Orbital-Prism Brand Mark */}
+            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[7px] bg-[#191816] shadow-xs ring-1 ring-[#E07A56]/35">
+              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none">
+                <circle cx="12" cy="12" r="8.5" stroke="#E07A56" strokeWidth="1.4" strokeOpacity="0.9" />
+                <ellipse cx="12" cy="12" rx="8.2" ry="3.4" transform="rotate(-32 12 12)" stroke="#F5F1E6" strokeWidth="1.25" strokeOpacity="0.92" />
+                <ellipse cx="12" cy="12" rx="8.2" ry="3.4" transform="rotate(32 12 12)" stroke="#E07A56" strokeWidth="1.2" strokeOpacity="0.85" />
+                <polygon points="12,8.3 15.2,10.2 15.2,13.8 12,15.7 8.8,13.8 8.8,10.2" fill="#F29B76" fillOpacity="0.9" stroke="#FFF8EC" strokeWidth="0.7" />
+              </svg>
             </span>
-            <span className="text-[11px] text-[var(--ink-secondary)]">
-              {tauriShell ? "Desktop" : l("研究台", "Workbench")}
+            <span className="flex items-baseline gap-1.5">
+              <span className="font-serif-editorial text-[16.5px] font-semibold tracking-tight text-[var(--ink-primary)]">
+                Principia
+              </span>
+              <span className="text-[10.5px] text-[var(--ink-secondary)]">
+                {tauriShell ? "Desktop" : l("研究台", "Studio")}
+              </span>
             </span>
           </Link>
           <button
             type="button"
             onClick={() => setCollapsed((v) => !v)}
-            className="rounded-md p-1.5 text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)] transition-colors shrink-0"
+            className="rounded-md p-1.5 text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)] transition-colors shrink-0 mx-auto"
+            style={collapsed ? undefined : { marginInline: 0 }}
             title={collapsed ? l("展开导航栏", "Expand sidebar") : l("收起导航栏", "Collapse sidebar")}
           >
             {collapsed ? (

@@ -371,10 +371,11 @@ def execute_single_queued_job(database_url: str | None = None) -> dict[str, Any]
                     cfg = apply_preset_to_config(cfg, str(payload["scale_profile"]))
                 src_filter = set(payload["source_ids"]) if payload.get("source_ids") else None
                 result = run_radar_ingestion(session, source_ids_filter=src_filter, pipeline_cfg=cfg)
-                # Chain enrichment & async AI distillation automatically
+                # Chain enrichment, async AI distillation & dynamic graph evolution automatically
                 enqueue_pipeline_job(session, "enrich", {"limit": 60}, priority=40)
                 if llm_client.is_vertex_ready:
                     enqueue_pipeline_job(session, "llm_distill", {"limit": 15}, priority=35)
+                enqueue_pipeline_job(session, "graph_evolve", {"trigger": "weekly_harvest"}, priority=30)
             elif job_type == "enrich":
                 result = run_multi_dimensional_enrichment(
                     session, limit=int(payload.get("limit") or 60)
@@ -388,11 +389,18 @@ def execute_single_queued_job(database_url: str | None = None) -> dict[str, Any]
                 )
                 refresh_silver_parquet(session)
                 sync_corpus_vectors(session, allow_cloud_embed=True)
+                enqueue_pipeline_job(session, "graph_evolve", {"trigger": "llm_distill"}, priority=30)
             elif job_type == "deep_read":
                 target_key = str(payload.get("canonical_key") or "")
-                rev = run_deep_dive(session, target_key)
+                _art, rev = run_deep_dive(session, target_key)
                 result = {"canonical_key": target_key, "review_id": rev.id}
                 invalidate_corpus_caches()
+            elif job_type == "graph_evolve":
+                from ai_deep_research.graph_evolution import run_weekly_graph_evolution
+
+                result = run_weekly_graph_evolution(
+                    session, trigger_source=str(payload.get("trigger") or "worker")
+                )
             elif job_type == "backup":
                 result = export_vault_and_offhost_backup(session)
             else:

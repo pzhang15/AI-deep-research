@@ -7,6 +7,7 @@ import { paperHref, ResearchBriefingData } from "@/lib/api";
 import { useWorkbench } from "@/lib/i18n";
 import { getPillarMeta, PILLARS } from "@/lib/pillars";
 import { SmoothCollapse } from "./CollapsibleInspector";
+import { InlineMathText } from "./MarkdownMath";
 
 interface AIBriefingHeroProps {
   briefing: ResearchBriefingData | null;
@@ -111,7 +112,7 @@ export function AIBriefingHero({
           <SmoothCollapse open={!collapsed}>
             <div className="space-y-5 pt-2">
               <p className="max-w-4xl text-[13.5px] leading-[1.8] text-[var(--ink-body)]">
-                {briefing.executive_summary}
+                <InlineMathText text={briefing.executive_summary} />
               </p>
 
               {briefing.threads.length > 0 && (
@@ -130,7 +131,7 @@ export function AIBriefingHero({
                         </h3>
                       </div>
                       <p className="text-[12.5px] leading-[1.7] text-[var(--ink-body)]">
-                        {th.synthesis}
+                        <InlineMathText text={th.synthesis} />
                       </p>
                       {th.cited_keys.length > 0 && (
                         <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
@@ -174,7 +175,9 @@ export function AIBriefingHero({
                         <span className="font-semibold text-[var(--ink-primary)]">
                           {tn.tension}：
                         </span>
-                        <span>{tn.detail}</span>
+                        <span>
+                          <InlineMathText text={tn.detail} />
+                        </span>
                         {tn.cited_keys.length > 0 && (
                           <span className="ml-1.5 inline-flex flex-wrap gap-1.5 font-mono text-[10.5px]">
                             {tn.cited_keys.map((ck) => {

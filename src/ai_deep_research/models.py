@@ -254,3 +254,77 @@ class PipelineJob(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class OntologyConceptNode(Base):
+    """Dynamically persisted & AI-evolvable Methodology/Tooling Ontology Node."""
+
+    __tablename__ = "ontology_concept_nodes"
+
+    id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    lane: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    era_index: Mapped[int] = mapped_column(Integer, default=4, index=True, nullable=False)
+    year_hint: Mapped[str] = mapped_column(String(64), default="2025+", nullable=False)
+    is_modern_synthesis: Mapped[bool] = mapped_column(Boolean, default=False, index=True, nullable=False)
+    source_mode: Mapped[str] = mapped_column(String(32), default="seed", index=True, nullable=False)  # seed|ai_evolved
+
+    name_zh: Mapped[str] = mapped_column(String(512), nullable=False)
+    name_en: Mapped[str] = mapped_column(String(512), nullable=False)
+    short_zh: Mapped[str] = mapped_column(String(160), nullable=False)
+    short_en: Mapped[str] = mapped_column(String(160), nullable=False)
+    subtitle_zh: Mapped[str] = mapped_column(String(512), default="", nullable=False)
+    subtitle_en: Mapped[str] = mapped_column(String(512), default="", nullable=False)
+    formula: Mapped[str] = mapped_column(Text, default="", nullable=False)
+
+    demystified_zh: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    demystified_en: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    role_zh: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    role_en: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    properties_zh_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    properties_en_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    why_important_zh: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    why_important_en: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    limitations_zh: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    limitations_en: Mapped[str] = mapped_column(Text, default="", nullable=False)
+
+    paper_keys_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+
+class OntologyConceptEdge(Base):
+    """Dynamically persisted directed operator edge in the AI Tooling & Concept Ontology."""
+
+    __tablename__ = "ontology_concept_edges"
+    __table_args__ = (UniqueConstraint("from_id", "to_id", "relation", name="uq_ontology_concept_edge"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    from_id: Mapped[str] = mapped_column(String(128), index=True, nullable=False)
+    to_id: Mapped[str] = mapped_column(String(128), index=True, nullable=False)
+    relation: Mapped[str] = mapped_column(String(64), default="generalizes", nullable=False)
+    delta_zh: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    delta_en: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    source_mode: Mapped[str] = mapped_column(String(32), default="seed", nullable=False)  # seed|ai_evolved
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class GraphEvolutionLog(Base):
+    """Audit & synthesis changelog of weekly/periodic AI-reviewed knowledge graph reorganizations."""
+
+    __tablename__ = "graph_evolution_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    week_key: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
+    trigger_source: Mapped[str] = mapped_column(String(64), default="manual", nullable=False)
+    synthesis_mode: Mapped[str] = mapped_column(String(32), default="semantic", nullable=False)  # llm|semantic
+    reviewed_papers_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    added_ontology_nodes: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    added_ontology_edges: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    added_lineage_edges: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    linked_papers_updated: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    headline_zh: Mapped[str] = mapped_column(String(512), default="", nullable=False)
+    headline_en: Mapped[str] = mapped_column(String(512), default="", nullable=False)
+    summary_zh: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    summary_en: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    delta_details_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+

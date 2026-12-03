@@ -22,28 +22,39 @@ import {
   ResearchNoteItem,
 } from "@/lib/api";
 import { useWorkbench } from "@/lib/i18n";
-import { getPillarMeta, PILLARS } from "@/lib/pillars";
+import { getPillarMeta, pillarColor, PILLARS } from "@/lib/pillars";
+import {
+  CollapsibleFilterSidebar,
+  DynamicFilterOption,
+  DynamicMultiSelectDropdown,
+  DynamicSelectDropdown,
+  FilterSection,
+  FilterSidebarToggleButton,
+} from "@/components/CollapsibleFilterSidebar";
 import {
   CollapsibleInspector,
   InspectorToggleButton,
 } from "@/components/CollapsibleInspector";
-import { MarkdownMath } from "@/components/MarkdownMath";
+import { InlineMathText, MarkdownMath } from "@/components/MarkdownMath";
 
 export default function ResearchNotesOverviewPage() {
   const {
     locale,
+    resolvedTheme,
     inspectorOpen,
     setInspectorOpen,
     toggleInspector,
     l,
   } = useWorkbench();
+  const isDark = resolvedTheme === "dark";
 
   const [notes, setNotes] = useState<ResearchNoteItem[]>([]);
   const [allTags, setAllTags] = useState<Array<{ tag: string; count: number }>>([]);
   const [loading, setLoading] = useState(true);
 
+  const [filterOpen, setFilterOpen] = useState(true);
   const [filterScope, setFilterScope] = useState<string>("all"); // all | pinned | standalone | P1..P5
-  const [activeTag, setActiveTag] = useState<string | null>(null);
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState<number | null>(null);
 
@@ -103,6 +114,22 @@ export default function ResearchNotesOverviewPage() {
     loadNotes();
   }, [loadNotes]);
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (e.key === "[") {
+        e.preventDefault();
+        setFilterOpen((v) => !v);
+      } else if (e.key === "]") {
+        e.preventDefault();
+        toggleInspector();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [toggleInspector]);
+
   const filteredNotes = useMemo(() => {
     const q = search.trim().toLowerCase();
     return notes.filter((n) => {
@@ -114,14 +141,16 @@ export default function ResearchNotesOverviewPage() {
       ) {
         return false;
       }
-      if (activeTag && !n.tags.includes(activeTag)) return false;
+      if (selectedTags.length > 0 && !selectedTags.every((tg) => n.tags.includes(tg))) {
+        return false;
+      }
       if (q) {
         const hay = `${n.title} ${n.content_md} ${n.anchor_quote} ${n.tags.join(" ")} ${n.paper?.title || ""} ${n.paper?.short_moniker || ""}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [notes, filterScope, activeTag, search]);
+  }, [notes, filterScope, selectedTags, search]);
 
   const selectedNote = useMemo(
     () => notes.find((n) => n.id === selectedId) || null,
@@ -202,36 +231,144 @@ export default function ResearchNotesOverviewPage() {
     setTagInput("");
   };
 
+  const activeFilterCount =
+    (search.trim() ? 1 : 0) +
+    (filterScope !== "all" ? 1 : 0) +
+    selectedTags.length;
+
+  const resetNoteFilters = () => {
+    setSearch("");
+    setFilterScope("all");
+    setSelectedTags([]);
+  };
+
+  const scopeOptions = useMemo<DynamicFilterOption<string>[]>(
+    () => [
+      { value: "all", label: l("全部研究笔记", "All Notes"), count: notes.length },
+      {
+        value: "pinned",
+        label: l("置顶重点笔记", "Pinned Notes"),
+        count: notes.filter((n) => n.is_pinned).length,
+      },
+      {
+        value: "standalone",
+        label: l("独立综述随笔", "Standalone Notes"),
+        count: notes.filter((n) => n.canonical_key === null).length,
+      },
+      ...PILLARS.map((p) => ({
+        value: p.id,
+        label: locale === "zh" ? p.shortZh : p.shortEn,
+        count: notes.filter((n) => n.paper?.primary_pillar === p.id).length,
+        dotColor: pillarColor(p, isDark),
+      })),
+    ],
+    [notes, locale, isDark, l]
+  );
+
+  const noteTagOptions = useMemo<DynamicFilterOption<string>[]>(
+    () =>
+      allTags.map((t) => ({
+        value: t.tag,
+        label: `#${t.tag}`,
+        count: t.count,
+      })),
+    [allTags]
+  );
+
   return (
     <div className="flex h-full w-full overflow-hidden">
-      {/* Left/Center Notes Overview Scrollable Stage */}
+      {/* 100vh Left Collapsible Filter Rail & Dynamic Dropdowns */}
+      <CollapsibleFilterSidebar
+        open={filterOpen}
+        onToggle={() => setFilterOpen((v) => !v)}
+        onReset={resetNoteFilters}
+        activeFilterCount={activeFilterCount}
+        title={l("笔记检索过滤栏", "Notes Filter")}
+        subtitle={l(
+          `匹配 ${filteredNotes.length} / 总计 ${notes.length} 条`,
+          `Matched ${filteredNotes.length} / ${notes.length} notes`
+        )}
+      >
+        <FilterSection
+          title={l("正文与引文检索", "Keyword Search")}
+          collapsible={false}
+        >
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--ink-muted)]" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={l("检索笔记、公式、关联论文...", "Search notes, formulas...")}
+              className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] py-1.5 pl-8 pr-7 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent-terracotta)] focus:outline-none"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch("")}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            )}
+          </div>
+        </FilterSection>
+
+        <FilterSection title={l("多维分类筛选", "Categorical Facets")}>
+          <div className="space-y-2.5">
+            <DynamicSelectDropdown
+              label={l("归属范围与脉络", "Scope & Stream")}
+              value={filterScope}
+              options={scopeOptions}
+              onChange={setFilterScope}
+            />
+
+            {noteTagOptions.length > 0 && (
+              <DynamicMultiSelectDropdown
+                label={l("笔记主题标签", "Note Tags")}
+                selected={selectedTags}
+                options={noteTagOptions}
+                onToggleValue={(tg) =>
+                  setSelectedTags((prev) =>
+                    prev.includes(tg) ? prev.filter((x) => x !== tg) : [...prev, tg]
+                  )
+                }
+                onSetValues={setSelectedTags}
+                searchable
+                placeholder={l(
+                  `全部标签 (${noteTagOptions.length})`,
+                  `All Tags (${noteTagOptions.length})`
+                )}
+              />
+            )}
+          </div>
+        </FilterSection>
+      </CollapsibleFilterSidebar>
+
+      {/* Center Notes Overview Scrollable Stage */}
       <div className="flex-1 min-w-0 h-full overflow-y-auto">
-        <div className="mx-auto max-w-[1200px] px-5 sm:px-8 py-6 space-y-6 animate-workbench-in">
+        <div className="mx-auto max-w-[1200px] px-5 sm:px-8 py-5 space-y-5 animate-workbench-in">
           {/* Header */}
-          <header className="flex flex-col gap-3 border-b border-[var(--border-hairline)] pb-4 lg:flex-row lg:items-center lg:justify-between">
+          <header className="flex flex-col gap-3 border-b border-[var(--border-hairline)] pb-3.5 lg:flex-row lg:items-center lg:justify-between">
             <div>
-              <h1 className="font-serif-editorial text-2xl sm:text-[26px] font-semibold text-[var(--ink-primary)]">
+              <h1 className="font-serif-editorial text-2xl sm:text-[25px] font-semibold text-[var(--ink-primary)]">
                 {l("研究笔记总览", "Research Notes Overview")}
               </h1>
-              <p className="mt-0.5 text-[13px] text-[var(--ink-secondary)]">
+              <p className="mt-0.5 text-[12.5px] text-[var(--ink-secondary)]">
                 {l(
-                  "汇总你在深度精读中摘录的公式批注、批判审视与跨论文综述随笔",
-                  "All reading annotations, mathematical critiques, and cross-paper synthesis notes in one place"
+                  "汇总你在深度精读与方法论本体中摘录的公式批注、批判审视与跨论文综述随笔",
+                  "All reading annotations, mathematical critiques, and cross-paper synthesis notes"
                 )}
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5 text-xs">
-              <div className="relative w-full sm:w-56">
-                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--ink-muted)]" />
-                <input
-                  type="text"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder={l("检索笔记、标签、关联论文...", "Search notes, tags, papers...")}
-                  className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] py-1.5 pl-8 pr-3 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent-terracotta)] focus:outline-none"
-                />
-              </div>
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <FilterSidebarToggleButton
+                mobileOnly
+                open={filterOpen}
+                onToggle={() => setFilterOpen((v) => !v)}
+                activeCount={activeFilterCount}
+              />
 
               <button
                 type="button"
@@ -248,76 +385,6 @@ export default function ResearchNotesOverviewPage() {
               />
             </div>
           </header>
-
-          {/* Filter Strip */}
-          <div className="space-y-2.5">
-            <div className="flex flex-wrap items-center gap-1.5 text-xs">
-              {(
-                [
-                  { id: "all", label: l(`全部 (${notes.length})`, `All (${notes.length})`) },
-                  { id: "pinned", label: l("置顶重点", "Pinned") },
-                  { id: "standalone", label: l("独立综述随笔", "Standalone Notes") },
-                ] as const
-              ).map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  onClick={() => setFilterScope(f.id)}
-                  className={`rounded-full px-2.5 py-1 transition-colors ${
-                    filterScope === f.id
-                      ? "bg-[var(--ink-primary)] font-medium text-[var(--bg-canvas)]"
-                      : "text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
-                  }`}
-                >
-                  {f.label}
-                </button>
-              ))}
-
-              <span className="mx-1 text-[var(--border-strong)]">|</span>
-
-              {PILLARS.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() =>
-                    setFilterScope((prev) => (prev === p.id ? "all" : p.id))
-                  }
-                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 transition-colors ${
-                    filterScope === p.id
-                      ? "bg-[var(--ink-primary)] font-medium text-[var(--bg-canvas)]"
-                      : "text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]"
-                  }`}
-                >
-                  <span
-                    className="h-1.5 w-1.5 rounded-full"
-                    style={{ backgroundColor: p.hex }}
-                  />
-                  <span>{locale === "zh" ? p.shortZh : p.shortEn}</span>
-                </button>
-              ))}
-            </div>
-
-            {allTags.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                {allTags.map((t) => (
-                  <button
-                    key={t.tag}
-                    type="button"
-                    onClick={() =>
-                      setActiveTag((prev) => (prev === t.tag ? null : t.tag))
-                    }
-                    className={`rounded-md px-2 py-0.5 transition-colors ${
-                      activeTag === t.tag
-                        ? "bg-[var(--accent-terracotta)]/15 font-medium text-[var(--accent-terracotta)] border border-[var(--accent-terracotta)]/35"
-                        : "bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
-                    }`}
-                  >
-                    #{t.tag} <span className="opacity-65">({t.count})</span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
 
           {/* Notes Masonry / Cards Grid */}
           {loading ? (
@@ -340,6 +407,10 @@ export default function ResearchNotesOverviewPage() {
               {filteredNotes.map((n) => {
                 const isSelected = n.id === selectedId;
                 const pm = n.paper ? getPillarMeta(n.paper.primary_pillar) : null;
+                const previewSnippet = (n.content_md || "")
+                  .replace(/^#{1,4}\s+/gm, "")
+                  .replace(/^>\s*/gm, "")
+                  .trim();
                 return (
                   <article
                     key={n.id}
@@ -388,12 +459,16 @@ export default function ResearchNotesOverviewPage() {
 
                       {n.anchor_quote && (
                         <blockquote className="border-l-2 border-[var(--accent-terracotta)] bg-[var(--bg-subtle)]/65 px-3 py-1.5 rounded-r text-[11.5px] leading-relaxed text-[var(--ink-secondary)] line-clamp-2">
-                          {n.anchor_quote}
+                          <InlineMathText text={n.anchor_quote} />
                         </blockquote>
                       )}
 
                       <p className="text-[13px] leading-[1.72] text-[var(--ink-body)] line-clamp-4 whitespace-pre-line">
-                        {n.content_md || l("点击右侧编辑器补充笔记正文…", "Click to write note content…")}
+                        {previewSnippet ? (
+                          <InlineMathText text={previewSnippet} />
+                        ) : (
+                          l("点击右侧编辑器补充笔记正文…", "Click to write note content…")
+                        )}
                       </p>
                     </div>
 

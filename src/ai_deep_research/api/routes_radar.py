@@ -135,7 +135,13 @@ def radar_stats():
             entry["top_scores"] = scs[:8]
             del entry["scores"]
 
+        from ai_deep_research.graph_evolution import ensure_dynamic_ontology_seeded
         from ai_deep_research.ingestors.radar import get_effective_sources
+        from ai_deep_research.models import OntologyConceptEdge, OntologyConceptNode
+
+        ensure_dynamic_ontology_seeded(session)
+        ont_node_count = len(session.scalars(select(OntologyConceptNode.id)).all())
+        ont_edge_count = len(session.scalars(select(OntologyConceptEdge.id)).all())
 
         eff_sources = get_effective_sources(session)
         enabled_sources_count = sum(1 for s in eff_sources if s.get("enabled", True))
@@ -152,6 +158,8 @@ def radar_stats():
             "code_backed_count": len(code_backed),
             "filtered_noise_count": len(filtered),
             "lineage_edge_count": edge_count,
+            "ontology_node_count": ont_node_count,
+            "ontology_edge_count": ont_edge_count,
             "hypothesis_count": hyp_count,
             "note_count": note_count,
             "pillar_counts": pillar_counts,

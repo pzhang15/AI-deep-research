@@ -17,6 +17,7 @@ import {
 import { ArtifactItem, EraColumn, LineageEdgeItem, paperHref } from "@/lib/api";
 import { useWorkbench } from "@/lib/i18n";
 import { getPillarMeta, pillarColor, PILLARS, RELATION_META } from "@/lib/pillars";
+import { InlineMathText } from "./MarkdownMath";
 
 interface MetroLineageCanvasProps {
   eras: EraColumn[];
@@ -272,11 +273,30 @@ export function MetroLineageCanvas({
     [layout.posMap, scale, onSelectNode]
   );
 
-  // Auto-fit on mount, Maximize toggle, AND whenever filtered subgraph dimensions change!
+  // Auto-fit on mount, Maximize toggle, sidebar resize, AND whenever filtered subgraph dimensions change!
   useEffect(() => {
     const id = setTimeout(() => fitToViewport(), 40);
     return () => clearTimeout(id);
   }, [isMaximized, fitToViewport, activeEras.length, nodes.length]);
+
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    let raf = 0;
+    let timer: number | null = null;
+    const ro = new ResizeObserver(() => {
+      if (timer) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        raf = window.requestAnimationFrame(fitToViewport);
+      }, 120);
+    });
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      if (timer) window.clearTimeout(timer);
+      if (raf) window.cancelAnimationFrame(raf);
+    };
+  }, [fitToViewport]);
 
   // Native non-passive wheel listener for smooth cursor-centered zoom
   useEffect(() => {
@@ -350,18 +370,6 @@ export function MetroLineageCanvas({
     });
   };
 
-  const quickSearchMatches = useMemo(() => {
-    const q = canvasQuery.trim().toLowerCase();
-    if (!q) return [];
-    return timeFilteredNodes
-      .filter((n) =>
-        `${n.short_moniker} ${n.title} ${n.title_zh} ${n.subtopic} ${n.subtopic_en}`
-          .toLowerCase()
-          .includes(q)
-      )
-      .slice(0, 6);
-  }, [canvasQuery, timeFilteredNodes]);
-
   const hasSpotlight = Boolean((focusKey || compareKey) && relevantKeys.size > 0);
 
   const zoomStep = (mult: number) => {
@@ -396,148 +404,83 @@ export function MetroLineageCanvas({
       data-rendered-nodes={nodes.length}
       data-rendered-edges={edges.length}
       data-rendered-eras={activeEras.length}
-      className="card-elevated rounded-2xl overflow-hidden flex flex-col h-full"
+      className="relative card-elevated rounded-2xl overflow-hidden flex flex-col h-full"
     >
-      {/* Top Interactive Canvas Control Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[var(--border-hairline)] bg-[var(--bg-panel)] px-4 py-2 text-xs">
-        {/* Left: In-Canvas Spotlight Search & Legend */}
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--ink-muted)]" />
-            <input
-              type="text"
-              value={canvasQuery}
-              onChange={(e) => setCanvasQuery(e.target.value)}
-              placeholder={l("定位站点 (如 Titans)...", "Jump to node...")}
-              className="w-44 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] py-1 pl-8 pr-2.5 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent-terracotta)] focus:outline-none"
-            />
-            {quickSearchMatches.length > 0 && (
-              <div className="absolute left-0 top-full mt-1 z-30 w-64 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-1 shadow-xl">
-                {quickSearchMatches.map((m) => (
-                  <button
-                    key={m.canonical_key}
-                    type="button"
-                    onClick={() => {
-                      setCanvasQuery("");
-                      flyToNode(m.canonical_key);
-                    }}
-                    className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-[var(--bg-hover)]"
-                  >
-                    <span className="font-medium text-[var(--ink-primary)] truncate">
-                      {m.short_moniker}
-                    </span>
-                    <span className="font-mono text-[10px] text-[var(--ink-muted)]">
-                      {m.published_ym}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <div className="hidden xl:flex items-center gap-3 text-[11px] text-[var(--ink-secondary)]">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-[2px] w-3.5 bg-[var(--ink-secondary)]" />
-              {l("延续/合流", "Extends/Unifies")}
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-[2px] w-3.5 border-t-2 border-dashed border-[var(--accent-terracotta)]" />
-              {l("跨脉嫁接", "Cross-Bridge")}
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-[2px] w-3.5 border-t-2 border-dotted border-[#D6685E]" />
-              {l("范式争鸣", "Challenges")}
-            </span>
-          </div>
-        </div>
-
-        {/* Right: Clear Focus, Zoom, Fit-to-View & Fullscreen Maximize */}
-        <div className="flex items-center gap-1">
-          {(focusKey || compareKey) && (
-            <button
-              type="button"
-              onClick={() => {
-                onSelectNode(null, false);
-                onSetCompare(null);
-              }}
-              className="mr-1.5 rounded-md border border-[var(--accent-terracotta)]/40 bg-[var(--accent-terracotta-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--accent-terracotta)] hover:opacity-90"
-            >
-              {l("取消聚焦 ×", "Clear Focus ×")}
-            </button>
-          )}
-
+      {/* Unobtrusive Floating Camera HUD (Top-Right Corner — Zero Visual Intrusion on Canvas) */}
+      <div className="pointer-events-auto absolute right-3 top-3 z-20 flex items-center gap-0.5 rounded-xl border border-[var(--border-strong)]/80 bg-[var(--bg-panel)]/88 px-1.5 py-1 text-xs shadow-sm backdrop-blur-md">
+        {(focusKey || compareKey) && (
           <button
             type="button"
-            onClick={() => zoomStep(0.86)}
-            title={l("缩小", "Zoom out")}
-            className="rounded-md p-1.5 text-[var(--ink-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)]"
+            onClick={() => {
+              onSelectNode(null, false);
+              onSetCompare(null);
+            }}
+            className="mr-1 rounded-md bg-[var(--accent-terracotta-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent-terracotta)] hover:opacity-90"
           >
-            <ZoomOut className="h-3.5 w-3.5" />
+            {l("取消聚焦 ×", "Clear ×")}
           </button>
-          <span className="w-11 text-center font-mono text-[10.5px] text-[var(--ink-secondary)]">
-            {Math.round(scale * 100)}%
-          </span>
-          <button
-            type="button"
-            onClick={() => zoomStep(1.16)}
-            title={l("放大", "Zoom in")}
-            className="rounded-md p-1.5 text-[var(--ink-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)]"
-          >
-            <ZoomIn className="h-3.5 w-3.5" />
-          </button>
+        )}
 
-          <button
-            type="button"
-            id="lineage-fit-btn"
-            onClick={fitToViewport}
-            title={l("适配画布视口 (0)", "Fit to viewport (0)")}
-            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] text-[var(--ink-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)]"
-          >
-            <Scan className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">{l("适配", "Fit")}</span>
-          </button>
+        <button
+          type="button"
+          onClick={() => zoomStep(0.86)}
+          title={l("缩小", "Zoom out")}
+          className="rounded-md p-1 text-[var(--ink-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)]"
+        >
+          <ZoomOut className="h-3.5 w-3.5" />
+        </button>
+        <span className="w-10 text-center font-mono text-[10px] text-[var(--ink-secondary)]">
+          {Math.round(scale * 100)}%
+        </span>
+        <button
+          type="button"
+          onClick={() => zoomStep(1.16)}
+          title={l("放大", "Zoom in")}
+          className="rounded-md p-1 text-[var(--ink-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)]"
+        >
+          <ZoomIn className="h-3.5 w-3.5" />
+        </button>
 
-          <button
-            type="button"
-            onClick={() => setShowMinimap((v) => !v)}
-            title={l("开关导航小地图", "Toggle minimap")}
-            className={`rounded-md p-1.5 transition-colors ${
-              showMinimap
-                ? "bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-2xs"
-                : "text-[var(--ink-muted)] hover:bg-[var(--bg-surface)]"
-            }`}
-          >
-            <MapIcon className="h-3.5 w-3.5" />
-          </button>
+        <button
+          type="button"
+          id="lineage-fit-btn"
+          onClick={fitToViewport}
+          title={l("适配画布视口 (0)", "Fit to viewport (0)")}
+          className="rounded-md p-1 text-[var(--ink-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)]"
+        >
+          <Scan className="h-3.5 w-3.5" />
+        </button>
 
-          <button
-            type="button"
-            id="lineage-maximize-btn"
-            onClick={onToggleMaximize}
-            title={
-              isMaximized
-                ? l("退出全屏画布 (F / Esc)", "Exit fullscreen (F / Esc)")
-                : l("全屏最大化画布 (F)", "Maximize canvas fullscreen (F)")
-            }
-            className={`ml-1 inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors ${
-              isMaximized
-                ? "border-[var(--ink-primary)] bg-[var(--ink-primary)] text-[var(--bg-canvas)]"
-                : "border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--ink-primary)] hover:border-[var(--ink-primary)]"
-            }`}
-          >
-            {isMaximized ? (
-              <>
-                <Minimize2 className="h-3.5 w-3.5" />
-                <span>{l("退出全屏", "Restore")}</span>
-              </>
-            ) : (
-              <>
-                <Maximize2 className="h-3.5 w-3.5" />
-                <span>{l("全屏", "Maximize")}</span>
-              </>
-            )}
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => setShowMinimap((v) => !v)}
+          title={l("开关导航小地图", "Toggle minimap")}
+          className={`rounded-md p-1 transition-colors ${
+            showMinimap
+              ? "bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-2xs"
+              : "text-[var(--ink-muted)] hover:bg-[var(--bg-surface)]"
+          }`}
+        >
+          <MapIcon className="h-3.5 w-3.5" />
+        </button>
+
+        <button
+          type="button"
+          id="lineage-maximize-btn"
+          onClick={onToggleMaximize}
+          title={
+            isMaximized
+              ? l("退出全屏画布 (F / Esc)", "Exit fullscreen (F / Esc)")
+              : l("全屏最大化画布 (F)", "Maximize canvas fullscreen (F)")
+          }
+          className={`ml-0.5 inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-medium transition-colors ${
+            isMaximized
+              ? "bg-[var(--ink-primary)] text-[var(--bg-canvas)]"
+              : "text-[var(--ink-primary)] hover:bg-[var(--bg-surface)]"
+          }`}
+        >
+          {isMaximized ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+        </button>
       </div>
 
       {/* Main Interactive Pan/Zoom Stage */}
@@ -565,9 +508,6 @@ export function MetroLineageCanvas({
           });
         }}
         onPointerUp={() => {
-          if (dragRef.current && dragRef.current.moved < 4) {
-            // Clicked on background without dragging: keep current or allow explicit clear
-          }
           dragRef.current = null;
           setIsPanning(false);
         }}
@@ -579,8 +519,8 @@ export function MetroLineageCanvas({
           isPanning ? "cursor-grabbing" : "cursor-grab"
         }`}
         style={{
-          minHeight: isMaximized ? "calc(100vh - 110px)" : "560px",
-          height: isMaximized ? "calc(100vh - 110px)" : "calc(100vh - 205px)",
+          minHeight: isMaximized ? "calc(100vh - 60px)" : "560px",
+          height: isMaximized ? "calc(100vh - 60px)" : "calc(100vh - 155px)",
         }}
       >
         <svg
@@ -1026,7 +966,7 @@ export function MetroLineageCanvas({
               )}
             </div>
             <p className="text-[11.5px] leading-relaxed text-[var(--ink-body)] line-clamp-2">
-              {paperThesis(hoveredNode)}
+              <InlineMathText text={paperThesis(hoveredNode)} />
             </p>
             <div className="flex items-center gap-2 pt-0.5 text-[11px]">
               {focusKey && focusKey !== hoveredNode.canonical_key && (
@@ -1113,7 +1053,7 @@ export function MetroLineageCanvas({
       </div>
 
       {/* Bottom Temporal Horizon Scrubber & Edge Readout Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-2.5 text-xs">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-2 text-xs">
         <div className="flex items-center gap-3">
           <button
             type="button"
@@ -1169,13 +1109,13 @@ export function MetroLineageCanvas({
                   : RELATION_META[hoveredEdge.relation_type]?.en}
                 ]
               </strong>
-              {edgeFullDelta(hoveredEdge)}
+              <InlineMathText text={edgeFullDelta(hoveredEdge)} />
             </span>
           ) : (
             <span>
               {l(
-                "左侧筛选栏可按范式/时期/标签重绘整张演化子图 · 点击溯源 · Shift+点击双篇机制对比",
-                "Use the left filter panel to prune & re-layout the lineage subgraph · Shift+Click to diff two works"
+                `${nodes.length} 篇站点 · ${edges.length} 条演化边 · 点击溯源 · Shift+点击双篇对比`,
+                `${nodes.length} works · ${edges.length} edges · Shift+Click to diff two works`
               )}
             </span>
           )}

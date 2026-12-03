@@ -1,25 +1,22 @@
 from __future__ import annotations
 
-from collections import deque
+from collections import Counter, deque
 from typing import Any
 
 from fastapi import APIRouter, Query
 from sqlalchemy import select
 
 from ai_deep_research.api.schemas import serialize_artifact, serialize_edge
+from ai_deep_research.briefing import build_dynamic_era_catalog
 from ai_deep_research.db import session_scope
+from ai_deep_research.graph_evolution import (
+    discover_semantic_lineage_edges,
+    get_graph_evolution_status,
+    run_weekly_graph_evolution,
+)
 from ai_deep_research.models import DeepReview, LineageEdge, TechArtifact
 
 router = APIRouter(prefix="/api/lineage", tags=["lineage"])
-
-ERA_COLUMNS = [
-    {"index": 0, "short": "≤2022", "label": "2019–2022 · 理论奠基", "label_en": "2019–2022 · Foundations"},
-    {"index": 1, "short": "2023", "label": "2023 · 状态空间与世界模型", "label_en": "2023 · State Spaces & Worlds"},
-    {"index": 2, "short": "2024 H1", "label": "2024 H1 · 交互环境演进", "label_en": "2024 H1 · Interactive Worlds"},
-    {"index": 3, "short": "2024 H2", "label": "2024 H2 · 测试期记忆与潜空间", "label_en": "2024 H2 · Test-Time & Latent"},
-    {"index": 4, "short": "2025 Q1", "label": "2025 Q1 · 神经记忆与可验证 RL", "label_en": "2025 Q1 · Neural Memory & RL"},
-    {"index": 5, "short": "2025 Q2+", "label": "2025 Q2+ · 开放式自演化", "label_en": "2025 Q2+ · Self-Evolution"},
-]
 
 
 def _compute_ego_subgraph(
@@ -90,6 +87,74 @@ def _compute_ego_subgraph(
     }
 
 
+def _compute_featured_spines(
+    nodes: list[dict[str, Any]],
+    edges: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Dynamically compute featured causal spines from live graph centrality & AI reviews (zero hardcoded UI list)."""
+    if not nodes:
+        return []
+    node_map = {n["canonical_key"]: n for n in nodes}
+    rev_adj: dict[str, list[str]] = {}
+    deg: Counter[str] = Counter()
+    for e in edges:
+        fk, tk = e["from_key"], e["to_key"]
+        if fk in node_map and tk in node_map:
+            rev_adj.setdefault(tk, []).append(fk)
+            deg[fk] += 1
+            deg[tk] += 2
+
+    ranked = sorted(
+        nodes,
+        key=lambda n: (
+            1 if n.get("has_review") else 0,
+            len(rev_adj.get(n["canonical_key"], [])),
+            deg[n["canonical_key"]],
+            n.get("published_at") or "",
+        ),
+        reverse=True,
+    )
+
+    seen_pillars: set[str] = set()
+    featured: list[dict[str, Any]] = []
+    for cand in ranked:
+        ck = cand["canonical_key"]
+        parents = rev_adj.get(ck, [])
+        if not parents and deg[ck] == 0:
+            continue
+        p_id = cand["primary_pillar"]
+        if p_id in seen_pillars and len(featured) < 4:
+            continue
+        seen_pillars.add(p_id)
+
+        chain_monikers: list[str] = []
+        p_nodes = [node_map[pk] for pk in parents[:2] if pk in node_map]
+        if p_nodes:
+            roots = []
+            for pn in p_nodes[:1]:
+                gp = rev_adj.get(pn["canonical_key"], [])
+                if gp and gp[0] in node_map:
+                    roots.append(node_map[gp[0]]["short_moniker"])
+            if roots:
+                chain_monikers.append(" / ".join(roots))
+            chain_monikers.append(" / ".join(pn["short_moniker"] for pn in p_nodes))
+        chain_monikers.append(cand["short_moniker"])
+
+        featured.append(
+            {
+                "key": ck,
+                "zh": f"{cand['subtopic']}主线 · {cand['short_moniker']}",
+                "en": f"{cand['subtopic_en']} · {cand['short_moniker']}",
+                "chain": " → ".join(chain_monikers),
+                "pillar": p_id,
+            }
+        )
+        if len(featured) >= 6:
+            break
+
+    return featured
+
+
 @router.get("")
 def get_lineage_graph(
     pillar: str | None = Query(default=None),
@@ -99,6 +164,9 @@ def get_lineage_graph(
 ):
     with session_scope() as session:
         from ai_deep_research.reviewer import AI_REVIEW_MODES
+
+        # Ensure any newly reviewed/high-SNR papers without edges are dynamically linked
+        discover_semantic_lineage_edges(session, max_new_edges=12)
 
         reviewed_ids = set(
             session.scalars(
@@ -113,7 +181,7 @@ def get_lineage_graph(
         edge_keys = {e.from_key for e in edges} | {e.to_key for e in edges}
         node_map: dict[str, dict[str, Any]] = {}
         for a in artifacts:
-            if a.is_seed_lineage or a.id in reviewed_ids or a.canonical_key in edge_keys:
+            if a.is_seed_lineage or a.id in reviewed_ids or a.canonical_key in edge_keys or a.is_bookmarked:
                 node_map[a.canonical_key] = serialize_artifact(a, has_review=(a.id in reviewed_ids))
 
         filtered_edges: list[dict[str, Any]] = []
@@ -144,11 +212,23 @@ def get_lineage_graph(
         nodes.sort(key=lambda n: (n.get("published_at") or "", n["canonical_key"]))
         visible_map = {n["canonical_key"]: n for n in nodes}
 
+        era_columns = build_dynamic_era_catalog({int(n.get("era_index", 0)) for n in node_map.values()})
         ego = _compute_ego_subgraph(focus_key, visible_map, filtered_edges) if focus_key else None
+        featured_spines = _compute_featured_spines(nodes, filtered_edges)
 
         return {
-            "eras": ERA_COLUMNS,
+            "eras": era_columns,
             "nodes": nodes,
             "edges": filtered_edges,
             "ego": ego,
+            "featured_spines": featured_spines,
+            "evolution": get_graph_evolution_status(session),
         }
+
+
+@router.post("/evolve")
+def evolve_lineage_graph():
+    """Trigger AI-reviewed Lineage & Ontology Evolution pass directly from Lineage view."""
+    with session_scope() as session:
+        log = run_weekly_graph_evolution(session, trigger_source="manual")
+    return {"log": log, **get_lineage_graph(pillar=None, cross_pillar_only=False, relation_filter=None, focus_key=None)}

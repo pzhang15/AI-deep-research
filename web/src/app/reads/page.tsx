@@ -21,15 +21,35 @@ import { InlineMathText } from "@/components/MarkdownMath";
 
 export default function DeepReadsLibraryPage() {
   const { l, paperTitle, paperSubtopic, paperHighlights } = useWorkbench();
-  const [papers, setPapers] = useState<ArtifactItem[]>([]);
+  const [deepReads, setDeepReads] = useState<ArtifactItem[]>([]);
+  const [bookmarkedQueue, setBookmarkedQueue] = useState<ArtifactItem[]>([]);
+  const [remainingCandidates, setRemainingCandidates] = useState<ArtifactItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [showQueueDrawer, setShowQueueDrawer] = useState(false);
 
   const loadLibrary = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await apiFetch<PapersFeedResponse>("/api/papers?limit=180");
-      setPapers(res.items);
+      const [deepRes, bookRes, candRes] = await Promise.all([
+        apiFetch<PapersFeedResponse>("/api/papers?lens=deep_read&limit=400"),
+        apiFetch<PapersFeedResponse>("/api/papers?lens=bookmarked&limit=300"),
+        apiFetch<PapersFeedResponse>("/api/papers?limit=80"),
+      ]);
+      const deepKeys = new Set(deepRes.items.map((p) => p.canonical_key));
+      const bookFiltered = bookRes.items.filter(
+        (p) => !p.has_review && !deepKeys.has(p.canonical_key)
+      );
+      const bookKeys = new Set(bookFiltered.map((p) => p.canonical_key));
+      const cands = candRes.items.filter(
+        (p) =>
+          !p.has_review &&
+          !p.is_bookmarked &&
+          !deepKeys.has(p.canonical_key) &&
+          !bookKeys.has(p.canonical_key)
+      );
+      setDeepReads(deepRes.items);
+      setBookmarkedQueue(bookFiltered);
+      setRemainingCandidates(cands);
     } finally {
       setLoading(false);
     }
@@ -41,11 +61,6 @@ export default function DeepReadsLibraryPage() {
     window.addEventListener("observatory:refresh", onRefresh);
     return () => window.removeEventListener("observatory:refresh", onRefresh);
   }, [loadLibrary]);
-
-  // Strict separation: Deep Reads ONLY lists papers genuinely distilled by AI!
-  const deepReads = papers.filter((p) => p.has_review);
-  const bookmarkedQueue = papers.filter((p) => p.is_bookmarked && !p.has_review);
-  const remainingCandidates = papers.filter((p) => !p.has_review && !p.is_bookmarked);
 
   return (
     <div className="h-full w-full overflow-y-auto">

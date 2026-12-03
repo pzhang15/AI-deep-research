@@ -174,18 +174,22 @@ export function SubtopicMomentumMatrix({
                           }}
                           title={`${
                             locale === "zh" ? row.label_zh : row.label_en
-                          } · ${buckets[cIdx]?.label}: ${cnt}`}
+                          } · ${buckets[cIdx]?.label}: ${cnt.toLocaleString("en-US")}`}
                           className="p-0.5 text-center"
                         >
                           <div
-                            className="mx-auto flex h-6 w-6 items-center justify-center rounded-sm font-mono text-[10px] font-medium transition-transform hover:scale-110"
+                            className="mx-auto inline-flex h-6 min-w-[26px] px-1 items-center justify-center rounded-sm font-mono text-[10px] font-medium transition-transform hover:scale-105"
                             style={{
                               backgroundColor: cnt > 0 ? pColor : emptyBg,
                               opacity: cnt > 0 ? intensity : 0.7,
                               color: cellTextColor,
                             }}
                           >
-                            {cnt > 0 ? cnt : ""}
+                            {cnt === 0
+                              ? ""
+                              : cnt >= 1000
+                              ? `${(cnt / 1000).toFixed(1)}k`
+                              : cnt}
                           </div>
                         </td>
                       );
@@ -267,7 +271,9 @@ export function SubtopicMomentumMatrix({
                           (selectedBridge.a === colP.id &&
                             selectedBridge.b === rowP.id));
 
-                      const ratio = count / maxOffDiag;
+                      const ratio = isDiag
+                        ? 0
+                        : Math.min(1, count / Math.max(1, maxOffDiag));
                       const bg = isDiag
                         ? isDark
                           ? "#2A2924"
@@ -297,7 +303,7 @@ export function SubtopicMomentumMatrix({
                           <button
                             type="button"
                             onClick={() => onSelectBridge(rowP.id, colP.id)}
-                            className={`flex h-10 w-full items-center justify-center rounded-lg border font-mono text-xs font-medium transition-all ${
+                            className={`flex h-10 w-full px-1 items-center justify-center rounded-lg border font-mono text-[11.5px] font-medium transition-all ${
                               isSelected
                                 ? "border-[var(--ink-primary)] ring-1 ring-[var(--ink-primary)]"
                                 : "border-[var(--border-hairline)] hover:border-[var(--accent-terracotta)]"
@@ -307,7 +313,9 @@ export function SubtopicMomentumMatrix({
                               color: textColor,
                             }}
                           >
-                            {count}
+                            {count >= 10000
+                              ? `${(count / 1000).toFixed(1)}k`
+                              : count.toLocaleString("en-US")}
                           </button>
                         </td>
                       );

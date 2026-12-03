@@ -21,6 +21,7 @@ from ai_deep_research.briefing import (
     infer_moniker,
     infer_published_at,
     infer_subtopic,
+    is_valid_arxiv_ym,
     synthesize_distilled_headlines,
 )
 from ai_deep_research.models import LineageEdge, SourceRun, TechArtifact, WorkbenchSetting
@@ -30,9 +31,10 @@ from ai_deep_research.taxonomy import classify_and_score, load_sources_config
 logger = logging.getLogger(__name__)
 
 ARXIV_ID_RE = re.compile(
-    r"(?:arxiv\.org/(?:abs|pdf|e-print)/|arXiv:|10\.48550/arXiv\.)?(\d{4}\.\d{4,5})(?:v\d+)?",
+    r"(?:arxiv\.org/(?:abs|pdf|e-print|html)/|huggingface\.co/papers/|alphaxiv\.org/abs/|arXiv:\s*|10\.48550/arXiv\.)(\d{4}\.\d{4,5})(?:v\d+)?",
     re.IGNORECASE,
 )
+BARE_ARXIV_ID_RE = re.compile(r"^\s*(\d{4}\.\d{4,5})(?:v\d+)?\s*$")
 GITHUB_REPO_RE = re.compile(r"https?://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)")
 
 
@@ -58,8 +60,15 @@ class RawCandidate:
 def extract_arxiv_id(text: str) -> str | None:
     if not text:
         return None
-    m = ARXIV_ID_RE.search(text)
-    return m.group(1) if m else None
+    m_bare = BARE_ARXIV_ID_RE.match(text)
+    if m_bare:
+        cand = m_bare.group(1)
+        return cand if is_valid_arxiv_ym(cand) else None
+    for m in ARXIV_ID_RE.finditer(text):
+        cand = m.group(1)
+        if is_valid_arxiv_ym(cand):
+            return cand
+    return None
 
 
 def extract_github_repo(text: str) -> str | None:

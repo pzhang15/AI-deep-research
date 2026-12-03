@@ -20,12 +20,14 @@ def cmd_init() -> None:
     """Initialize SQLite schema, dynamic Ontology & Lineage graphs, SIMD vectors, and Silver Parquet."""
     from ai_deep_research.data_engine.lakehouse import refresh_silver_parquet
     from ai_deep_research.data_engine.vector_store import sync_corpus_vectors
+    from ai_deep_research.entity_resolution import repair_corrupted_arxiv_and_dates
     from ai_deep_research.graph_evolution import ensure_dynamic_ontology_seeded
     from ai_deep_research.pipeline_config import ensure_production_pipeline_defaults
 
     init_db()
     with session_scope() as session:
         n_art, n_edge = seed_lineage_data(session)
+        repair_corrupted_arxiv_and_dates(session)
         ont_seed = ensure_dynamic_ontology_seeded(session)
         ensure_production_pipeline_defaults(session)
         vec_stats = sync_corpus_vectors(session, allow_cloud_embed=False)
@@ -156,16 +158,22 @@ def cmd_qa() -> None:
     """Run Principia's deterministic 10-invariant Product, Data & WCAG UX QA Audit."""
     from ai_deep_research.data_engine.lakehouse import query_lakehouse_telemetry, refresh_silver_parquet
     from ai_deep_research.data_engine.vector_store import sync_corpus_vectors
+    from ai_deep_research.entity_resolution import repair_corrupted_arxiv_and_dates
     from ai_deep_research.graph_evolution import ensure_dynamic_ontology_seeded
     from ai_deep_research.qa_audit import run_full_qa_audit
 
     init_db()
     with session_scope() as session:
         seed_lineage_data(session)
+        repair_stats = repair_corrupted_arxiv_and_dates(session)
         ensure_dynamic_ontology_seeded(session)
         sync_corpus_vectors(session, allow_cloud_embed=False)
         session.flush()
-        if not query_lakehouse_telemetry().get("silver_ready"):
+        if (
+            not query_lakehouse_telemetry().get("silver_ready")
+            or repair_stats.get("repaired_arxiv_ids", 0) > 0
+            or repair_stats.get("repaired_dates", 0) > 0
+        ):
             refresh_silver_parquet(session)
         audit = run_full_qa_audit(session)
 

@@ -20,7 +20,8 @@ import { apiFetch, ArtifactItem, paperHref, PapersFeedResponse } from "@/lib/api
 import { useWorkbench } from "@/lib/i18n";
 import { getPillarMeta, pillarColor } from "@/lib/pillars";
 
-const ARXIV_EXTRACT_RE = /(?:arxiv\.org\/(?:abs|pdf|e-print)\/|arXiv:)?(\d{4}\.\d{4,5})/i;
+const ARXIV_EXTRACT_RE =
+  /(?:arxiv\.org\/(?:abs|pdf|e-print|html)\/|arXiv:\s*|^)(\d{2})(\d{2})\.(\d{4,5})(?:v\d+)?$/i;
 
 export function CommandPalette({
   open,
@@ -38,7 +39,8 @@ export function CommandPalette({
   const isDark = resolvedTheme === "dark";
   const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
-  const [papers, setPapers] = useState<ArtifactItem[]>([]);
+  const [defaultPapers, setDefaultPapers] = useState<ArtifactItem[]>([]);
+  const [remoteMatches, setRemoteMatches] = useState<ArtifactItem[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const [syncing, setSyncing] = useState(false);
@@ -46,34 +48,64 @@ export function CommandPalette({
   useEffect(() => {
     if (!open) return;
     setQuery("");
+    setRemoteMatches(null);
     setActiveIndex(0);
     setTimeout(() => inputRef.current?.focus(), 20);
     setLoading(true);
-    apiFetch<PapersFeedResponse>("/api/papers?limit=400")
-      .then((res) => setPapers(res.items))
+    apiFetch<PapersFeedResponse>("/api/papers?limit=30")
+      .then((res) => setDefaultPapers(res.items))
       .catch(() => {})
       .finally(() => setLoading(false));
   }, [open]);
 
+  // Server-side SQLite FTS5 search across 3,000–50,000+ papers
+  useEffect(() => {
+    if (!open) return;
+    const trimmed = query.trim();
+    if (!trimmed) {
+      setRemoteMatches(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      setLoading(true);
+      apiFetch<PapersFeedResponse>(
+        `/api/papers?q=${encodeURIComponent(trimmed)}&limit=16`
+      )
+        .then((res) => {
+          if (!cancelled) setRemoteMatches(res.items);
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (!cancelled) setLoading(false);
+        });
+    }, 130);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [open, query]);
+
   const detectedArxiv = useMemo(() => {
     const m = query.trim().match(ARXIV_EXTRACT_RE);
-    return m ? m[1] : null;
+    if (!m) return null;
+    const yy = Number(m[1]);
+    const mm = Number(m[2]);
+    if (mm < 1 || mm > 12 || yy < 7 || yy > 28) return null;
+    return `${m[1]}${m[2]}.${m[3]}`;
   }, [query]);
 
   const matchedPapers = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return papers.slice(0, 8);
-    return papers
+    if (!q) return defaultPapers.slice(0, 8);
+    if (remoteMatches !== null) return remoteMatches.slice(0, 12);
+    return defaultPapers
       .filter((p) => {
-        const tagText = [
-          ...(p.semantic_tags || []).map((t) => `${t.zh} ${t.en}`),
-          ...(p.custom_tags || []),
-        ].join(" ");
-        const hay = `${p.short_moniker} ${p.title} ${p.title_zh} ${p.headline_en || ""} ${p.subtopic} ${p.subtopic_en} ${p.authors} ${p.canonical_key} ${p.tldr_zh} ${p.tldr_en} ${tagText}`.toLowerCase();
+        const hay = `${p.short_moniker} ${p.title} ${p.title_zh} ${p.authors} ${p.canonical_key}`.toLowerCase();
         return hay.includes(q);
       })
       .slice(0, 10);
-  }, [papers, query]);
+  }, [defaultPapers, remoteMatches, query]);
 
   const selectPaper = useCallback(
     (p: ArtifactItem, toLineage = false) => {

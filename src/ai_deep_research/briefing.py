@@ -164,22 +164,46 @@ def is_pure_zh_prose(text: str | None) -> bool:
     return _ENGLISH_CLAUSE_RE.search(text) is None
 
 
+def _max_valid_arxiv_year() -> int:
+    return max(datetime.now(timezone.utc).year, 2026) + 1
+
+
+def is_valid_arxiv_ym(arxiv_id: str | None) -> bool:
+    """Return True iff `arxiv_id` begins with a real modern arXiv YYMM prefix (2007..current+1, month 01..12)."""
+    if not arxiv_id:
+        return False
+    m = ARXIV_YM_RE.match(arxiv_id.strip())
+    if not m:
+        return False
+    yy, mm = int(m.group(1)), int(m.group(2))
+    if mm < 1 or mm > 12:
+        return False
+    year = 2000 + yy
+    return 2007 <= year <= _max_valid_arxiv_year()
+
+
 def infer_published_at(arxiv_id: str | None, fallback: datetime | None = None) -> datetime | None:
+    max_year = _max_valid_arxiv_year()
     if fallback is not None:
-        return fallback if fallback.tzinfo else fallback.replace(tzinfo=timezone.utc)
+        fb = fallback if fallback.tzinfo else fallback.replace(tzinfo=timezone.utc)
+        if 1990 <= fb.year <= max_year:
+            return fb
     if not arxiv_id:
         return None
     m = ARXIV_YM_RE.match(arxiv_id.strip())
     if not m:
         return None
     yy, mm = int(m.group(1)), int(m.group(2))
-    year = 2000 + yy if yy < 90 else 1900 + yy
-    month = max(1, min(12, mm))
-    return datetime(year, month, 15, tzinfo=timezone.utc)
+    if mm < 1 or mm > 12:
+        return None
+    year = 2000 + yy
+    if not (2007 <= year <= max_year):
+        return None
+    return datetime(year, mm, 15, tzinfo=timezone.utc)
 
 
 def format_published_ym(dt: datetime | None, arxiv_id: str | None = None) -> str:
-    resolved = dt or infer_published_at(arxiv_id)
+    resolved = infer_published_at(arxiv_id, fallback=dt)
     if not resolved:
         return "2025.01"
     return f"{resolved.year}.{resolved.month:02d}"
@@ -193,6 +217,12 @@ BASE_ERA_DEFINITIONS: list[dict[str, Any]] = [
     {"index": 4, "short": "2025 Q1", "label": "2025 Q1 · 神经记忆与可验证 RL", "label_en": "2025 Q1 · Neural Memory & RL"},
     {"index": 5, "short": "2025 Q2", "label": "2025 Q2 · 开放式自演化", "label_en": "2025 Q2 · Self-Evolution"},
 ]
+
+
+def _max_allowed_era_index() -> int:
+    now = datetime.now(timezone.utc)
+    cap_year = max(now.year, 2026)
+    return 7 + (cap_year - 2026) * 2 + (0 if now.month <= 6 else 1)
 
 
 def _dynamic_era_meta(index: int) -> dict[str, Any]:
@@ -212,17 +242,21 @@ def _dynamic_era_meta(index: int) -> dict[str, Any]:
 
 
 def build_dynamic_era_catalog(present_indices: set[int] | list[int] | None = None) -> list[dict[str, Any]]:
-    max_idx = max([5, *(present_indices or [])])
+    cap_idx = _max_allowed_era_index()
+    sanitized = [min(cap_idx, max(0, int(i))) for i in (present_indices or [])]
+    max_idx = max([5, *sanitized])
     return [_dynamic_era_meta(i) for i in range(max_idx + 1)]
 
 
 def classify_era_bucket(dt: datetime | None, arxiv_id: str | None = None) -> tuple[int, str, str, str]:
-    """Return (era_index, era_short, label_zh, label_en) with dynamic chronological scaling past 2025."""
-    resolved = dt or infer_published_at(arxiv_id)
+    """Return (era_index, era_short, label_zh, label_en) with dynamic chronological scaling and sanity clamping."""
+    resolved = infer_published_at(arxiv_id, fallback=dt)
     if resolved is None:
         meta = _dynamic_era_meta(5)
         return (5, meta["short"], meta["label"], meta["label_en"])
-    y, m = resolved.year, resolved.month
+    cap_year = max(datetime.now(timezone.utc).year, 2026)
+    y = min(resolved.year, cap_year)
+    m = max(1, min(12, resolved.month))
     if y <= 2022:
         idx = 0
     elif y == 2023:
@@ -238,7 +272,7 @@ def classify_era_bucket(dt: datetime | None, arxiv_id: str | None = None) -> tup
     elif y == 2025:
         idx = 6
     else:
-        idx = 7 + (y - 2026) * 2 + (0 if m <= 6 else 1)
+        idx = min(_max_allowed_era_index(), 7 + (y - 2026) * 2 + (0 if m <= 6 else 1))
     meta = _dynamic_era_meta(idx)
     return (idx, meta["short"], meta["label"], meta["label_en"])
 

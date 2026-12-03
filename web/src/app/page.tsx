@@ -36,6 +36,11 @@ export default function WeeklyPulseDashboardPage() {
   const [selectedPillar, setSelectedPillar] = useState<string | null>(null);
   const [selectedSubtopicId, setSelectedSubtopicId] = useState<string | null>(null);
   const [selectedBridge, setSelectedBridge] = useState<{ a: string; b: string } | null>(null);
+  const [visibleSliceCount, setVisibleSliceCount] = useState<number>(24);
+
+  useEffect(() => {
+    setVisibleSliceCount(24);
+  }, [selectedBucketKey, selectedPillar, selectedSubtopicId, selectedBridge]);
 
   const loadPulse = useCallback(async (gran: "weekly" | "era") => {
     setLoading(true);
@@ -352,7 +357,7 @@ export default function WeeklyPulseDashboardPage() {
             </div>
           ) : (
             <div className="divide-y divide-[var(--border-hairline)]">
-              {inspectorSlice.papers.map((p) => {
+              {inspectorSlice.papers.slice(0, visibleSliceCount).map((p) => {
                 const pm = getPillarMeta(p.primary_pillar);
                 return (
                   <div
@@ -404,6 +409,25 @@ export default function WeeklyPulseDashboardPage() {
                   </div>
                 );
               })}
+
+              {inspectorSlice.papers.length > visibleSliceCount && (
+                <div className="p-3 bg-[var(--bg-panel)] text-center">
+                  <button
+                    type="button"
+                    onClick={() => setVisibleSliceCount((c) => c + 24)}
+                    className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] py-1.5 text-xs font-medium text-[var(--ink-body)] hover:border-[var(--accent-terracotta)] hover:text-[var(--ink-primary)] transition-colors"
+                  >
+                    {l(
+                      `展开更多代表文献（剩余 ${
+                        inspectorSlice.papers.length - visibleSliceCount
+                      } 篇）`,
+                      `Show more works (${
+                        inspectorSlice.papers.length - visibleSliceCount
+                      } remaining)`
+                    )}
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>

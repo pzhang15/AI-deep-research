@@ -39,20 +39,22 @@ def list_radar(
         rows = session.scalars(stmt).all()
 
         items = []
+        ql = q.strip().lower() if q else ""
         for a in rows:
-            item = serialize_artifact(a, has_review=(a.id in reviewed_ids))
-            if bilingual_only and not item["is_bilingual"]:
+            is_rev = a.id in reviewed_ids
+            if has_review_only and not is_rev:
                 continue
-            if has_repo_only and not item["github_repo"]:
+            if has_repo_only and not a.github_repo:
                 continue
-            if has_review_only and not item["has_review"]:
+            if bilingual_only and (
+                a.en_mentions_json in ("", "[]") or a.zh_mentions_json in ("", "[]")
+            ):
                 continue
-            if q:
-                ql = q.lower()
-                hay = f"{item['title']} {item['tldr_zh']} {item['summary_text']} {item['authors']} {item['canonical_key']}".lower()
+            if ql:
+                hay = f"{a.title} {a.tldr_zh} {a.summary_text} {a.authors} {a.canonical_key}".lower()
                 if ql not in hay:
                     continue
-            items.append(item)
+            items.append(serialize_artifact(a, has_review=is_rev))
             if len(items) >= limit:
                 break
         return {"items": items, "total": len(items)}
@@ -102,6 +104,8 @@ def radar_stats():
                     "reviewed_at": r.reviewed_at.isoformat() if r.reviewed_at else None,
                 }
             )
+            if len(recent_dossiers) >= 12:
+                break
 
         kept = [a for a in all_rows if not a.is_filtered_out]
         filtered = [a for a in all_rows if a.is_filtered_out]

@@ -37,6 +37,32 @@ def _loads(raw: str | None, default: Any) -> Any:
         return default
 
 
+def extract_source_channels(
+    a: TechArtifact,
+    en_mentions: list[dict[str, Any]] | None = None,
+    zh_mentions: list[dict[str, Any]] | None = None,
+) -> list[str]:
+    en_m = en_mentions if en_mentions is not None else _loads(a.en_mentions_json, [])
+    zh_m = zh_mentions if zh_mentions is not None else _loads(a.zh_mentions_json, [])
+    channels: list[str] = []
+    if a.arxiv_id:
+        channels.append("arXiv")
+    for m in en_m:
+        s = str(m.get("source") or "").strip()
+        if s in ("arXiv", "OpenAlex", "DBLP", "OpenReview", "Semantic Scholar", "HF Papers", "GitHub", "HN"):
+            if s not in channels:
+                channels.append(s)
+        elif s and "Lab & Blogs" not in channels:
+            channels.append("Lab & Blogs")
+    if zh_m and "中文研究社区" not in channels:
+        channels.append("中文研究社区")
+    if a.github_repo and "GitHub" not in channels:
+        channels.append("GitHub")
+    if not channels:
+        channels.append("arXiv" if a.is_seed_lineage else "Lab & Blogs")
+    return channels
+
+
 def serialize_artifact(
     a: TechArtifact,
     *,
@@ -48,7 +74,7 @@ def serialize_artifact(
     zh_mentions = _loads(a.zh_mentions_json, [])
     shackles = _loads(a.shackles_json, [])
     custom_tags = [str(t).strip() for t in _loads(getattr(a, "custom_tags_json", "[]"), []) if str(t).strip()]
-    pub_dt = a.published_at or infer_published_at(a.arxiv_id)
+    pub_dt = infer_published_at(a.arxiv_id, fallback=a.published_at)
     era_index, era_short, era_label_zh, era_label_en = classify_era_bucket(pub_dt, a.arxiv_id)
 
     clean_zh, clean_en, bi_highlights = normalize_highlights_payload(
@@ -73,23 +99,7 @@ def serialize_artifact(
         explicit_en=getattr(a, "headline_en", "") or "",
     )
     semantic_tags = extract_semantic_tags(a.title, a.summary_text, a.primary_pillar, shackles)
-
-    channels: list[str] = []
-    if a.arxiv_id:
-        channels.append("arXiv")
-    for m in en_mentions:
-        s = str(m.get("source") or "").strip()
-        if s in ("arXiv", "OpenAlex", "DBLP", "OpenReview", "Semantic Scholar", "HF Papers", "GitHub", "HN"):
-            if s not in channels:
-                channels.append(s)
-        elif s and "Lab & Blogs" not in channels:
-            channels.append("Lab & Blogs")
-    if zh_mentions and "中文研究社区" not in channels:
-        channels.append("中文研究社区")
-    if a.github_repo and "GitHub" not in channels:
-        channels.append("GitHub")
-    if not channels:
-        channels.append("arXiv" if a.is_seed_lineage else "Lab & Blogs")
+    channels = extract_source_channels(a, en_mentions, zh_mentions)
 
     payload: dict[str, Any] = {
         "id": a.id,

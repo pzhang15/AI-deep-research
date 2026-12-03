@@ -1441,3 +1441,152 @@ def test_live_mission_control_telemetry_and_queue_controls(isolated_db):
         trim_res = client.post("/api/monitor/jobs/clear-finished")
         assert trim_res.status_code == 200
 
+
+def test_3500_papers_scale_doi_arxiv_repair_and_ui_endpoints(isolated_db):
+    """
+    Verify 3,500+ paper scale across all UI-backing endpoints, strict arXiv vs ACM/IEEE DOI parsing,
+    automatic startup healing of pre-corrupted future dates/IDs, bounded Metro Lineage backbone,
+    non-disappearing AI Deep Reads, and 10/10 QA invariants.
+    """
+    import time
+    from datetime import datetime, timedelta, timezone
+
+    from ai_deep_research.ingestors.radar import extract_arxiv_id
+    from ai_deep_research.models import LineageEdge
+    from ai_deep_research.qa_audit import run_full_qa_audit
+
+    # 1. Strict arXiv extractor rejects ACM / IEEE / Elsevier DOIs
+    assert extract_arxiv_id("https://doi.org/10.1145/3637528.3671456") is None
+    assert extract_arxiv_id("https://doi.org/10.1109/CVPR52733.2024.01234") is None
+    assert extract_arxiv_id("10.1016/j.neucom.2024.127890") is None
+    assert extract_arxiv_id("7528.36714") is None
+    assert extract_arxiv_id("https://arxiv.org/abs/2501.00663v2") == "2501.00663"
+    assert extract_arxiv_id("10.48550/arXiv.2407.04620") == "2407.04620"
+    assert extract_arxiv_id("2502.16982") == "2502.16982"
+
+    # 2. Seed a pre-corrupted DOI-as-arXiv row (year 2075) + 3,500 active papers + 400 LineageEdges
+    pillars = [
+        "P1_architecture_extensions",
+        "P2_training_dynamics_and_rl",
+        "P3_agentic_training_and_world_models",
+        "P4_continual_and_meta_learning",
+        "P5_rsi_and_open_endedness",
+    ]
+    base_dt = datetime(2025, 11, 20, tzinfo=timezone.utc)
+
+    with session_scope() as session:
+        session.add(
+            TechArtifact(
+                canonical_key="arxiv:7528.36714",
+                artifact_type="paper",
+                title="Graph Plasticity under Non-Stationary Continual Streams",
+                primary_url="https://arxiv.org/abs/7528.36714",
+                arxiv_id="7528.36714",
+                authors="A. Researcher, B. Scientist",
+                primary_pillar="P4_continual_and_meta_learning",
+                summary_text="Published in KDD (2024). Studies loss of plasticity and continual adaptation.",
+                en_mentions_json='[{"source":"DBLP","url":"https://dblp.org/rec/conf/kdd/plasticity24","label":"KDD 2024"},{"source":"arXiv","url":"https://arxiv.org/abs/7528.36714","label":"arXiv:7528.36714"}]',
+                published_at=datetime(2075, 12, 15, tzinfo=timezone.utc),
+                total_score=84.0,
+                tier="radar",
+                is_filtered_out=False,
+            )
+        )
+
+        batch_arts: list[TechArtifact] = []
+        for idx in range(3500):
+            yy = 24 if idx % 3 == 0 else 25
+            mm = (idx % 12) + 1
+            aid = f"{yy:02d}{mm:02d}.{10000 + idx:05d}"
+            batch_arts.append(
+                TechArtifact(
+                    canonical_key=f"arxiv:{aid}",
+                    artifact_type="paper",
+                    title=f"Scalable Test-Time Memory & Orthogonal Update Study #{idx} (STTM-{idx})",
+                    primary_url=f"https://arxiv.org/abs/{aid}",
+                    arxiv_id=aid,
+                    github_repo=f"org/sttm-{idx}" if idx % 6 == 0 else None,
+                    authors="Y. Zhang, K. Jordan",
+                    primary_pillar=pillars[idx % len(pillars)],
+                    secondary_pillars_json='["P2_training_dynamics_and_rl"]' if idx % 5 == 0 else "[]",
+                    summary_text="Test-time fast weights with Newton-Schulz matrix preconditioning and GRPO verifiable rewards.",
+                    published_at=base_dt - timedelta(days=idx % 240),
+                    is_bookmarked=(idx < 12),
+                    total_score=65.0 + (idx % 30),
+                    tier="radar",
+                    is_filtered_out=False,
+                )
+            )
+        session.add_all(batch_arts)
+        session.flush()
+
+        batch_edges: list[LineageEdge] = []
+        for idx in range(400):
+            yy = 24 if idx % 3 == 0 else 25
+            mm = (idx % 12) + 1
+            child_aid = f"{yy:02d}{mm:02d}.{10000 + idx:05d}"
+            batch_edges.append(
+                LineageEdge(
+                    from_key="arxiv:2501.00663" if idx % 2 == 0 else "arxiv:2407.04620",
+                    to_key=f"arxiv:{child_aid}",
+                    relation_type="extends" if idx % 3 != 0 else "transfers_to",
+                    mechanism_delta_short="扩展测试期快权重记忆",
+                    mechanism_delta_short_en="Extends test-time fast weights",
+                    delta_summary="围绕测试期记忆推进机制与实证边界。",
+                    delta_summary_en="Advances test-time memory mechanisms.",
+                )
+            )
+        session.add_all(batch_edges)
+        session.flush()
+
+    with TestClient(app) as client:
+        # Corrupted 2075 DOI-as-arXiv row was automatically healed on startup!
+        assert client.get("/api/artifacts/arxiv:7528.36714/detail").status_code == 404
+        healed = client.get("/api/artifacts/url:https://dblp.org/rec/conf/kdd/plasticity24/detail")
+        assert healed.status_code == 200
+        assert healed.json()["artifact"]["arxiv_id"] is None
+        assert healed.json()["artifact"]["published_ym"].startswith("2024.")
+
+        # Weekly & Era Pulse stay compact (<300 papers_map) and free of fake future eras
+        t0 = time.perf_counter()
+        pulse_era = client.get("/api/pulse", params={"granularity": "era"}).json()
+        pulse_wk = client.get("/api/pulse", params={"granularity": "weekly"}).json()
+        pulse_ms = (time.perf_counter() - t0) * 1000
+        assert pulse_ms < 2500
+        assert pulse_era["total_tracked"] >= 3520
+        assert len(pulse_era["buckets"]) <= 10
+        assert len(pulse_wk["buckets"]) == 12
+        assert len(pulse_wk["papers_map"]) <= 320
+
+        # Lineage backbone caps default nodes to <=140 while reporting total_connected_nodes >= 400
+        t1 = time.perf_counter()
+        lin = client.get("/api/lineage", params={"focus_key": "arxiv:2501.00663"}).json()
+        lin_ms = (time.perf_counter() - t1) * 1000
+        assert lin_ms < 1500
+        assert len(lin["nodes"]) <= 140
+        assert lin["total_connected_nodes"] >= 400
+        assert len(lin["eras"]) <= 10
+        assert any(n["canonical_key"] == "arxiv:2501.00663" for n in lin["nodes"])
+
+        # Deep Reads & Bookmarks never vanish behind 3,500 newer papers
+        deep_lens = client.get("/api/papers", params={"lens": "deep_read", "limit": 400}).json()
+        assert len(deep_lens["items"]) >= 5
+        assert all(it["has_review"] for it in deep_lens["items"])
+
+        book_lens = client.get("/api/papers", params={"lens": "bookmarked", "limit": 300}).json()
+        assert len(book_lens["items"]) >= 12
+
+        # Server-side pagination + FTS5 + era_labels across 3,500+ papers
+        page_res = client.get("/api/papers", params={"offset": 100, "limit": 50, "sort": "title_asc"}).json()
+        assert len(page_res["items"]) == 50
+        assert page_res["total_corpus"] >= 3520
+        assert "5" in page_res["facets"]["era_labels"]
+
+        fts_res = client.get("/api/papers", params={"q": "STTM-3499", "limit": 10}).json()
+        assert any("STTM-3499" in it["title"] for it in fts_res["items"])
+
+        with session_scope() as session:
+            qa = run_full_qa_audit(session, check_lakehouse=False)
+            assert qa["overall_status"] == "PASS", qa["failed_invariant_ids"]
+
+

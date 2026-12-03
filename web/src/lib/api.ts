@@ -189,6 +189,7 @@ export interface PapersFeedResponse {
   facets: {
     streams?: Record<string, number>;
     eras?: Record<string, number>;
+    era_labels?: Record<string, string>;
     sources?: Record<string, number>;
     subtopics: Record<string, number>;
     shackles: Record<string, number>;
@@ -433,6 +434,8 @@ export interface LineageAtlasResponse {
   eras: EraColumn[];
   nodes: ArtifactItem[];
   edges: LineageEdgeItem[];
+  total_connected_nodes?: number;
+  max_nodes?: number;
   ego?: {
     focus_key: string;
     ancestor_keys: string[];

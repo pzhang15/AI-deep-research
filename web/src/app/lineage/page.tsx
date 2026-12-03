@@ -55,6 +55,7 @@ function LineageAtlasInner() {
   const [selectedRelations, setSelectedRelations] = useState<string[]>([]);
   const [attrLens, setAttrLens] = useState<PaperAttrLens>("all");
   const [subgraphMode, setSubgraphMode] = useState<SubgraphContextMode>("strict");
+  const [maxNodes, setMaxNodes] = useState<number>(140);
 
   const [focusKey, setFocusKey] = useState<string | null>(
     initialFocus || "arxiv:2501.00663"
@@ -72,12 +73,14 @@ function LineageAtlasInner() {
   const loadAtlas = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await apiFetch<LineageAtlasResponse>("/api/lineage");
+      const qs = new URLSearchParams({ max_nodes: String(maxNodes) });
+      if (initialFocus) qs.set("focus_key", initialFocus);
+      const res = await apiFetch<LineageAtlasResponse>(`/api/lineage?${qs.toString()}`);
       setAtlas(res);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [maxNodes, initialFocus]);
 
   useEffect(() => {
     loadAtlas();
@@ -90,15 +93,16 @@ function LineageAtlasInner() {
     if (evolving) return;
     setEvolving(true);
     try {
-      const res = await apiFetch<LineageAtlasResponse>("/api/lineage/evolve", {
-        method: "POST",
-      });
+      const res = await apiFetch<LineageAtlasResponse>(
+        `/api/lineage/evolve?max_nodes=${maxNodes}`,
+        { method: "POST" }
+      );
       setAtlas(res);
       window.dispatchEvent(new CustomEvent("observatory:refresh"));
     } finally {
       setEvolving(false);
     }
-  }, [evolving]);
+  }, [evolving, maxNodes]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -550,8 +554,16 @@ function LineageAtlasInner() {
           activeFilterCount={activeFilterCount}
           title={l("族谱子图筛选", "Lineage Filter")}
           subtitle={l(
-            `动态渲染 ${renderedNodes.length} / ${atlas?.nodes.length || 0} 篇站点`,
-            `Rendering ${renderedNodes.length} / ${atlas?.nodes.length || 0} works`
+            `渲染 ${renderedNodes.length} / 当前图谱 ${atlas?.nodes.length || 0} 篇${
+              (atlas?.total_connected_nodes || 0) > (atlas?.nodes.length || 0)
+                ? `（全库关联 ${atlas?.total_connected_nodes}）`
+                : ""
+            }`,
+            `Rendering ${renderedNodes.length} / ${atlas?.nodes.length || 0}${
+              (atlas?.total_connected_nodes || 0) > (atlas?.nodes.length || 0)
+                ? ` (${atlas?.total_connected_nodes} connected)`
+                : ""
+            }`
           )}
         >
           <FilterSection
@@ -602,6 +614,26 @@ function LineageAtlasInner() {
 
           <FilterSection title={l("多维分类筛选", "Categorical Facets")}>
             <div className="space-y-2.5">
+              <DynamicSelectDropdown
+                label={l("图谱主干密度上限", "Backbone Capacity")}
+                value={maxNodes}
+                options={[
+                  {
+                    value: 140,
+                    label: l("核心演化主干 (≤140 篇)", "Core Backbone (≤140)"),
+                  },
+                  {
+                    value: 300,
+                    label: l("扩展交叉网络 (≤300 篇)", "Extended Network (≤300)"),
+                  },
+                  {
+                    value: 800,
+                    label: l("高密全量族谱 (≤800 篇)", "Full Dense Atlas (≤800)"),
+                  },
+                ]}
+                onChange={setMaxNodes}
+              />
+
               <DynamicSelectDropdown
                 label={l("子图重绘模式", "Subgraph Re-Layout")}
                 value={subgraphMode}

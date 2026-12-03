@@ -161,58 +161,136 @@ def get_lineage_graph(
     cross_pillar_only: bool = Query(default=False),
     relation_filter: str | None = Query(default=None),
     focus_key: str | None = Query(default=None),
+    max_nodes: int = Query(default=140, ge=25, le=1200),
 ):
+    from collections import Counter, deque
+    from sqlalchemy import func
+
     with session_scope() as session:
         from ai_deep_research.reviewer import AI_REVIEW_MODES
 
-        # Ensure any newly reviewed/high-SNR papers without edges are dynamically linked
-        discover_semantic_lineage_edges(session, max_new_edges=12)
+        edge_total = int(session.scalar(select(func.count()).select_from(LineageEdge)) or 0)
+        if edge_total < 18:
+            discover_semantic_lineage_edges(session, max_new_edges=12)
 
         reviewed_ids = set(
             session.scalars(
                 select(DeepReview.artifact_id).where(DeepReview.review_mode.in_(AI_REVIEW_MODES))
             ).all()
         )
-        artifacts = session.scalars(
-            select(TechArtifact).where(TechArtifact.is_filtered_out.is_(False))
-        ).all()
         edges = session.scalars(select(LineageEdge)).all()
-
         edge_keys = {e.from_key for e in edges} | {e.to_key for e in edges}
-        node_map: dict[str, dict[str, Any]] = {}
-        for a in artifacts:
-            if a.is_seed_lineage or a.id in reviewed_ids or a.canonical_key in edge_keys or a.is_bookmarked:
-                node_map[a.canonical_key] = serialize_artifact(a, has_review=(a.id in reviewed_ids))
+
+        deg: Counter[str] = Counter()
+        fwd_adj: dict[str, list[str]] = {}
+        rev_adj: dict[str, list[str]] = {}
+        for e in edges:
+            deg[e.from_key] += 1
+            deg[e.to_key] += 1
+            fwd_adj.setdefault(e.from_key, []).append(e.to_key)
+            rev_adj.setdefault(e.to_key, []).append(e.from_key)
+
+        cand_stmt = select(TechArtifact).where(
+            TechArtifact.is_filtered_out.is_(False),
+            (
+                TechArtifact.is_seed_lineage.is_(True)
+                | TechArtifact.is_bookmarked.is_(True)
+                | (TechArtifact.id.in_(reviewed_ids) if reviewed_ids else False)
+                | (TechArtifact.canonical_key.in_(edge_keys) if edge_keys else False)
+                | ((TechArtifact.canonical_key == focus_key) if focus_key else False)
+            ),
+        )
+        cand_rows = list(session.scalars(cand_stmt).all())
+        total_connected_nodes = len(cand_rows)
+
+        # Preserve full causal cone around focus_key whenever specified
+        protected_keys: set[str] = set()
+        if focus_key:
+            protected_keys.add(focus_key)
+            q_up = deque([focus_key])
+            while q_up:
+                cur = q_up.popleft()
+                for pk in rev_adj.get(cur, []):
+                    if pk not in protected_keys:
+                        protected_keys.add(pk)
+                        q_up.append(pk)
+            q_dn = deque([focus_key])
+            while q_dn:
+                cur = q_dn.popleft()
+                for ck in fwd_adj.get(cur, []):
+                    if ck not in protected_keys:
+                        protected_keys.add(ck)
+                        q_dn.append(ck)
+
+        # If pillar/cross/relation filter is active, evaluate over matching candidates first;
+        # otherwise rank backbone candidates up to `max_nodes` before expensive serialization!
+        has_edge_scope_filter = bool(
+            cross_pillar_only
+            or (relation_filter and relation_filter != "all")
+            or (pillar and pillar != "all")
+        )
+        if not has_edge_scope_filter and len(cand_rows) > max_nodes:
+            cand_rows.sort(
+                key=lambda a: (
+                    1 if a.canonical_key in protected_keys else 0,
+                    1 if (a.is_seed_lineage or a.id in reviewed_ids or a.is_bookmarked) else 0,
+                    1 if deg[a.canonical_key] >= 2 else 0,
+                    deg[a.canonical_key],
+                    float(a.total_score or 0.0),
+                    a.published_at.isoformat() if a.published_at else "",
+                ),
+                reverse=True,
+            )
+            cand_rows = cand_rows[:max_nodes]
+
+        raw_by_key = {a.canonical_key: a for a in cand_rows}
 
         filtered_edges: list[dict[str, Any]] = []
         for e in edges:
-            src = node_map.get(e.from_key)
-            dst = node_map.get(e.to_key)
+            src = raw_by_key.get(e.from_key)
+            dst = raw_by_key.get(e.to_key)
             if not src or not dst:
                 continue
-            is_cross = src["primary_pillar"] != dst["primary_pillar"] or e.relation_type == "transfers_to"
+            is_cross = src.primary_pillar != dst.primary_pillar or e.relation_type == "transfers_to"
             if cross_pillar_only and not is_cross:
                 continue
             if relation_filter and relation_filter != "all" and e.relation_type != relation_filter:
                 continue
             if pillar and pillar != "all":
-                if src["primary_pillar"] != pillar and dst["primary_pillar"] != pillar:
+                if src.primary_pillar != pillar and dst.primary_pillar != pillar:
                     continue
             filtered_edges.append({**serialize_edge(e), "is_cross_pillar": is_cross})
 
         if cross_pillar_only or (relation_filter and relation_filter != "all"):
             active_keys = {e["from_key"] for e in filtered_edges} | {e["to_key"] for e in filtered_edges}
-            nodes = [n for k, n in node_map.items() if k in active_keys]
+            chosen_rows = [a for k, a in raw_by_key.items() if k in active_keys]
         elif pillar and pillar != "all":
             active_keys = {e["from_key"] for e in filtered_edges} | {e["to_key"] for e in filtered_edges}
-            nodes = [n for k, n in node_map.items() if n["primary_pillar"] == pillar or k in active_keys]
+            chosen_rows = [a for k, a in raw_by_key.items() if a.primary_pillar == pillar or k in active_keys]
         else:
-            nodes = list(node_map.values())
+            chosen_rows = list(raw_by_key.values())
 
+        if len(chosen_rows) > max_nodes:
+            chosen_rows.sort(
+                key=lambda a: (
+                    1 if a.canonical_key in protected_keys else 0,
+                    1 if (a.is_seed_lineage or a.id in reviewed_ids or a.is_bookmarked) else 0,
+                    deg[a.canonical_key],
+                    float(a.total_score or 0.0),
+                ),
+                reverse=True,
+            )
+            chosen_rows = chosen_rows[:max_nodes]
+            chosen_key_set = {a.canonical_key for a in chosen_rows}
+            filtered_edges = [
+                e for e in filtered_edges if e["from_key"] in chosen_key_set and e["to_key"] in chosen_key_set
+            ]
+
+        nodes = [serialize_artifact(a, has_review=(a.id in reviewed_ids)) for a in chosen_rows]
         nodes.sort(key=lambda n: (n.get("published_at") or "", n["canonical_key"]))
         visible_map = {n["canonical_key"]: n for n in nodes}
 
-        era_columns = build_dynamic_era_catalog({int(n.get("era_index", 0)) for n in node_map.values()})
+        era_columns = build_dynamic_era_catalog({int(n.get("era_index", 0)) for n in nodes})
         ego = _compute_ego_subgraph(focus_key, visible_map, filtered_edges) if focus_key else None
         featured_spines = _compute_featured_spines(nodes, filtered_edges)
 
@@ -220,6 +298,8 @@ def get_lineage_graph(
             "eras": era_columns,
             "nodes": nodes,
             "edges": filtered_edges,
+            "total_connected_nodes": total_connected_nodes,
+            "max_nodes": max_nodes,
             "ego": ego,
             "featured_spines": featured_spines,
             "evolution": get_graph_evolution_status(session),
@@ -227,8 +307,17 @@ def get_lineage_graph(
 
 
 @router.post("/evolve")
-def evolve_lineage_graph():
+def evolve_lineage_graph(max_nodes: int = Query(default=140, ge=25, le=1200)):
     """Trigger AI-reviewed Lineage & Ontology Evolution pass directly from Lineage view."""
     with session_scope() as session:
         log = run_weekly_graph_evolution(session, trigger_source="manual")
-    return {"log": log, **get_lineage_graph(pillar=None, cross_pillar_only=False, relation_filter=None, focus_key=None)}
+    return {
+        "log": log,
+        **get_lineage_graph(
+            pillar=None,
+            cross_pillar_only=False,
+            relation_filter=None,
+            focus_key=None,
+            max_nodes=max_nodes,
+        ),
+    }

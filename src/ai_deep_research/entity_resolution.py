@@ -672,11 +672,21 @@ class CorpusEntityIndex:
 
 
 def _rewire_foreign_canonical_keys(session: Session, old_key: str, new_key: str) -> None:
-    """Safely migrate LineageEdge and ResearchNote references when promoting or merging keys."""
+    """Safely migrate LineageEdge, ResearchNote, and ArtifactVector references when promoting or merging keys."""
     if old_key == new_key:
         return
+    from ai_deep_research.models import ArtifactVector
+
     for note in session.scalars(select(ResearchNote).where(ResearchNote.canonical_key == old_key)).all():
         note.canonical_key = new_key
+
+    old_vec = session.scalar(select(ArtifactVector).where(ArtifactVector.canonical_key == old_key))
+    if old_vec is not None:
+        dup_vec = session.scalar(select(ArtifactVector).where(ArtifactVector.canonical_key == new_key))
+        if dup_vec is not None:
+            session.delete(old_vec)
+        else:
+            old_vec.canonical_key = new_key
 
     out_edges = session.scalars(select(LineageEdge).where(LineageEdge.from_key == old_key)).all()
     for e in out_edges:
@@ -866,3 +876,107 @@ def consolidate_existing_corpus(session: Session) -> dict[str, int]:
         "canonical_promotions": promotions,
         "remaining_entities": len(all_rows) - merged_removed,
     }
+
+
+_YEAR_HINT_RE = re.compile(r"\b(20(?:1[5-9]|2[0-7]))\b")
+
+
+def repair_corrupted_arxiv_and_dates(session: Session) -> dict[str, int]:
+    """
+    Idempotent startup healer for existing corpora:
+    1. Demotes bogus `arxiv_id` / `arxiv:...` keys extracted from non-arXiv DOIs (e.g. ACM `10.1145/3637528.3671456` -> `7528.36714`)
+       back to their true OpenAlex / DBLP / DOI URLs, preserving edges, notes, and bookmarks.
+    2. Clamps hallucinated future `published_at` dates (e.g. year 2036..2088) back to publication year hints or discovery date.
+    """
+    from datetime import datetime, timedelta, timezone
+
+    from ai_deep_research.briefing import infer_published_at, is_valid_arxiv_ym
+    from ai_deep_research.data_engine.fts import invalidate_corpus_caches
+
+    now = datetime.now(timezone.utc)
+    max_future_dt = now + timedelta(days=21)
+    repaired_ids = 0
+    repaired_dates = 0
+
+    rows = list(session.scalars(select(TechArtifact)).all())
+    for row in rows:
+        if row.is_seed_lineage:
+            continue
+
+        raw_aid = (row.arxiv_id or "").strip()
+        key_aid = row.canonical_key[6:].strip() if row.canonical_key.startswith("arxiv:") else ""
+        test_fixture = raw_aid.startswith("9999.") or key_aid.startswith("9999.")
+        if test_fixture:
+            continue
+
+        has_bad_aid = bool(raw_aid and not is_valid_arxiv_ym(raw_aid))
+        has_bad_key = bool(key_aid and not is_valid_arxiv_ym(key_aid))
+        non_arxiv_doi_url = (
+            bool(row.primary_url)
+            and ("doi.org/10." in row.primary_url.lower())
+            and ("10.48550/arxiv." not in row.primary_url.lower())
+        )
+        if (raw_aid or key_aid) and non_arxiv_doi_url and not is_valid_arxiv_ym(raw_aid or key_aid):
+            has_bad_aid = True
+
+        if has_bad_aid or has_bad_key:
+            try:
+                en_m = json.loads(row.en_mentions_json or "[]")
+            except Exception:
+                en_m = []
+            real_url = ""
+            cleaned_en: list[dict[str, Any]] = []
+            for m in en_m:
+                m_src = str(m.get("source") or "")
+                m_url = str(m.get("url") or "").strip()
+                if m_src == "arXiv" or "arxiv.org/abs/" in m_url:
+                    continue
+                cleaned_en.append(m)
+                if not real_url and m_url:
+                    real_url = m_url
+            if not real_url:
+                if row.primary_url and "arxiv.org/abs/" not in row.primary_url:
+                    real_url = row.primary_url
+                else:
+                    real_url = f"https://scholar.google.com/scholar?q={row.id}"
+
+            row.arxiv_id = None
+            row.primary_url = real_url
+            row.en_mentions_json = json.dumps(cleaned_en, ensure_ascii=False)
+            new_key = f"url:{real_url}"
+            if row.canonical_key != new_key:
+                existing_target = session.scalar(
+                    select(TechArtifact).where(TechArtifact.canonical_key == new_key)
+                )
+                if existing_target is not None and existing_target.id != row.id:
+                    _fold_row_into_master(session, existing_target, row)
+                    repaired_ids += 1
+                    continue
+                _rewire_foreign_canonical_keys(session, row.canonical_key, new_key)
+                row.canonical_key = new_key
+            repaired_ids += 1
+
+        pub_dt = row.published_at
+        if pub_dt is not None:
+            pub_utc = pub_dt if pub_dt.tzinfo else pub_dt.replace(tzinfo=timezone.utc)
+            if pub_utc > max_future_dt or pub_utc.year < 1990:
+                recovered = infer_published_at(row.arxiv_id)
+                if recovered is None:
+                    ym_match = _YEAR_HINT_RE.search(f"{row.summary_text or ''} {row.en_mentions_json or ''}")
+                    if ym_match:
+                        recovered = datetime(int(ym_match.group(1)), 6, 1, tzinfo=timezone.utc)
+                if recovered is None:
+                    disc = row.discovered_at
+                    if disc is not None:
+                        disc_utc = disc if disc.tzinfo else disc.replace(tzinfo=timezone.utc)
+                        if disc_utc <= max_future_dt:
+                            recovered = disc_utc
+                row.published_at = recovered or now
+                repaired_dates += 1
+
+    if repaired_ids > 0 or repaired_dates > 0:
+        session.flush()
+        invalidate_corpus_caches()
+
+    return {"repaired_arxiv_ids": repaired_ids, "repaired_dates": repaired_dates}
+

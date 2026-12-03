@@ -159,6 +159,29 @@ export function MetroLineageCanvas({
       );
     });
 
+    const colSpecs: Array<{ x: number; width: number; subCols: number }> = [];
+    let cursorX = LEFT_GUTTER;
+    activeEras.forEach((_era, colIdx) => {
+      let maxCellInCol = 1;
+      lanesToRender.forEach((pillar) => {
+        if (collapsedLanes.has(pillar.id)) return;
+        const cnt = cellMap.get(`${pillar.id}::${colIdx}`)?.length || 0;
+        if (cnt > maxCellInCol) maxCellInCol = cnt;
+      });
+      const subCols =
+        maxCellInCol <= 5
+          ? 1
+          : maxCellInCol <= 14
+          ? 2
+          : maxCellInCol <= 27
+          ? 3
+          : 4;
+      const width =
+        subCols === 1 ? COL_WIDTH : subCols * (NODE_W + 18) + 36;
+      colSpecs.push({ x: cursorX, width, subCols });
+      cursorX += width;
+    });
+
     let cursorY = TOP_HEADER;
     const laneBands: Array<{
       id: string;
@@ -192,13 +215,15 @@ export function MetroLineageCanvas({
         return;
       }
 
-      let maxStack = 1;
+      let maxRows = 1;
       activeEras.forEach((_era, colIdx) => {
         const count = cellMap.get(`${pillar.id}::${colIdx}`)?.length || 0;
-        if (count > maxStack) maxStack = count;
+        const subCols = colSpecs[colIdx]?.subCols || 1;
+        const rowsNeeded = Math.ceil(count / subCols);
+        if (rowsNeeded > maxRows) maxRows = rowsNeeded;
       });
 
-      const laneHeight = Math.max(106, maxStack * ROW_PITCH + LANE_PAD_Y * 2);
+      const laneHeight = Math.max(106, maxRows * ROW_PITCH + LANE_PAD_Y * 2);
       laneBands.push({
         id: pillar.id,
         name: locale === "zh" ? pillar.nameZh : pillar.nameEn,
@@ -212,17 +237,30 @@ export function MetroLineageCanvas({
       activeEras.forEach((_era, colIdx) => {
         const list = cellMap.get(`${pillar.id}::${colIdx}`) || [];
         if (list.length === 0) return;
-        const totalStackH = (list.length - 1) * ROW_PITCH;
+        const spec = colSpecs[colIdx] || {
+          x: LEFT_GUTTER + colIdx * COL_WIDTH,
+          width: COL_WIDTH,
+          subCols: 1,
+        };
+        const usedSubCols = Math.min(spec.subCols, list.length);
+        const rowsUsed = Math.ceil(list.length / usedSubCols);
+        const subColPitch = NODE_W + 18;
+        const gridW = (usedSubCols - 1) * subColPitch;
+        const startCenterX = spec.x + spec.width / 2 - gridW / 2;
+        const totalStackH = (rowsUsed - 1) * ROW_PITCH;
         const startCenterY = cursorY + laneHeight / 2 - totalStackH / 2;
-        const baseCenterX = LEFT_GUTTER + colIdx * COL_WIDTH + COL_WIDTH / 2;
 
         list.forEach((item, idx) => {
-          const staggerX =
-            list.length > 1 ? (idx - (list.length - 1) / 2) * 14 : 0;
+          const rIdx = Math.floor(idx / usedSubCols);
+          const cIdx = idx % usedSubCols;
+          const microStaggerX =
+            usedSubCols === 1 && list.length > 1
+              ? Math.max(-18, Math.min(18, (idx - (list.length - 1) / 2) * 7))
+              : 0;
           posMap.set(item.canonical_key, {
             item,
-            x: baseCenterX + staggerX,
-            y: startCenterY + idx * ROW_PITCH,
+            x: startCenterX + cIdx * subColPitch + microStaggerX,
+            y: startCenterY + rIdx * ROW_PITCH,
             w: NODE_W,
             h: NODE_H,
           });
@@ -232,9 +270,9 @@ export function MetroLineageCanvas({
       cursorY += laneHeight;
     });
 
-    const totalWidth = LEFT_GUTTER + Math.max(1, activeEras.length) * COL_WIDTH + 32;
+    const totalWidth = Math.max(LEFT_GUTTER + COL_WIDTH, cursorX) + 32;
     const totalHeight = cursorY + 28;
-    return { laneBands, posMap, totalWidth, totalHeight };
+    return { laneBands, posMap, colSpecs, totalWidth, totalHeight };
   }, [activeEras, eraIndexToCol, nodes, timeFilteredNodes, collapsedLanes, locale, isDark]);
 
   // Fit-to-Viewport calculation
@@ -244,13 +282,13 @@ export function MetroLineageCanvas({
     const vw = el.clientWidth;
     const vh = el.clientHeight;
     if (vw <= 0 || vh <= 0) return;
-    const pad = 28;
+    const pad = 24;
     const fitS = Math.min(
       (vw - pad * 2) / layout.totalWidth,
       (vh - pad * 2) / layout.totalHeight,
       1.12
     );
-    const clampedS = Math.max(0.45, +fitS.toFixed(3));
+    const clampedS = Math.max(0.15, +fitS.toFixed(3));
     const nx = (vw - layout.totalWidth * clampedS) / 2;
     const ny = Math.max(10, (vh - layout.totalHeight * clampedS) / 2);
     setScale(clampedS);
@@ -310,7 +348,7 @@ export function MetroLineageCanvas({
 
       const factor = e.deltaY < 0 ? 1.09 : 0.915;
       setScale((prevScale) => {
-        const nextScale = Math.min(2.25, Math.max(0.4, +(prevScale * factor).toFixed(3)));
+        const nextScale = Math.min(2.25, Math.max(0.15, +(prevScale * factor).toFixed(3)));
         setPan((prevPan) => {
           const wx = (mx - prevPan.x) / prevScale;
           const wy = (my - prevPan.y) / prevScale;
@@ -377,7 +415,7 @@ export function MetroLineageCanvas({
     const cx = el ? el.clientWidth / 2 : 400;
     const cy = el ? el.clientHeight / 2 : 260;
     setScale((prevS) => {
-      const nextS = Math.min(2.25, Math.max(0.4, +(prevS * mult).toFixed(3)));
+      const nextS = Math.min(2.25, Math.max(0.15, +(prevS * mult).toFixed(3)));
       setPan((prevP) => ({
         x: cx - ((cx - prevP.x) / prevS) * nextS,
         y: cy - ((cy - prevP.y) / prevS) * nextS,
@@ -621,7 +659,9 @@ export function MetroLineageCanvas({
                   fontWeight={600}
                   fontFamily="Source Serif 4, Noto Serif SC, serif"
                 >
-                  {lane.collapsed ? `▸ ${lane.name} (${lane.count})` : `▾ ${lane.name}`}
+                  {lane.collapsed
+                    ? `▸ ${lane.name} (${lane.count})`
+                    : `▾ ${lane.name} (${lane.count})`}
                 </text>
               </g>
             </g>
@@ -654,7 +694,9 @@ export function MetroLineageCanvas({
           </text>
 
           {activeEras.map((era, colIdx) => {
-            const colX = LEFT_GUTTER + colIdx * COL_WIDTH;
+            const spec = layout.colSpecs[colIdx];
+            const colX = spec ? spec.x : LEFT_GUTTER + colIdx * COL_WIDTH;
+            const colW = spec ? spec.width : COL_WIDTH;
             const dimmedEra = colIdx > maxColIdx;
             const subLabel =
               locale === "zh"
@@ -672,7 +714,7 @@ export function MetroLineageCanvas({
                   strokeDasharray={colIdx === 0 ? undefined : "3 4"}
                 />
                 <text
-                  x={colX + COL_WIDTH / 2}
+                  x={colX + colW / 2}
                   y={23}
                   textAnchor="middle"
                   fill={isDark ? "#F5F3EC" : "#161614"}
@@ -683,7 +725,7 @@ export function MetroLineageCanvas({
                   {era.short}
                 </text>
                 <text
-                  x={colX + COL_WIDTH / 2}
+                  x={colX + colW / 2}
                   y={39}
                   textAnchor="middle"
                   fill={isDark ? "#B5B1A3" : "#8A877E"}

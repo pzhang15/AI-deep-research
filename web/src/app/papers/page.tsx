@@ -75,18 +75,35 @@ export default function PapersWorkbenchPage() {
   const isDark = resolvedTheme === "dark";
 
   const [papers, setPapers] = useState<ArtifactItem[]>([]);
+  const [totalMatching, setTotalMatching] = useState<number>(0);
   const [totalCorpus, setTotalCorpus] = useState<number>(0);
+  const [lensCounts, setLensCounts] = useState<{
+    deepRead: number;
+    withCode: number;
+    bookmarked: number;
+    withNotes: number;
+    bilingual: number;
+  }>({
+    deepRead: 0,
+    withCode: 0,
+    bookmarked: 0,
+    withNotes: 0,
+    bilingual: 0,
+  });
   const [tagFacets, setTagFacets] = useState<PaperTagFacet[]>([]);
   const [sourceFacets, setSourceFacets] = useState<Record<string, number>>({});
   const [streamFacets, setStreamFacets] = useState<Record<string, number>>({});
   const [eraFacets, setEraFacets] = useState<Record<string, number>>({});
+  const [eraLabels, setEraLabels] = useState<Record<string, string>>({});
   const [briefing, setBriefing] = useState<ResearchBriefingData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [fetchingPage, setFetchingPage] = useState(false);
   const [showBriefingDrawer, setShowBriefingDrawer] = useState(false);
 
   // Full-height Left Filter Sidebar state
   const [filterOpen, setFilterOpen] = useState(true);
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [tagQuery, setTagQuery] = useState("");
   const [selectedStreams, setSelectedStreams] = useState<string[]>([]);
   const [selectedSources, setSelectedSources] = useState<string[]>([]);
@@ -101,10 +118,22 @@ export default function PapersWorkbenchPage() {
   const [pageIdx, setPageIdx] = useState<number>(0);
 
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [pinnedPaper, setPinnedPaper] = useState<ArtifactItem | null>(null);
   const [inlineTagKey, setInlineTagKey] = useState<string | null>(null);
   const [inlineTagValue, setInlineTagValue] = useState("");
 
+  useEffect(() => {
+    const t = window.setTimeout(() => setDebouncedSearch(search.trim()), 140);
+    return () => window.clearTimeout(t);
+  }, [search]);
+
   const briefingScope = selectedStreams.length === 1 ? selectedStreams[0] : "global";
+
+  const serverSortParam = useMemo(() => {
+    if (sortCol === "date") return sortDir === "asc" ? "date_asc" : "chronological";
+    if (sortCol === "title") return sortDir === "asc" ? "title_asc" : "title_desc";
+    return sortDir === "asc" ? "stream_asc" : "stream_desc";
+  }, [sortCol, sortDir]);
 
   const loadBriefing = useCallback(
     async (targetScope: string) => {
@@ -118,47 +147,70 @@ export default function PapersWorkbenchPage() {
     [locale]
   );
 
+  const applyFacetsFromResponse = useCallback((res: PapersFeedResponse) => {
+    const corpusTotal = res.total_corpus ?? res.total;
+    setTotalCorpus(corpusTotal);
+    setTotalMatching(res.total_matching ?? res.total);
+    setTagFacets(res.facets.tags || []);
+    setSourceFacets(res.facets.sources || {});
+    setStreamFacets(res.facets.streams || {});
+    setEraFacets(res.facets.eras || {});
+    setEraLabels(res.facets.era_labels || {});
+    setLensCounts({
+      deepRead: res.facets.deep_read_count || 0,
+      withCode: res.facets.with_code_count || 0,
+      bookmarked: res.facets.bookmarked_count || 0,
+      withNotes: res.facets.with_notes_count || 0,
+      bilingual: res.facets.bilingual_count || 0,
+    });
+  }, []);
+
   const loadPapers = useCallback(async () => {
-    setLoading(true);
+    setFetchingPage(true);
     try {
-      // Stage 1: Instant <40ms initial slice + global facets across all 25k+ papers
-      const res = await apiFetch<PapersFeedResponse>("/api/papers?limit=600");
+      const qs = new URLSearchParams({
+        offset: String(pageIdx * pageSize),
+        limit: String(pageSize),
+        lens: statusLens,
+        sort: serverSortParam,
+      });
+      if (debouncedSearch) qs.set("q", debouncedSearch);
+      if (selectedStreams.length > 0) qs.set("streams", selectedStreams.join(","));
+      if (selectedSources.length > 0) qs.set("sources", selectedSources.join(","));
+      if (selectedEras.length > 0) qs.set("eras", selectedEras.join(","));
+      if (selectedTags.length > 0) qs.set("tags", selectedTags.join(","));
+
+      const res = await apiFetch<PapersFeedResponse>(`/api/papers?${qs.toString()}`);
       setPapers(res.items);
-      const corpusTotal = res.total_corpus ?? res.items.length;
-      setTotalCorpus(corpusTotal);
-      setTagFacets(res.facets.tags || []);
-      setSourceFacets(res.facets.sources || {});
-      setStreamFacets(res.facets.streams || {});
-      setEraFacets(res.facets.eras || {});
+      applyFacetsFromResponse(res);
       setSelectedKey((prev) => {
         if (prev && res.items.some((i) => i.canonical_key === prev)) return prev;
+        if (prev && pinnedPaper?.canonical_key === prev) return prev;
         return res.items[0]?.canonical_key || null;
       });
-      setLoading(false);
-
-      // Stage 2: Non-blocking progressive hydration for 25k–50k+ paper corpora
-      if (corpusTotal > res.items.length) {
-        apiFetch<PapersFeedResponse>(
-          `/api/papers?offset=${res.items.length}&limit=49400`
-        )
-          .then((tail) => {
-            if (tail.items.length > 0) {
-              setPapers((prev) => {
-                const seen = new Set(prev.map((x) => x.canonical_key));
-                const extra = tail.items.filter((x) => !seen.has(x.canonical_key));
-                return [...prev, ...extra];
-              });
-            }
-          })
-          .catch(() => {});
-      }
     } finally {
       setLoading(false);
+      setFetchingPage(false);
     }
-  }, []);
+  }, [
+    pageIdx,
+    pageSize,
+    statusLens,
+    serverSortParam,
+    debouncedSearch,
+    selectedStreams,
+    selectedSources,
+    selectedEras,
+    selectedTags,
+    applyFacetsFromResponse,
+    pinnedPaper?.canonical_key,
+  ]);
 
   useEffect(() => {
     loadPapers();
+  }, [loadPapers]);
+
+  useEffect(() => {
     const onRefresh = () => {
       loadPapers();
       loadBriefing(briefingScope);
@@ -179,19 +231,31 @@ export default function PapersWorkbenchPage() {
     setBriefing(res.briefing);
   };
 
-  const handleToggleBookmark = useCallback(async (canonicalKey: string) => {
-    const res = await apiFetch<{ canonical_key: string; is_bookmarked: boolean }>(
-      `/api/papers/${encodeURIComponent(canonicalKey)}/bookmark`,
-      { method: "POST" }
-    );
-    setPapers((prev) =>
-      prev.map((p) =>
-        p.canonical_key === canonicalKey
-          ? { ...p, is_bookmarked: res.is_bookmarked }
-          : p
-      )
-    );
-  }, []);
+  const handleToggleBookmark = useCallback(
+    async (canonicalKey: string) => {
+      const res = await apiFetch<{ canonical_key: string; is_bookmarked: boolean }>(
+        `/api/papers/${encodeURIComponent(canonicalKey)}/bookmark`,
+        { method: "POST" }
+      );
+      setPapers((prev) =>
+        prev.map((p) =>
+          p.canonical_key === canonicalKey
+            ? { ...p, is_bookmarked: res.is_bookmarked }
+            : p
+        )
+      );
+      setPinnedPaper((prev) =>
+        prev && prev.canonical_key === canonicalKey
+          ? { ...prev, is_bookmarked: res.is_bookmarked }
+          : prev
+      );
+      setLensCounts((prev) => ({
+        ...prev,
+        bookmarked: Math.max(0, prev.bookmarked + (res.is_bookmarked ? 1 : -1)),
+      }));
+    },
+    []
+  );
 
   const handleUpdateCustomTags = useCallback(
     async (canonicalKey: string, nextTags: string[]) => {
@@ -209,10 +273,15 @@ export default function PapersWorkbenchPage() {
             : p
         )
       );
+      setPinnedPaper((prev) =>
+        prev && prev.canonical_key === canonicalKey
+          ? { ...prev, custom_tags: res.custom_tags }
+          : prev
+      );
       const refreshed = await apiFetch<PapersFeedResponse>("/api/papers?limit=1");
-      setTagFacets(refreshed.facets.tags || []);
+      applyFacetsFromResponse(refreshed);
     },
-    []
+    [applyFacetsFromResponse]
   );
 
   const toggleArr = <T,>(
@@ -241,6 +310,7 @@ export default function PapersWorkbenchPage() {
 
   const clearAllFilters = () => {
     setSearch("");
+    setDebouncedSearch("");
     setTagQuery("");
     setSelectedStreams([]);
     setSelectedSources([]);
@@ -250,90 +320,19 @@ export default function PapersWorkbenchPage() {
     setPageIdx(0);
   };
 
-  const filteredAndSorted = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const matched = papers.filter((p) => {
-      if (selectedStreams.length > 0 && !selectedStreams.includes(p.primary_pillar))
-        return false;
-      if (selectedEras.length > 0 && !selectedEras.includes(p.era_index))
-        return false;
-      if (
-        selectedSources.length > 0 &&
-        !(p.source_channels || []).some((ch) => selectedSources.includes(ch))
-      ) {
-        return false;
-      }
-      if (statusLens === "deep_read" && !p.has_review) return false;
-      if (statusLens === "with_code" && !p.github_repo) return false;
-      if (statusLens === "bookmarked" && !p.is_bookmarked) return false;
-      if (statusLens === "with_notes" && !(p.note_count && p.note_count > 0))
-        return false;
-      if (statusLens === "bilingual" && !p.is_bilingual) return false;
-
-      if (selectedTags.length > 0) {
-        const paperTagSet = new Set<string>([
-          ...(p.semantic_tags || []).map((t) => t.id),
-          ...(p.custom_tags || []).map((ct) => `custom:${ct}`),
-          ...(p.custom_tags || []),
-        ]);
-        if (!selectedTags.every((tg) => paperTagSet.has(tg))) {
-          return false;
-        }
-      }
-
-      if (q) {
-        const labs = (p.enrichment?.scholar?.labs || []).join(" ");
-        const semStr = (p.semantic_tags || [])
-          .map((t) => `${t.zh} ${t.en}`)
-          .join(" ");
-        const custStr = (p.custom_tags || []).join(" ");
-        const hay = `${p.short_moniker} ${p.title} ${p.title_zh} ${p.headline_en || ""} ${p.subtopic} ${p.subtopic_en} ${p.authors} ${labs} ${semStr} ${custStr} ${p.tldr_zh} ${p.tldr_en} ${p.canonical_key}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-
-    const mult = sortDir === "asc" ? 1 : -1;
-    matched.sort((a, b) => {
-      if (sortCol === "date") {
-        return mult * (a.published_at || "").localeCompare(b.published_at || "");
-      }
-      if (sortCol === "title") {
-        return mult * paperTitle(a).localeCompare(paperTitle(b));
-      }
-      return mult * a.primary_pillar.localeCompare(b.primary_pillar);
-    });
-    return matched;
-  }, [
-    papers,
-    selectedStreams,
-    selectedEras,
-    selectedSources,
-    statusLens,
-    selectedTags,
-    search,
-    sortCol,
-    sortDir,
-    paperTitle,
-  ]);
-
-  const totalPages = Math.max(1, Math.ceil(filteredAndSorted.length / pageSize));
+  const totalPages = Math.max(1, Math.ceil(totalMatching / pageSize));
   const safePageIdx = Math.min(pageIdx, totalPages - 1);
-  const pagedRows = useMemo(
-    () =>
-      filteredAndSorted.slice(
-        safePageIdx * pageSize,
-        (safePageIdx + 1) * pageSize
-      ),
-    [filteredAndSorted, safePageIdx, pageSize]
-  );
+  const pagedRows = papers;
 
   const selectedPaper = useMemo(
     () =>
       papers.find((p) => p.canonical_key === selectedKey) ||
+      (pinnedPaper && pinnedPaper.canonical_key === selectedKey
+        ? pinnedPaper
+        : null) ||
       pagedRows[0] ||
       null,
-    [papers, pagedRows, selectedKey]
+    [papers, pinnedPaper, pagedRows, selectedKey]
   );
 
   // Keyboard navigation (`j`/`k`, `Enter`, `b`, `[`, `]`)
@@ -377,17 +376,31 @@ export default function PapersWorkbenchPage() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [pagedRows, selectedPaper, router, handleToggleBookmark, toggleInspector]);
 
-  const selectAndScroll = (canonicalKey: string) => {
-    setSelectedKey(canonicalKey);
-    setInspectorOpen(true);
-    setTimeout(() => {
-      document
-        .getElementById(`paper-row-${canonicalKey}`)
-        ?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-    }, 60);
-  };
+  const selectAndScroll = useCallback(
+    async (canonicalKey: string) => {
+      setSelectedKey(canonicalKey);
+      setInspectorOpen(true);
+      const inPage = papers.find((p) => p.canonical_key === canonicalKey);
+      if (inPage) {
+        setTimeout(() => {
+          document
+            .getElementById(`paper-row-${canonicalKey}`)
+            ?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        }, 60);
+        return;
+      }
+      try {
+        const det = await apiFetch<{ artifact: ArtifactItem }>(
+          `/api/artifacts/${encodeURIComponent(canonicalKey)}/detail`
+        );
+        if (det?.artifact) setPinnedPaper(det.artifact);
+      } catch {}
+    },
+    [papers, setInspectorOpen]
+  );
 
   const handleSortClick = (col: SortColumn) => {
+    setPageIdx(0);
     if (sortCol === col) {
       setSortDir((d) => (d === "desc" ? "asc" : "desc"));
     } else {
@@ -411,34 +424,34 @@ export default function PapersWorkbenchPage() {
 
   const statusLensOptions = useMemo<DynamicFilterOption<QuickStatusLens>[]>(
     () => [
-      { value: "all", label: l("全部入库文献", "All Active Papers"), count: papers.length },
+      { value: "all", label: l("全部入库文献", "All Active Papers"), count: totalCorpus },
       {
         value: "deep_read",
         label: l("AI 已深度精读", "AI Monograph Ready"),
-        count: papers.filter((p) => p.has_review).length,
+        count: lensCounts.deepRead,
       },
       {
         value: "with_code",
         label: l("附开源训练代码", "Open-Source Code"),
-        count: papers.filter((p) => Boolean(p.github_repo)).length,
+        count: lensCounts.withCode,
       },
       {
         value: "bookmarked",
         label: l("个人星标收藏", "Bookmarked"),
-        count: papers.filter((p) => p.is_bookmarked).length,
+        count: lensCounts.bookmarked,
       },
       {
         value: "with_notes",
         label: l("含个人研究笔记", "With Research Notes"),
-        count: papers.filter((p) => (p.note_count || 0) > 0).length,
+        count: lensCounts.withNotes,
       },
       {
         value: "bilingual",
         label: l("中英双语社区共振", "EN × ZH Resonance"),
-        count: papers.filter((p) => p.is_bilingual).length,
+        count: lensCounts.bilingual,
       },
     ],
-    [papers, l]
+    [totalCorpus, lensCounts, l]
   );
 
   const streamOptions = useMemo<DynamicFilterOption<string>[]>(
@@ -482,6 +495,10 @@ export default function PapersWorkbenchPage() {
       [4, "2025 Q1"],
       [5, "2025 Q2"],
     ]);
+    Object.entries(eraLabels).forEach(([k, lbl]) => {
+      const idx = Number(k);
+      if (!Number.isNaN(idx) && lbl) eraNameMap.set(idx, lbl);
+    });
     papers.forEach((p) => {
       if (p.era_short) eraNameMap.set(p.era_index, p.era_short);
     });
@@ -492,7 +509,7 @@ export default function PapersWorkbenchPage() {
         label: lbl,
         count: eraFacets[String(idx)] || 0,
       }));
-  }, [papers, eraFacets]);
+  }, [papers, eraFacets, eraLabels]);
 
   return (
     <div className="flex h-full w-full overflow-hidden">
@@ -504,8 +521,8 @@ export default function PapersWorkbenchPage() {
         activeFilterCount={activeFilterCount}
         title={l("文献检索过滤栏", "Paper Facets")}
         subtitle={l(
-          `匹配 ${filteredAndSorted.length} / 总库 ${totalCorpus} 篇`,
-          `Matched ${filteredAndSorted.length} / ${totalCorpus} total`
+          `匹配 ${totalMatching.toLocaleString("en-US")} / 总库 ${totalCorpus.toLocaleString("en-US")} 篇`,
+          `Matched ${totalMatching.toLocaleString("en-US")} / ${totalCorpus.toLocaleString("en-US")} total`
         )}
       >
         {/* 1. Full-Text Query */}
@@ -627,13 +644,16 @@ export default function PapersWorkbenchPage() {
               </h1>
               <p className="mt-0.5 text-[12.5px] text-[var(--ink-secondary)]">
                 {l(
-                  `当前总库收录 ${totalCorpus} 篇文献 · 支持多维机制标签交叉检索与自定义打标`,
-                  `Tracking ${totalCorpus} works across multi-source channels with distilled headlines and custom tags`
+                  `当前总库收录 ${totalCorpus.toLocaleString("en-US")} 篇文献 · 支持 SQLite FTS5 全文检索与多维机制标签交叉过滤`,
+                  `Tracking ${totalCorpus.toLocaleString("en-US")} works across multi-source channels with FTS5 search and distilled headlines`
                 )}
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2 text-xs">
+              {fetchingPage && !loading && (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--accent-terracotta)]" />
+              )}
               <FilterSidebarToggleButton
                 mobileOnly
                 open={filterOpen}
@@ -680,9 +700,10 @@ export default function PapersWorkbenchPage() {
               <AIBriefingHero
                 briefing={briefing}
                 activeScope={briefingScope}
-                onSelectScope={(sc) =>
-                  setSelectedStreams(sc === "global" ? [] : [sc])
-                }
+                onSelectScope={(sc) => {
+                  setSelectedStreams(sc === "global" ? [] : [sc]);
+                  setPageIdx(0);
+                }}
                 onSelectCitedPaper={selectAndScroll}
                 onRefreshBriefing={handleRefreshBriefing}
               />
@@ -696,7 +717,7 @@ export default function PapersWorkbenchPage() {
                 <Loader2 className="h-4 w-4 animate-spin" />
                 {l("正在加载文献数据表...", "Loading research table...")}
               </div>
-            ) : filteredAndSorted.length === 0 ? (
+            ) : pagedRows.length === 0 ? (
               <div className="px-6 py-16 text-center space-y-2 text-xs text-[var(--ink-secondary)]">
                 <p>
                   {l(
@@ -790,6 +811,8 @@ export default function PapersWorkbenchPage() {
                         selectedPaper?.canonical_key === it.canonical_key;
                       const secondary = paperSecondaryTitle(it);
                       const semTags = it.semantic_tags || [];
+                      const visibleSemTags = semTags.slice(0, 4);
+                      const hiddenSemCount = Math.max(0, semTags.length - 4);
                       const customTags = it.custom_tags || [];
                       const isEditingTag = inlineTagKey === it.canonical_key;
 
@@ -857,7 +880,7 @@ export default function PapersWorkbenchPage() {
                             onClick={(e) => e.stopPropagation()}
                           >
                             <div className="flex flex-wrap items-center gap-1">
-                              {semTags.map((st) => {
+                              {visibleSemTags.map((st) => {
                                 const active = selectedTags.includes(st.id);
                                 return (
                                   <button
@@ -874,6 +897,12 @@ export default function PapersWorkbenchPage() {
                                   </button>
                                 );
                               })}
+
+                              {hiddenSemCount > 0 && (
+                                <span className="rounded bg-[var(--bg-subtle)] px-1 py-0.5 font-mono text-[10px] text-[var(--ink-muted)]">
+                                  +{hiddenSemCount}
+                                </span>
+                              )}
 
                               {customTags.map((ct) => {
                                 const cid = `custom:${ct}`;
@@ -1043,17 +1072,17 @@ export default function PapersWorkbenchPage() {
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-hairline)] bg-[var(--bg-panel)] px-4 py-2.5 font-mono text-[11px] text-[var(--ink-secondary)]">
               <div className="flex items-center gap-3">
                 <span>
-                  {filteredAndSorted.length === 0
+                  {totalMatching === 0
                     ? l("0 篇匹配", "0 matched")
                     : l(
-                        `第 ${safePageIdx * pageSize + 1}–${Math.min(
-                          filteredAndSorted.length,
+                        `第 ${(safePageIdx * pageSize + 1).toLocaleString("en-US")}–${Math.min(
+                          totalMatching,
                           (safePageIdx + 1) * pageSize
-                        )} 篇 · 共匹配 ${filteredAndSorted.length} 篇（总库 ${totalCorpus}）`,
-                        `${safePageIdx * pageSize + 1}–${Math.min(
-                          filteredAndSorted.length,
+                        ).toLocaleString("en-US")} 篇 · 共匹配 ${totalMatching.toLocaleString("en-US")} 篇（总库 ${totalCorpus.toLocaleString("en-US")}）`,
+                        `${(safePageIdx * pageSize + 1).toLocaleString("en-US")}–${Math.min(
+                          totalMatching,
                           (safePageIdx + 1) * pageSize
-                        )} of ${filteredAndSorted.length} (${totalCorpus} total)`
+                        ).toLocaleString("en-US")} of ${totalMatching.toLocaleString("en-US")} (${totalCorpus.toLocaleString("en-US")} total)`
                       )}
                 </span>
 

@@ -7,8 +7,14 @@ from typing import Any
 from fastapi import APIRouter, Query
 from sqlalchemy import select
 
-from ai_deep_research.api.schemas import serialize_artifact
-from ai_deep_research.briefing import SUBTOPIC_CATALOG, classify_era_bucket, infer_published_at
+from ai_deep_research.api.schemas import _loads, serialize_artifact
+from ai_deep_research.briefing import (
+    SUBTOPIC_CATALOG,
+    build_dynamic_era_catalog,
+    classify_era_bucket,
+    infer_published_at,
+    resolve_subtopic_entry,
+)
 from ai_deep_research.db import session_scope
 from ai_deep_research.models import DeepReview, LineageEdge, TechArtifact
 
@@ -34,11 +40,12 @@ def get_research_pulse(
     granularity: str = Query(default="weekly"),  # weekly | era
 ):
     """
-    Compute macro research direction shifts for the Primary Dashboard:
+    Compute macro research direction shifts for the Primary Dashboard across 3k–50k+ papers:
     - Streamgraph time-series across 5 Pillars
     - 12-Subtopic Velocity Heatmap & Momentum Slope
     - 5x5 Cross-Stream Convergence Matrix
     - Bilingual Direction Shift Digest
+    Only serializes representative papers referenced by slices (`<= 280` works) instead of the entire corpus!
     """
     with session_scope() as session:
         from ai_deep_research.reviewer import AI_REVIEW_MODES
@@ -51,24 +58,68 @@ def get_research_pulse(
         rows = session.scalars(select(TechArtifact).where(TechArtifact.is_filtered_out.is_(False))).all()
         edges = session.scalars(select(LineageEdge)).all()
 
-        serialized = [serialize_artifact(a, has_review=(a.id in reviewed_ids)) for a in rows]
-        papers_map = {it["canonical_key"]: it for it in serialized}
+        now_utc = datetime.now(timezone.utc)
+        max_future_dt = now_utc + timedelta(days=7)
 
-        # Resolve publication/activity datetime per paper
+        raw_by_key: dict[str, TechArtifact] = {}
+        lite_items: list[dict[str, Any]] = []
         dated_items: list[tuple[datetime, dict[str, Any]]] = []
-        for a, it in zip(rows, serialized):
-            dt = a.published_at or infer_published_at(a.arxiv_id) or a.discovered_at or datetime.now(timezone.utc)
+
+        for a in rows:
+            raw_by_key[a.canonical_key] = a
+            dt = infer_published_at(a.arxiv_id, fallback=a.published_at) or a.discovered_at or now_utc
             if dt.tzinfo is None:
                 dt = dt.replace(tzinfo=timezone.utc)
-            dated_items.append((dt, it))
+            if dt > max_future_dt:
+                disc = a.discovered_at
+                if disc is not None:
+                    disc_u = disc if disc.tzinfo else disc.replace(tzinfo=timezone.utc)
+                    dt = disc_u if disc_u <= max_future_dt else now_utc
+                else:
+                    dt = now_utc
+
+            sub_entry = resolve_subtopic_entry(a.title, a.summary_text, a.primary_pillar, a.subtopic or "")
+            sec_pillars = _loads(a.secondary_pillars_json, [])
+            has_rev = a.id in reviewed_ids
+            entry = {
+                "canonical_key": a.canonical_key,
+                "primary_pillar": a.primary_pillar,
+                "secondary_pillars": sec_pillars if isinstance(sec_pillars, list) else [],
+                "subtopic_id": sub_entry["id"],
+                "arxiv_id": a.arxiv_id,
+                "github_repo": a.github_repo,
+                "has_review": has_rev,
+                "is_seed_lineage": bool(a.is_seed_lineage),
+                "total_score": float(a.total_score or 0.0),
+                "dt": dt,
+            }
+            lite_items.append(entry)
+            dated_items.append((dt, entry))
 
         dated_items.sort(key=lambda pair: pair[0])
+        lite_by_key = {it["canonical_key"]: it for it in lite_items}
+
+        def _rank_slice_keys(items_or_keys: list[Any], cap: int) -> list[str]:
+            objs = [
+                (lite_by_key[x] if isinstance(x, str) else x)
+                for x in items_or_keys
+                if (not isinstance(x, str)) or x in lite_by_key
+            ]
+            objs.sort(
+                key=lambda it: (
+                    1 if it["has_review"] else 0,
+                    it["dt"],
+                    it["total_score"],
+                ),
+                reverse=True,
+            )
+            return [it["canonical_key"] for it in objs[:cap]]
+
+        referenced_keys: set[str] = set()
 
         # Build time buckets
         buckets: list[dict[str, Any]] = []
         if granularity == "era":
-            from ai_deep_research.briefing import build_dynamic_era_catalog
-
             bucket_items: dict[int, list[dict[str, Any]]] = defaultdict(list)
             for dt, it in dated_items:
                 e_idx, _, _, _ = classify_era_bucket(dt, it["arxiv_id"])
@@ -86,6 +137,8 @@ def get_research_pulse(
                 for it in b_list:
                     by_p[it["primary_pillar"]] = by_p.get(it["primary_pillar"], 0) + 1
                     by_s[it["subtopic_id"]] = by_s.get(it["subtopic_id"], 0) + 1
+                top_b_keys = _rank_slice_keys(b_list, 18)
+                referenced_keys.update(top_b_keys)
                 buckets.append(
                     {
                         "key": f"era-{idx}",
@@ -95,14 +148,10 @@ def get_research_pulse(
                         "total": len(b_list),
                         "by_pillar": by_p,
                         "by_subtopic": by_s,
-                        "paper_keys": [it["canonical_key"] for it in b_list],
+                        "paper_keys": top_b_keys,
                     }
                 )
         else:
-            # Weekly / Active Rolling 12-Slice Window:
-            # Group by ISO week; if active papers span fewer than 12 consecutive calendar weeks
-            # or span wider intervals before full radar backfill, select the 12 most recent active weekly windows
-            # (padding leading consecutive calendar weeks if < 12 exist) so the 12-column chart is always truthful & populated.
             by_week_monday: dict[datetime, list[dict[str, Any]]] = defaultdict(list)
             for dt, it in dated_items:
                 by_week_monday[_monday_of(dt)].append(it)
@@ -112,7 +161,6 @@ def get_research_pulse(
                 chosen_weeks = distinct_weeks[-12:]
             elif distinct_weeks:
                 latest_w = distinct_weeks[-1]
-                # Pad missing recent weeks cleanly while preserving active weeks
                 candidate_set = set(distinct_weeks)
                 cursor = latest_w
                 while len(candidate_set) < 12:
@@ -120,7 +168,7 @@ def get_research_pulse(
                     candidate_set.add(cursor)
                 chosen_weeks = sorted(candidate_set)[-12:]
             else:
-                now_w = _monday_of(datetime.now(timezone.utc))
+                now_w = _monday_of(now_utc)
                 chosen_weeks = [now_w - timedelta(days=7 * i) for i in range(11, -1, -1)]
 
             for wk in chosen_weeks:
@@ -132,6 +180,8 @@ def get_research_pulse(
                 for it in b_list:
                     by_p[it["primary_pillar"]] = by_p.get(it["primary_pillar"], 0) + 1
                     by_s[it["subtopic_id"]] = by_s.get(it["subtopic_id"], 0) + 1
+                top_b_keys = _rank_slice_keys(b_list, 18)
+                referenced_keys.update(top_b_keys)
                 buckets.append(
                     {
                         "key": f"{iso_y}-W{iso_w:02d}",
@@ -141,11 +191,15 @@ def get_research_pulse(
                         "total": len(b_list),
                         "by_pillar": by_p,
                         "by_subtopic": by_s,
-                        "paper_keys": [it["canonical_key"] for it in b_list],
+                        "paper_keys": top_b_keys,
                     }
                 )
 
         # 2. Compute 12-Subtopic Velocity & Momentum Slope
+        by_subtopic_all: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for it in lite_items:
+            by_subtopic_all[it["subtopic_id"]].append(it)
+
         half = max(1, len(buckets) // 2)
         subtopic_rows: list[dict[str, Any]] = []
         for s in SUBTOPIC_CATALOG:
@@ -153,8 +207,9 @@ def get_research_pulse(
             counts = [b["by_subtopic"].get(sid, 0) for b in buckets]
             prev_sum = sum(counts[:half])
             recent_sum = sum(counts[half:])
-            total_all = sum(1 for it in serialized if it["subtopic_id"] == sid)
-            code_cnt = sum(1 for it in serialized if it["subtopic_id"] == sid and it["github_repo"])
+            sub_all = by_subtopic_all.get(sid, [])
+            total_all = len(sub_all)
+            code_cnt = sum(1 for it in sub_all if it["github_repo"])
 
             if recent_sum > prev_sum and recent_sum >= 2:
                 delta_pct = round(((recent_sum - prev_sum) / max(1, prev_sum)) * 100)
@@ -169,14 +224,8 @@ def get_research_pulse(
                 delta_pct = 0
                 trend = "steady"
 
-            matched_keys = [
-                it["canonical_key"] for it in reversed(serialized) if it["subtopic_id"] == sid
-            ]
-            # Sort newest first
-            matched_keys.sort(
-                key=lambda k: papers_map[k].get("published_at") or "",
-                reverse=True,
-            )
+            top_sub_keys = _rank_slice_keys(sub_all, 15)
+            referenced_keys.update(top_sub_keys)
 
             subtopic_rows.append(
                 {
@@ -191,7 +240,7 @@ def get_research_pulse(
                     "delta_pct": delta_pct,
                     "trend": trend,
                     "code_ratio": round(code_cnt / max(1, total_all), 2),
-                    "paper_keys": matched_keys[:12],
+                    "paper_keys": top_sub_keys,
                 }
             )
 
@@ -200,9 +249,9 @@ def get_research_pulse(
             key=lambda r: (trend_rank.get(r["trend"], 9), -r["recent_count"], -r["total_count"])
         )
 
-        # 3. Compute 5x5 Cross-Stream Convergence Matrix (co-occurring secondary pillars + cross-stream lineage edges)
+        # 3. Compute 5x5 Cross-Stream Convergence Matrix
         pair_papers: dict[tuple[str, str], set[str]] = defaultdict(set)
-        for it in serialized:
+        for it in lite_items:
             p1 = it["primary_pillar"]
             pair_papers[(p1, p1)].add(it["canonical_key"])
             for p2 in it["secondary_pillars"]:
@@ -211,8 +260,8 @@ def get_research_pulse(
                     pair_papers[(p2, p1)].add(it["canonical_key"])
 
         for e in edges:
-            src = papers_map.get(e.from_key)
-            dst = papers_map.get(e.to_key)
+            src = lite_by_key.get(e.from_key)
+            dst = lite_by_key.get(e.to_key)
             if src and dst and src["primary_pillar"] != dst["primary_pillar"]:
                 pa, pb = src["primary_pillar"], dst["primary_pillar"]
                 pair_papers[(pa, pb)].add(dst["canonical_key"])
@@ -222,21 +271,19 @@ def get_research_pulse(
         top_bridge: tuple[str, str, int] = (PILLAR_ORDER[0], PILLAR_ORDER[3], 0)
         for r_idx, rp in enumerate(PILLAR_ORDER):
             for c_idx, cp in enumerate(PILLAR_ORDER):
-                pkeys = sorted(
-                    pair_papers.get((rp, cp), set()),
-                    key=lambda k: papers_map[k].get("published_at") or "",
-                    reverse=True,
-                )
-                cnt = len(pkeys)
+                pset = pair_papers.get((rp, cp), set())
+                cnt = len(pset)
                 if r_idx < c_idx and cnt > top_bridge[2]:
                     top_bridge = (rp, cp, cnt)
+                top_cell_keys = _rank_slice_keys(list(pset), 15)
+                referenced_keys.update(top_cell_keys)
                 convergence_cells.append(
                     {
                         "row_pillar": rp,
                         "col_pillar": cp,
                         "is_diagonal": rp == cp,
                         "count": cnt,
-                        "paper_keys": pkeys[:15],
+                        "paper_keys": top_cell_keys,
                     }
                 )
 
@@ -244,10 +291,14 @@ def get_research_pulse(
         top_rising = subtopic_rows[:3]
         rising_zh = "、".join(f"「{r['label_zh']}」" for r in top_rising)
         rising_en = ", ".join(r["label_en"] for r in top_rising)
-        newest_keys = [
-            it["canonical_key"]
-            for _, it in reversed(dated_items[-6:])
-        ]
+        newest_keys = [it["canonical_key"] for _, it in reversed(dated_items[-8:])]
+        referenced_keys.update(newest_keys)
+
+        papers_map = {
+            k: serialize_artifact(raw_by_key[k], has_review=(raw_by_key[k].id in reviewed_ids))
+            for k in referenced_keys
+            if k in raw_by_key
+        }
 
         from ai_deep_research.graph_evolution import get_graph_evolution_status
 
@@ -265,7 +316,7 @@ def get_research_pulse(
                     latest_evo["summary_zh"]
                     if latest_evo and latest_evo.get("synthesis_mode") == "llm" and latest_evo.get("summary_zh")
                     else (
-                        f"当前文献库共追踪 {len(serialized)} 篇底层研究。"
+                        f"当前文献库共追踪 {len(lite_items)} 篇底层研究。"
                         f"在最近观察周期内，{top_rising[0]['label_zh']}与{top_rising[1]['label_zh']}呈现最高活跃度，"
                         f"同时跨脉络交叉信号集中出现在高频共现区域（点击任意潮汐流带或矩阵热力格可在右侧检视对应代表文献）。"
                     )
@@ -281,13 +332,13 @@ def get_research_pulse(
                     latest_evo["summary_en"]
                     if latest_evo and latest_evo.get("synthesis_mode") == "llm" and latest_evo.get("summary_en")
                     else (
-                        f"Across {len(serialized)} tracked fundamental works, recent windows show the strongest momentum in "
+                        f"Across {len(lite_items)} tracked fundamental works, recent windows show the strongest momentum in "
                         f"{top_rising[0]['label_en']} and {top_rising[1]['label_en']}, accompanied by intensifying cross-stream bridges. "
                         f"Select any stream ribbon or matrix cell to inspect the underlying papers in the right drawer."
                     )
                 ),
             },
-            "highlight_keys": newest_keys,
+            "highlight_keys": newest_keys[:6],
             "top_bridge": {"pillar_a": top_bridge[0], "pillar_b": top_bridge[1], "count": top_bridge[2]},
         }
 
@@ -300,6 +351,6 @@ def get_research_pulse(
             "digest": digest,
             "evolution": evolution_status,
             "papers_map": papers_map,
-            "total_tracked": len(serialized),
+            "total_tracked": len(lite_items),
         }
 

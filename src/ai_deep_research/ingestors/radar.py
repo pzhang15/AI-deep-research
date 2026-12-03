@@ -199,10 +199,17 @@ def _ingest_arxiv(
     client: httpx.Client,
     src: dict[str, Any],
     *,
-    max_results: int = 45,
-    page_size: int = 45,
+    max_results: int = 150,
+    page_size: int = 75,
+    cursor_state: dict[str, int] | None = None,
+    enable_backfill: bool = True,
 ) -> list[RawCandidate]:
-    """Paginated arXiv harvester supporting arbitrary max_results via start offsets."""
+    """
+    Paginated dual-window arXiv harvester:
+    - Always sweeps fresh head (start=0) so newly submitted papers land immediately;
+    - Advances a persistent `arxiv_offset` cursor across historical 2023–2026 pages so repeated
+      harvests continuously expand corpus breadth instead of re-fetching identical top results.
+    """
     cats = src.get("categories") or ["cs.LG", "cs.AI", "cs.CL", "cs.NE"]
     terms = src.get("query_terms") or [
         "test-time",
@@ -224,62 +231,85 @@ def _ingest_arxiv(
     seen_ids: set[str] = set()
     ns = {"atom": "http://www.w3.org/2005/Atom"}
     eff_page = max(10, min(100, page_size, max_results))
-    offset = 0
 
-    while len(candidates) < max_results:
-        batch_size = min(eff_page, max_results - len(candidates))
-        resp = client.get(
-            "https://export.arxiv.org/api/query",
-            params={
-                "search_query": query,
-                "sortBy": "submittedDate",
-                "sortOrder": "descending",
-                "start": offset,
-                "max_results": batch_size,
-            },
-        )
-        resp.raise_for_status()
-        root = ET.fromstring(resp.text)
-        entries = root.findall("atom:entry", ns)
-        if not entries:
-            break
+    saved_offset = int((cursor_state or {}).get("arxiv_offset", 0) or 0)
+    use_dual_window = bool(enable_backfill and cursor_state is not None and saved_offset > 0)
 
-        for entry in entries:
-            raw_id = entry.findtext("atom:id", "", ns) or ""
-            aid = extract_arxiv_id(raw_id)
-            if not aid or aid in seen_ids:
-                continue
-            seen_ids.add(aid)
-            title = " ".join((entry.findtext("atom:title", "", ns) or "").split())
-            summary = " ".join((entry.findtext("atom:summary", "", ns) or "").split())
-            authors = ", ".join(
-                (a.findtext("atom:name", "", ns) or "").strip()
-                for a in entry.findall("atom:author", ns)
-                if (a.findtext("atom:name", "", ns) or "").strip()
+    def _fetch_window(start_offset: int, budget: int) -> tuple[int, bool]:
+        cur = start_offset
+        fetched_entries = 0
+        exhausted = False
+        while fetched_entries < budget:
+            batch_size = min(eff_page, budget - fetched_entries)
+            resp = client.get(
+                "https://export.arxiv.org/api/query",
+                params={
+                    "search_query": query,
+                    "sortBy": "submittedDate",
+                    "sortOrder": "descending",
+                    "start": cur,
+                    "max_results": batch_size,
+                },
             )
-            published = _parse_any_dt(entry.findtext("atom:published", None, ns))
-            github_repo = extract_github_repo(summary)
-            primary_url = f"https://arxiv.org/abs/{aid}"
-            mentions = [{"source": "arXiv", "url": primary_url, "label": f"arXiv:{aid}"}]
-            if github_repo:
-                mentions.append({"source": "GitHub", "url": f"https://github.com/{github_repo}", "label": github_repo})
-            candidates.append(
-                RawCandidate(
-                    canonical_key=f"arxiv:{aid}",
-                    title=title,
-                    primary_url=primary_url,
-                    artifact_type="paper",
-                    arxiv_id=aid,
-                    github_repo=github_repo,
-                    authors=authors,
-                    summary_text=summary,
-                    published_at=published,
-                    en_mentions=mentions,
+            resp.raise_for_status()
+            root = ET.fromstring(resp.text)
+            entries = root.findall("atom:entry", ns)
+            if not entries:
+                exhausted = True
+                break
+
+            for entry in entries:
+                raw_id = entry.findtext("atom:id", "", ns) or ""
+                aid = extract_arxiv_id(raw_id)
+                if not aid or aid in seen_ids:
+                    continue
+                seen_ids.add(aid)
+                title = " ".join((entry.findtext("atom:title", "", ns) or "").split())
+                summary = " ".join((entry.findtext("atom:summary", "", ns) or "").split())
+                authors = ", ".join(
+                    (a.findtext("atom:name", "", ns) or "").strip()
+                    for a in entry.findall("atom:author", ns)
+                    if (a.findtext("atom:name", "", ns) or "").strip()
                 )
-            )
-        if len(entries) < batch_size:
-            break
-        offset += len(entries)
+                published = _parse_any_dt(entry.findtext("atom:published", None, ns))
+                github_repo = extract_github_repo(summary)
+                primary_url = f"https://arxiv.org/abs/{aid}"
+                mentions = [{"source": "arXiv", "url": primary_url, "label": f"arXiv:{aid}"}]
+                if github_repo:
+                    mentions.append({"source": "GitHub", "url": f"https://github.com/{github_repo}", "label": github_repo})
+                candidates.append(
+                    RawCandidate(
+                        canonical_key=f"arxiv:{aid}",
+                        title=title,
+                        primary_url=primary_url,
+                        artifact_type="paper",
+                        arxiv_id=aid,
+                        github_repo=github_repo,
+                        authors=authors,
+                        summary_text=summary,
+                        published_at=published,
+                        en_mentions=mentions,
+                    )
+                )
+            fetched_entries += len(entries)
+            cur += len(entries)
+            if len(entries) < batch_size:
+                exhausted = True
+                break
+        return cur, exhausted
+
+    if use_dual_window:
+        head_budget = max(15, max_results // 3)
+        backfill_budget = max(15, max_results - head_budget)
+        _fetch_window(0, head_budget)
+        next_off, hit_end = _fetch_window(saved_offset, backfill_budget)
+        if cursor_state is not None:
+            cursor_state["arxiv_offset"] = 0 if (hit_end or next_off >= 2400) else next_off
+    else:
+        next_off, hit_end = _fetch_window(0, max_results)
+        if cursor_state is not None and enable_backfill:
+            cursor_state["arxiv_offset"] = 0 if hit_end else next_off
+
     return candidates
 
 
@@ -287,9 +317,11 @@ def _ingest_openalex_works(
     client: httpx.Client,
     src: dict[str, Any],
     *,
-    per_query: int = 22,
+    per_query: int = 60,
+    cursor_state: dict[str, int] | None = None,
+    enable_backfill: bool = True,
 ) -> list[RawCandidate]:
-    """High-throughput keyless OpenAlex Works harvester reconstructing full abstracts."""
+    """High-throughput keyless OpenAlex Works harvester with stateful page backfill."""
     queries = src.get("queries") or [
         "test-time training neural memory",
         "linear attention state space model",
@@ -298,68 +330,88 @@ def _ingest_openalex_works(
     candidates: list[RawCandidate] = []
     seen_keys: set[str] = set()
 
+    saved_page = max(1, int((cursor_state or {}).get("oa_page", 1) or 1))
+    use_backfill = bool(enable_backfill and cursor_state is not None and saved_page > 1)
+    any_backfill_results = False
+
     for q in queries:
-        try:
-            resp = client.get(
-                "https://api.openalex.org/works",
-                params={
-                    "search": q,
-                    "filter": "from_publication_date:2023-01-01,has_abstract:true",
-                    "sort": "publication_date:desc",
-                    "per-page": min(100, per_query),
-                },
-            )
-            if resp.status_code != 200:
-                continue
-            for w in resp.json().get("results") or []:
-                title = " ".join(str(w.get("title") or "").split())
-                abstract = _reconstruct_openalex_abstract(w.get("abstract_inverted_index"))
-                if not title or len(abstract) < 40:
-                    continue
-
-                ids_obj = w.get("ids") or {}
-                doi = str(w.get("doi") or ids_obj.get("doi") or "")
-                oa_url = str(w.get("id") or "")
-                loc_url = str(((w.get("primary_location") or {}).get("landing_page_url")) or doi or oa_url)
-                aid = extract_arxiv_id(f"{doi} {loc_url}")
-
-                canonical_key = f"arxiv:{aid}" if aid else (f"url:{loc_url}" if loc_url else "")
-                if not canonical_key or canonical_key in seen_keys:
-                    continue
-                seen_keys.add(canonical_key)
-
-                authors = ", ".join(
-                    ((au.get("author") or {}).get("display_name") or "")
-                    for au in (w.get("authorships") or [])[:8]
-                    if (au.get("author") or {}).get("display_name")
+        pages_to_fetch: list[tuple[int, int]] = (
+            [(1, max(12, per_query // 3)), (saved_page, max(15, per_query - per_query // 3))]
+            if use_backfill
+            else [(1, min(100, per_query))]
+        )
+        for page_num, page_limit in pages_to_fetch:
+            try:
+                resp = client.get(
+                    "https://api.openalex.org/works",
+                    params={
+                        "search": q,
+                        "filter": "from_publication_date:2023-01-01,has_abstract:true",
+                        "sort": "publication_date:desc",
+                        "per-page": min(100, page_limit),
+                        "page": page_num,
+                    },
                 )
-                cited_by = int(w.get("cited_by_count") or 0)
-                pub_dt = _parse_any_dt(w.get("publication_date")) or infer_published_at(aid)
-                primary_url = f"https://arxiv.org/abs/{aid}" if aid else loc_url
-                gh_repo = extract_github_repo(abstract)
+                if resp.status_code != 200:
+                    continue
+                results = resp.json().get("results") or []
+                if page_num == saved_page and results:
+                    any_backfill_results = True
+                for w in results:
+                    title = " ".join(str(w.get("title") or "").split())
+                    abstract = _reconstruct_openalex_abstract(w.get("abstract_inverted_index"))
+                    if not title or len(abstract) < 40:
+                        continue
 
-                mentions = [{"source": "OpenAlex", "url": oa_url or primary_url, "label": f"OpenAlex · {cited_by} cites"}]
-                if aid:
-                    mentions.append({"source": "arXiv", "url": primary_url, "label": f"arXiv:{aid}"})
-                if gh_repo:
-                    mentions.append({"source": "GitHub", "url": f"https://github.com/{gh_repo}", "label": gh_repo})
+                    ids_obj = w.get("ids") or {}
+                    doi = str(w.get("doi") or ids_obj.get("doi") or "")
+                    oa_url = str(w.get("id") or "")
+                    loc_url = str(((w.get("primary_location") or {}).get("landing_page_url")) or doi or oa_url)
+                    aid = extract_arxiv_id(f"{doi} {loc_url}")
 
-                candidates.append(
-                    RawCandidate(
-                        canonical_key=canonical_key,
-                        title=title,
-                        primary_url=primary_url,
-                        artifact_type="paper",
-                        arxiv_id=aid,
-                        github_repo=gh_repo,
-                        authors=authors,
-                        summary_text=abstract,
-                        published_at=pub_dt,
-                        en_mentions=mentions,
+                    canonical_key = f"arxiv:{aid}" if aid else (f"url:{loc_url}" if loc_url else "")
+                    if not canonical_key or canonical_key in seen_keys:
+                        continue
+                    seen_keys.add(canonical_key)
+
+                    authors = ", ".join(
+                        ((au.get("author") or {}).get("display_name") or "")
+                        for au in (w.get("authorships") or [])[:8]
+                        if (au.get("author") or {}).get("display_name")
                     )
-                )
-        except Exception as exc:
-            logger.debug("OpenAlex query '%s' skipped: %s", q, exc)
+                    cited_by = int(w.get("cited_by_count") or 0)
+                    pub_dt = _parse_any_dt(w.get("publication_date")) or infer_published_at(aid)
+                    primary_url = f"https://arxiv.org/abs/{aid}" if aid else loc_url
+                    gh_repo = extract_github_repo(abstract)
+
+                    mentions = [{"source": "OpenAlex", "url": oa_url or primary_url, "label": f"OpenAlex · {cited_by} cites"}]
+                    if aid:
+                        mentions.append({"source": "arXiv", "url": primary_url, "label": f"arXiv:{aid}"})
+                    if gh_repo:
+                        mentions.append({"source": "GitHub", "url": f"https://github.com/{gh_repo}", "label": gh_repo})
+
+                    candidates.append(
+                        RawCandidate(
+                            canonical_key=canonical_key,
+                            title=title,
+                            primary_url=primary_url,
+                            artifact_type="paper",
+                            arxiv_id=aid,
+                            github_repo=gh_repo,
+                            authors=authors,
+                            summary_text=abstract,
+                            published_at=pub_dt,
+                            en_mentions=mentions,
+                        )
+                    )
+            except Exception as exc:
+                logger.debug("OpenAlex query '%s' (page %d) skipped: %s", q, page_num, exc)
+
+    if cursor_state is not None and enable_backfill:
+        if not use_backfill:
+            cursor_state["oa_page"] = 2
+        else:
+            cursor_state["oa_page"] = 2 if (not any_backfill_results or saved_page >= 12) else (saved_page + 1)
     return candidates
 
 
@@ -443,9 +495,11 @@ def _ingest_dblp_venues(
     client: httpx.Client,
     src: dict[str, Any],
     *,
-    per_query: int = 15,
+    per_query: int = 40,
+    cursor_state: dict[str, int] | None = None,
+    enable_backfill: bool = True,
 ) -> list[RawCandidate]:
-    """Fast DBLP Computer Science Bibliography JSON API harvester."""
+    """Fast DBLP Computer Science Bibliography JSON API harvester with offset backfill."""
     queries = src.get("queries") or [
         "state space attention",
         "continual learning plasticity",
@@ -454,58 +508,75 @@ def _ingest_dblp_venues(
     candidates: list[RawCandidate] = []
     seen: set[str] = set()
 
-    for q in queries:
-        try:
-            resp = client.get(
-                "https://dblp.org/search/publ/api",
-                params={"q": q, "format": "json", "h": min(80, per_query)},
-            )
-            if resp.status_code != 200:
-                continue
-            hits = (((resp.json().get("result") or {}).get("hits") or {}).get("hit")) or []
-            for h in hits:
-                info = h.get("info") or {}
-                title = " ".join(str(info.get("title") or "").rstrip(".").split())
-                year_str = str(info.get("year") or "")
-                if not title or (year_str.isdigit() and int(year_str) < 2022):
-                    continue
-                ee = info.get("ee")
-                ee_url = ee[0] if isinstance(ee, list) and ee else str(ee or info.get("url") or "")
-                venue = str(info.get("venue") or "DBLP")
-                aid = extract_arxiv_id(f"{ee_url} {info.get('volume') or ''}")
-                key = f"arxiv:{aid}" if aid else (f"url:{ee_url}" if ee_url else "")
-                if not key or key in seen:
-                    continue
-                seen.add(key)
+    saved_offset = max(0, int((cursor_state or {}).get("dblp_offset", 0) or 0))
+    use_backfill = bool(enable_backfill and cursor_state is not None and saved_offset > 0)
+    any_backfill_hits = False
 
-                raw_authors = (info.get("authors") or {}).get("author") or []
-                if isinstance(raw_authors, dict):
-                    raw_authors = [raw_authors]
-                authors = ", ".join(
-                    (a.get("text") if isinstance(a, dict) else str(a))
-                    for a in raw_authors[:8]
+    for q in queries:
+        windows = (
+            [(0, max(10, per_query // 3)), (saved_offset, max(12, per_query - per_query // 3))]
+            if use_backfill
+            else [(0, min(80, per_query))]
+        )
+        for f_off, h_lim in windows:
+            try:
+                resp = client.get(
+                    "https://dblp.org/search/publ/api",
+                    params={"q": q, "format": "json", "h": min(80, h_lim), "f": f_off},
                 )
-                primary_url = f"https://arxiv.org/abs/{aid}" if aid else ee_url
-                pub_dt = infer_published_at(aid) or _parse_any_dt(year_str)
-                summary = f"Published in {venue} ({year_str}). {title}. Authors: {authors}."
-                mentions = [{"source": "DBLP", "url": str(info.get("url") or primary_url), "label": f"{venue} {year_str}"[:26]}]
-                if aid:
-                    mentions.append({"source": "arXiv", "url": primary_url, "label": f"arXiv:{aid}"})
-                candidates.append(
-                    RawCandidate(
-                        canonical_key=key,
-                        title=title,
-                        primary_url=primary_url,
-                        artifact_type="paper",
-                        arxiv_id=aid,
-                        authors=authors,
-                        summary_text=summary,
-                        published_at=pub_dt,
-                        en_mentions=mentions,
+                if resp.status_code != 200:
+                    continue
+                hits = (((resp.json().get("result") or {}).get("hits") or {}).get("hit")) or []
+                if f_off == saved_offset and hits:
+                    any_backfill_hits = True
+                for h in hits:
+                    info = h.get("info") or {}
+                    title = " ".join(str(info.get("title") or "").rstrip(".").split())
+                    year_str = str(info.get("year") or "")
+                    if not title or (year_str.isdigit() and int(year_str) < 2022):
+                        continue
+                    ee = info.get("ee")
+                    ee_url = ee[0] if isinstance(ee, list) and ee else str(ee or info.get("url") or "")
+                    venue = str(info.get("venue") or "DBLP")
+                    aid = extract_arxiv_id(f"{ee_url} {info.get('volume') or ''}")
+                    key = f"arxiv:{aid}" if aid else (f"url:{ee_url}" if ee_url else "")
+                    if not key or key in seen:
+                        continue
+                    seen.add(key)
+
+                    raw_authors = (info.get("authors") or {}).get("author") or []
+                    if isinstance(raw_authors, dict):
+                        raw_authors = [raw_authors]
+                    authors = ", ".join(
+                        (a.get("text") if isinstance(a, dict) else str(a))
+                        for a in raw_authors[:8]
                     )
-                )
-        except Exception as exc:
-            logger.debug("DBLP query '%s' skipped: %s", q, exc)
+                    primary_url = f"https://arxiv.org/abs/{aid}" if aid else ee_url
+                    pub_dt = infer_published_at(aid) or _parse_any_dt(year_str)
+                    summary = f"Published in {venue} ({year_str}). {title}. Authors: {authors}."
+                    mentions = [{"source": "DBLP", "url": str(info.get("url") or primary_url), "label": f"{venue} {year_str}"[:26]}]
+                    if aid:
+                        mentions.append({"source": "arXiv", "url": primary_url, "label": f"arXiv:{aid}"})
+                    candidates.append(
+                        RawCandidate(
+                            canonical_key=key,
+                            title=title,
+                            primary_url=primary_url,
+                            artifact_type="paper",
+                            arxiv_id=aid,
+                            authors=authors,
+                            summary_text=summary,
+                            published_at=pub_dt,
+                            en_mentions=mentions,
+                        )
+                    )
+            except Exception as exc:
+                logger.debug("DBLP query '%s' (f=%d) skipped: %s", q, f_off, exc)
+
+    if cursor_state is not None and enable_backfill:
+        step = max(12, per_query - (per_query // 3 if use_backfill else 0))
+        next_off = saved_offset + step
+        cursor_state["dblp_offset"] = 0 if (use_backfill and (not any_backfill_hits or next_off >= 400)) else next_off
     return candidates
 
 
@@ -513,83 +584,129 @@ def _ingest_s2_search(
     client: httpx.Client,
     src: dict[str, Any],
     *,
-    per_query: int = 12,
+    per_query: int = 30,
+    cursor_state: dict[str, int] | None = None,
+    enable_backfill: bool = True,
 ) -> list[RawCandidate]:
-    """Semantic Scholar Graph keyword search harvester."""
+    """Semantic Scholar Graph keyword search harvester with offset backfill."""
     queries = src.get("queries") or ["test time training fast weights", "muon shampoo optimizer"]
     candidates: list[RawCandidate] = []
     seen: set[str] = set()
 
+    saved_offset = max(0, int((cursor_state or {}).get("s2_offset", 0) or 0))
+    use_backfill = bool(enable_backfill and cursor_state is not None and saved_offset > 0)
+    any_backfill_hits = False
+
     for q in queries:
-        try:
-            resp = client.get(
-                "https://api.semanticscholar.org/graph/v1/paper/search",
-                params={
-                    "query": q,
-                    "year": "2023-",
-                    "fields": "title,abstract,externalIds,authors,publicationDate,citationCount,url",
-                    "limit": min(50, per_query),
-                },
-            )
-            if resp.status_code != 200:
-                continue
-            for p in resp.json().get("data") or []:
-                title = " ".join(str(p.get("title") or "").split())
-                abstract = " ".join(str(p.get("abstract") or "").split())
-                if not title or len(abstract) < 40:
-                    continue
-                ext = p.get("externalIds") or {}
-                aid = extract_arxiv_id(str(ext.get("ArXiv") or ""))
-                s2_url = str(p.get("url") or "")
-                key = f"arxiv:{aid}" if aid else (f"url:{s2_url}" if s2_url else "")
-                if not key or key in seen:
-                    continue
-                seen.add(key)
-                authors = ", ".join(a.get("name", "") for a in (p.get("authors") or [])[:8] if a.get("name"))
-                pub_dt = _parse_any_dt(p.get("publicationDate")) or infer_published_at(aid)
-                primary_url = f"https://arxiv.org/abs/{aid}" if aid else s2_url
-                cites = int(p.get("citationCount") or 0)
-                mentions = [{"source": "Semantic Scholar", "url": s2_url or primary_url, "label": f"S2 · {cites} cites"}]
-                if aid:
-                    mentions.append({"source": "arXiv", "url": primary_url, "label": f"arXiv:{aid}"})
-                candidates.append(
-                    RawCandidate(
-                        canonical_key=key,
-                        title=title,
-                        primary_url=primary_url,
-                        artifact_type="paper",
-                        arxiv_id=aid,
-                        github_repo=extract_github_repo(abstract),
-                        authors=authors,
-                        summary_text=abstract,
-                        published_at=pub_dt,
-                        en_mentions=mentions,
-                    )
+        windows = (
+            [(0, max(8, per_query // 3)), (saved_offset, max(10, per_query - per_query // 3))]
+            if use_backfill
+            else [(0, min(50, per_query))]
+        )
+        for off, lim in windows:
+            try:
+                resp = client.get(
+                    "https://api.semanticscholar.org/graph/v1/paper/search",
+                    params={
+                        "query": q,
+                        "year": "2023-",
+                        "fields": "title,abstract,externalIds,authors,publicationDate,citationCount,url",
+                        "offset": off,
+                        "limit": min(50, lim),
+                    },
                 )
-        except Exception as exc:
-            logger.debug("S2 search '%s' skipped: %s", q, exc)
+                if resp.status_code != 200:
+                    continue
+                rows = resp.json().get("data") or []
+                if off == saved_offset and rows:
+                    any_backfill_hits = True
+                for p in rows:
+                    title = " ".join(str(p.get("title") or "").split())
+                    abstract = " ".join(str(p.get("abstract") or "").split())
+                    if not title or len(abstract) < 40:
+                        continue
+                    ext = p.get("externalIds") or {}
+                    aid = extract_arxiv_id(str(ext.get("ArXiv") or ""))
+                    s2_url = str(p.get("url") or "")
+                    key = f"arxiv:{aid}" if aid else (f"url:{s2_url}" if s2_url else "")
+                    if not key or key in seen:
+                        continue
+                    seen.add(key)
+                    authors = ", ".join(a.get("name", "") for a in (p.get("authors") or [])[:8] if a.get("name"))
+                    pub_dt = _parse_any_dt(p.get("publicationDate")) or infer_published_at(aid)
+                    primary_url = f"https://arxiv.org/abs/{aid}" if aid else s2_url
+                    cites = int(p.get("citationCount") or 0)
+                    mentions = [{"source": "Semantic Scholar", "url": s2_url or primary_url, "label": f"S2 · {cites} cites"}]
+                    if aid:
+                        mentions.append({"source": "arXiv", "url": primary_url, "label": f"arXiv:{aid}"})
+                    candidates.append(
+                        RawCandidate(
+                            canonical_key=key,
+                            title=title,
+                            primary_url=primary_url,
+                            artifact_type="paper",
+                            arxiv_id=aid,
+                            github_repo=extract_github_repo(abstract),
+                            authors=authors,
+                            summary_text=abstract,
+                            published_at=pub_dt,
+                            en_mentions=mentions,
+                        )
+                    )
+            except Exception as exc:
+                logger.debug("S2 search '%s' (offset=%d) skipped: %s", q, off, exc)
+
+    if cursor_state is not None and enable_backfill:
+        step = max(10, per_query - (per_query // 3 if use_backfill else 0))
+        next_off = saved_offset + step
+        cursor_state["s2_offset"] = 0 if (use_backfill and (not any_backfill_hits or next_off >= 300)) else next_off
     return candidates
 
 
 def _ingest_hf_daily_papers(
     client: httpx.Client,
     *,
-    per_day_limit: int = 28,
-    backfill_weeks: int = 5,
+    per_day_limit: int = 50,
+    backfill_weeks: int = 16,
+    cursor_state: dict[str, int] | None = None,
+    enable_backfill: bool = True,
 ) -> list[RawCandidate]:
-    """Ingest today's HF Daily Papers plus configurable multi-week sample slices."""
+    """
+    Ingest today's HF Daily Papers plus multi-week historical weekday slices, advancing
+    `hf_week_cursor` across up to 52 weeks (1 full year of community-curated arXiv papers).
+    """
     urls = ["https://huggingface.co/api/daily_papers"]
     today = datetime.now(timezone.utc).date()
-    for w in range(1, max(1, backfill_weeks) + 1):
-        past_day = today - timedelta(days=w * 7)
-        if past_day.weekday() >= 5:
-            past_day -= timedelta(days=past_day.weekday() - 4)
-        urls.append(f"https://huggingface.co/api/daily_papers?date={past_day.isoformat()}")
+
+    saved_week = max(0, int((cursor_state or {}).get("hf_week_cursor", 0) or 0))
+    # Always include the latest 2 weeks for fresh momentum
+    recent_weeks = min(2, max(1, backfill_weeks))
+    for w in range(1, recent_weeks + 1):
+        d = today - timedelta(days=w * 7)
+        if d.weekday() >= 5:
+            d -= timedelta(days=d.weekday() - 4)
+        urls.append(f"https://huggingface.co/api/daily_papers?date={d.isoformat()}")
+
+    start_w = max(recent_weeks + 1, saved_week + 1) if (enable_backfill and saved_week > 0) else (recent_weeks + 1)
+    span_w = max(0, backfill_weeks - recent_weeks)
+    for w in range(start_w, start_w + span_w):
+        base_day = today - timedelta(days=w * 7)
+        if base_day.weekday() >= 5:
+            base_day -= timedelta(days=base_day.weekday() - 4)
+        urls.append(f"https://huggingface.co/api/daily_papers?date={base_day.isoformat()}")
+        # In production sweeps (backfill_weeks >= 10), sample a second mid-week day per week for 2x recall
+        if backfill_weeks >= 10:
+            mid_day = base_day - timedelta(days=2 if base_day.weekday() >= 2 else -2)
+            urls.append(f"https://huggingface.co/api/daily_papers?date={mid_day.isoformat()}")
+
+    if cursor_state is not None and enable_backfill:
+        next_week = start_w + span_w - 1
+        cursor_state["hf_week_cursor"] = 0 if next_week >= 52 else next_week
 
     candidates: list[RawCandidate] = []
     seen: set[str] = set()
 
-    for url in urls:
+    for url in list(dict.fromkeys(urls)):
         try:
             resp = client.get(url)
             if resp.status_code != 200:
@@ -640,9 +757,11 @@ def _ingest_openreview(
     client: httpx.Client,
     src: dict[str, Any],
     *,
-    limit_per_query: int = 8,
+    limit_per_query: int = 24,
+    cursor_state: dict[str, int] | None = None,
+    enable_backfill: bool = True,
 ) -> list[RawCandidate]:
-    """Actively discover high-signal conference submissions across all configured OpenReview queries."""
+    """Actively discover high-signal conference submissions across OpenReview with offset backfill."""
     queries = src.get("queries") or [
         "test-time memory",
         "linear attention delta",
@@ -652,60 +771,85 @@ def _ingest_openreview(
     candidates: list[RawCandidate] = []
     seen_forums: set[str] = set()
 
+    saved_offset = max(0, int((cursor_state or {}).get("or_offset", 0) or 0))
+    use_backfill = bool(enable_backfill and cursor_state is not None and saved_offset > 0)
+    any_backfill_hits = False
+
     for q in queries:
-        try:
-            resp = client.get(
-                "https://api2.openreview.net/notes/search",
-                params={"term": q, "content": "all", "group": "all", "source": "forum", "limit": limit_per_query},
-            )
-            if resp.status_code != 200:
-                continue
-            for note in resp.json().get("notes") or []:
-                forum_id = str(note.get("forum") or note.get("id") or "").strip()
-                if not forum_id or forum_id in seen_forums:
-                    continue
-                seen_forums.add(forum_id)
-                content = note.get("content") or {}
-
-                def _val(field_name: str) -> Any:
-                    obj = content.get(field_name)
-                    return obj.get("value") if isinstance(obj, dict) else obj
-
-                title = " ".join(str(_val("title") or "").split())
-                abstract = " ".join(str(_val("abstract") or "").split())
-                if not title or len(abstract) < 40:
-                    continue
-
-                raw_authors = _val("authors")
-                authors = ", ".join(raw_authors[:8]) if isinstance(raw_authors, list) else str(raw_authors or "")
-                venue = str(_val("venue") or "OpenReview")
-                forum_url = f"https://openreview.net/forum?id={forum_id}"
-
-                aid = extract_arxiv_id(f"{abstract} {_val('TLDR') or ''} {_val('pdf') or ''}")
-                gh_repo = extract_github_repo(f"{abstract} {_val('code') or ''}")
-                canonical_key = f"arxiv:{aid}" if aid else f"url:{forum_url}"
-                primary_url = f"https://arxiv.org/abs/{aid}" if aid else forum_url
-                pub_dt = _parse_any_dt(note.get("pdate") or note.get("cdate"))
-
-                mentions = [{"source": "OpenReview", "url": forum_url, "label": venue[:28]}]
-                if aid:
-                    mentions.append({"source": "arXiv", "url": primary_url, "label": f"arXiv:{aid}"})
-                candidates.append(
-                    RawCandidate(
-                        canonical_key=canonical_key,
-                        title=title,
-                        primary_url=primary_url,
-                        artifact_type="paper",
-                        arxiv_id=aid,
-                        github_repo=gh_repo,
-                        authors=authors,
-                        summary_text=abstract,
-                        published_at=pub_dt,
-                        en_mentions=mentions,
-                    )
+        windows = (
+            [(0, max(6, limit_per_query // 3)), (saved_offset, max(8, limit_per_query - limit_per_query // 3))]
+            if use_backfill
+            else [(0, limit_per_query)]
+        )
+        for off, lim in windows:
+            try:
+                resp = client.get(
+                    "https://api2.openreview.net/notes/search",
+                    params={
+                        "term": q,
+                        "content": "all",
+                        "group": "all",
+                        "source": "forum",
+                        "offset": off,
+                        "limit": lim,
+                    },
                 )
-        except Exception as exc:
-            logger.debug("OpenReview query '%s' failed: %s", q, exc)
+                if resp.status_code != 200:
+                    continue
+                notes = resp.json().get("notes") or []
+                if off == saved_offset and notes:
+                    any_backfill_hits = True
+                for note in notes:
+                    forum_id = str(note.get("forum") or note.get("id") or "").strip()
+                    if not forum_id or forum_id in seen_forums:
+                        continue
+                    seen_forums.add(forum_id)
+                    content = note.get("content") or {}
+
+                    def _val(field_name: str) -> Any:
+                        obj = content.get(field_name)
+                        return obj.get("value") if isinstance(obj, dict) else obj
+
+                    title = " ".join(str(_val("title") or "").split())
+                    abstract = " ".join(str(_val("abstract") or "").split())
+                    if not title or len(abstract) < 40:
+                        continue
+
+                    raw_authors = _val("authors")
+                    authors = ", ".join(raw_authors[:8]) if isinstance(raw_authors, list) else str(raw_authors or "")
+                    venue = str(_val("venue") or "OpenReview")
+                    forum_url = f"https://openreview.net/forum?id={forum_id}"
+
+                    aid = extract_arxiv_id(f"{abstract} {_val('TLDR') or ''} {_val('pdf') or ''}")
+                    gh_repo = extract_github_repo(f"{abstract} {_val('code') or ''}")
+                    canonical_key = f"arxiv:{aid}" if aid else f"url:{forum_url}"
+                    primary_url = f"https://arxiv.org/abs/{aid}" if aid else forum_url
+                    pub_dt = _parse_any_dt(note.get("pdate") or note.get("cdate"))
+
+                    mentions = [{"source": "OpenReview", "url": forum_url, "label": venue[:28]}]
+                    if aid:
+                        mentions.append({"source": "arXiv", "url": primary_url, "label": f"arXiv:{aid}"})
+                    candidates.append(
+                        RawCandidate(
+                            canonical_key=canonical_key,
+                            title=title,
+                            primary_url=primary_url,
+                            artifact_type="paper",
+                            arxiv_id=aid,
+                            github_repo=gh_repo,
+                            authors=authors,
+                            summary_text=abstract,
+                            published_at=pub_dt,
+                            en_mentions=mentions,
+                        )
+                    )
+            except Exception as exc:
+                logger.debug("OpenReview query '%s' (offset=%d) failed: %s", q, off, exc)
+
+    if cursor_state is not None and enable_backfill:
+        step = max(8, limit_per_query - (limit_per_query // 3 if use_backfill else 0))
+        next_off = saved_offset + step
+        cursor_state["or_offset"] = 0 if (use_backfill and (not any_backfill_hits or next_off >= 240)) else next_off
     return candidates
 
 
@@ -1059,8 +1203,24 @@ class PoliteRateLimitedTransport(httpx.BaseTransport):
         self._inner.close()
 
 
-def _fetch_single_source_worker(src: dict[str, Any], cfg: PipelineConfig) -> dict[str, Any]:
-    """Thread-safe HTTP worker fetching candidates for one source."""
+def _parse_cursor_json(raw: str | None) -> dict[str, int]:
+    if not raw:
+        return {}
+    try:
+        parsed = json.loads(raw)
+        if isinstance(parsed, dict):
+            return {str(k): int(v) for k, v in parsed.items() if isinstance(v, (int, float))}
+    except Exception:
+        pass
+    return {}
+
+
+def _fetch_single_source_worker(
+    src: dict[str, Any],
+    cfg: PipelineConfig,
+    initial_cursor: dict[str, int] | None = None,
+) -> dict[str, Any]:
+    """Thread-safe HTTP worker fetching candidates for one source and advancing its watermark cursor."""
     sid = src["id"]
     sname = src["name"]
     lang = src.get("lang", "en")
@@ -1069,13 +1229,14 @@ def _fetch_single_source_worker(src: dict[str, Any], cfg: PipelineConfig) -> dic
     fetched: list[RawCandidate] = []
     status = "ok"
     err_msg: str | None = None
+    cursor_state: dict[str, int] = dict(initial_cursor or {})
 
     try:
         with httpx.Client(
             timeout=cfg.request_timeout_sec,
             follow_redirects=True,
             transport=PoliteRateLimitedTransport(),
-            headers={"User-Agent": "Principia-AI-Research-Workbench/0.8 (+https://github.com/pzhang15/AI-deep-research)"},
+            headers={"User-Agent": "Principia-AI-Research-Workbench/1.0 (+https://github.com/pzhang15/AI-deep-research)"},
         ) as client:
             if kind == "arxiv":
                 fetched = _ingest_arxiv(
@@ -1083,25 +1244,53 @@ def _fetch_single_source_worker(src: dict[str, Any], cfg: PipelineConfig) -> dic
                     src,
                     max_results=cfg.arxiv_max_per_source,
                     page_size=cfg.arxiv_page_size,
+                    cursor_state=cursor_state,
+                    enable_backfill=cfg.enable_cursor_backfill,
                 )
             elif kind == "openalex":
-                fetched = _ingest_openalex_works(client, src, per_query=cfg.openalex_per_query)
+                fetched = _ingest_openalex_works(
+                    client,
+                    src,
+                    per_query=cfg.openalex_per_query,
+                    cursor_state=cursor_state,
+                    enable_backfill=cfg.enable_cursor_backfill,
+                )
             elif kind == "openalex_citations":
                 fetched = _ingest_openalex_seed_citations(
                     client, src, per_seed=cfg.openalex_citations_per_seed
                 )
             elif kind == "dblp":
-                fetched = _ingest_dblp_venues(client, src, per_query=cfg.dblp_per_query)
+                fetched = _ingest_dblp_venues(
+                    client,
+                    src,
+                    per_query=cfg.dblp_per_query,
+                    cursor_state=cursor_state,
+                    enable_backfill=cfg.enable_cursor_backfill,
+                )
             elif kind == "s2_search":
-                fetched = _ingest_s2_search(client, src, per_query=cfg.s2_search_per_query)
+                fetched = _ingest_s2_search(
+                    client,
+                    src,
+                    per_query=cfg.s2_search_per_query,
+                    cursor_state=cursor_state,
+                    enable_backfill=cfg.enable_cursor_backfill,
+                )
             elif kind == "huggingface":
                 fetched = _ingest_hf_daily_papers(
                     client,
                     per_day_limit=cfg.hf_per_day_limit,
                     backfill_weeks=cfg.hf_backfill_weeks,
+                    cursor_state=cursor_state,
+                    enable_backfill=cfg.enable_cursor_backfill,
                 )
             elif kind == "openreview":
-                fetched = _ingest_openreview(client, src, limit_per_query=cfg.openreview_per_query)
+                fetched = _ingest_openreview(
+                    client,
+                    src,
+                    limit_per_query=cfg.openreview_per_query,
+                    cursor_state=cursor_state,
+                    enable_backfill=cfg.enable_cursor_backfill,
+                )
             elif kind == "s2_citations":
                 fetched = _ingest_s2_seed_citations(client, src, per_seed=cfg.s2_citations_per_seed)
             elif kind == "github_repos":
@@ -1125,8 +1314,59 @@ def _fetch_single_source_worker(src: dict[str, Any], cfg: PipelineConfig) -> dic
         "items_fetched": len(fetched),
         "elapsed_ms": elapsed_ms,
         "error_message": err_msg,
+        "next_cursor": cursor_state,
         "candidates": fetched,
     }
+
+
+def _collect_dynamic_snowball_arxiv_ids(
+    session: Session,
+    *,
+    limit: int,
+    rotation_offset: int = 0,
+    exclude_ids: set[str] | None = None,
+) -> tuple[list[str], int]:
+    """
+    Select high-SNR & AI-reviewed arXiv papers from the live corpus to dynamically expand
+    forward-citation snowballing beyond static YAML seed lists.
+    """
+    if limit <= 0:
+        return [], 0
+    from sqlalchemy import desc
+    from ai_deep_research.models import DeepReview
+
+    excl = exclude_ids or set()
+    reviewed_art_ids = set(session.scalars(select(DeepReview.artifact_id)).all())
+    rows = session.scalars(
+        select(TechArtifact)
+        .where(
+            TechArtifact.is_filtered_out.is_(False),
+            TechArtifact.arxiv_id.is_not(None),
+            TechArtifact.arxiv_id != "",
+            TechArtifact.total_score >= 72.0,
+        )
+        .order_by(desc(TechArtifact.total_score), desc(TechArtifact.published_at))
+        .limit(160)
+    ).all()
+
+    # Prioritize AI-reviewed + bookmarked + highest paradigm score papers
+    ranked = sorted(
+        rows,
+        key=lambda a: (
+            1 if a.id in reviewed_art_ids else 0,
+            1 if a.is_bookmarked else 0,
+            float(a.total_score or 0.0),
+        ),
+        reverse=True,
+    )
+    pool = [a.arxiv_id.strip() for a in ranked if a.arxiv_id and a.arxiv_id.strip() not in excl]
+    if not pool:
+        return [], 0
+
+    start = rotation_offset % len(pool)
+    rotated = (pool[start:] + pool[:start])[:limit]
+    next_rot = 0 if (start + limit >= len(pool)) else (start + limit)
+    return rotated, next_rot
 
 
 def run_radar_ingestion(
@@ -1138,19 +1378,55 @@ def run_radar_ingestion(
     progress_cb: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     """Run concurrent multi-channel research ingestion across all 8 source families."""
+    from ai_deep_research.models import SourceWatermark
+
     cfg = pipeline_cfg.model_copy() if pipeline_cfg else load_pipeline_config(session)
     if max_arxiv is not None:
         cfg.arxiv_max_per_source = max_arxiv
 
+    wm_map = {w.source_id: w for w in session.scalars(select(SourceWatermark)).all()}
+    cursor_by_source: dict[str, dict[str, int]] = {
+        sid: _parse_cursor_json(wm.last_cursor) for sid, wm in wm_map.items()
+    }
+
     sources_cfg = get_effective_sources(session)
     target_sources = []
-    for src in sources_cfg:
+    for raw_src in sources_cfg:
+        src = dict(raw_src)
         sid = src["id"]
-        if source_ids_filter is not None:
-            if sid in source_ids_filter:
-                target_sources.append(src)
-        elif src.get("enabled", True):
-            target_sources.append(src)
+        should_include = (
+            (sid in source_ids_filter) if source_ids_filter is not None else bool(src.get("enabled", True))
+        )
+        if not should_include:
+            continue
+
+        # Dynamically expand forward-citation snowball seeds from user's live high-SNR & reviewed corpus
+        if cfg.max_dynamic_snowball_seeds > 0 and src.get("kind") in ("openalex_citations", "s2_citations"):
+            cur_dict = cursor_by_source.setdefault(sid, {})
+            rot = int(cur_dict.get("seed_rot", 0) or 0)
+            if src["kind"] == "openalex_citations":
+                base_dois = list(src.get("seed_dois") or [])
+                existing_aids = {aid for d in base_dois if (aid := extract_arxiv_id(d))}
+                dyn_aids, next_rot = _collect_dynamic_snowball_arxiv_ids(
+                    session,
+                    limit=cfg.max_dynamic_snowball_seeds,
+                    rotation_offset=rot,
+                    exclude_ids=existing_aids,
+                )
+                src["seed_dois"] = [*base_dois, *(f"10.48550/arXiv.{aid}" for aid in dyn_aids)]
+                cur_dict["seed_rot"] = next_rot
+            else:
+                base_ids = list(src.get("seed_arxiv_ids") or [])
+                dyn_aids, next_rot = _collect_dynamic_snowball_arxiv_ids(
+                    session,
+                    limit=cfg.max_dynamic_snowball_seeds,
+                    rotation_offset=rot,
+                    exclude_ids=set(base_ids),
+                )
+                src["seed_arxiv_ids"] = [*base_ids, *dyn_aids]
+                cur_dict["seed_rot"] = next_rot
+
+        target_sources.append(src)
 
     if progress_cb:
         progress_cb(
@@ -1169,11 +1445,16 @@ def run_radar_ingestion(
     completed_idx = 0
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        future_map = {pool.submit(_fetch_single_source_worker, src, cfg): src for src in target_sources}
+        future_map = {
+            pool.submit(_fetch_single_source_worker, src, cfg, cursor_by_source.get(src["id"])): src
+            for src in target_sources
+        }
         for fut in as_completed(future_map):
             res = fut.result()
             completed_idx += 1
             fetched_cands: list[RawCandidate] = res.pop("candidates")
+            next_cursor: dict[str, int] = res.pop("next_cursor", {})
+            cursor_by_source[res["source_id"]] = next_cursor
             raw_batch.extend(fetched_cands)
 
             run_stats.append(res)
@@ -1359,13 +1640,11 @@ def run_radar_ingestion(
                     )
                     auto_lineage_edges += 1
 
-    from ai_deep_research.models import SourceWatermark
     from ai_deep_research.data_engine.fts import invalidate_corpus_caches
     from ai_deep_research.data_engine.lakehouse import append_bronze_candidates, refresh_silver_parquet
     from ai_deep_research.data_engine.vector_store import sync_corpus_vectors
 
     now_utc = datetime.now(timezone.utc)
-    wm_map = {w.source_id: w for w in session.scalars(select(SourceWatermark)).all()}
     for st in run_stats:
         sid = st["source_id"]
         session.add(
@@ -1382,16 +1661,19 @@ def run_radar_ingestion(
         )
         if st["status"] == "ok":
             wm = wm_map.get(sid)
+            cursor_json = json.dumps(cursor_by_source.get(sid, {}), ensure_ascii=False)
             if wm is None:
                 session.add(
                     SourceWatermark(
                         source_id=sid,
                         last_published_at=now_utc,
+                        last_cursor=cursor_json,
                         total_harvested=int(st["items_fetched"]),
                     )
                 )
             else:
                 wm.last_published_at = now_utc
+                wm.last_cursor = cursor_json
                 wm.total_harvested = int(wm.total_harvested or 0) + int(st["items_fetched"])
 
     session.flush()

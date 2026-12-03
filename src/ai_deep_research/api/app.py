@@ -68,11 +68,13 @@ async def lifespan(_app: FastAPI):
     from ai_deep_research.data_engine.lakehouse import query_lakehouse_telemetry, refresh_silver_parquet
     from ai_deep_research.data_engine.vector_store import sync_corpus_vectors
     from ai_deep_research.graph_evolution import ensure_dynamic_ontology_seeded
+    from ai_deep_research.pipeline_config import ensure_production_pipeline_defaults
 
     init_db()
     with session_scope() as session:
         seed_lineage_data(session)
         ensure_dynamic_ontology_seeded(session)
+        ensure_production_pipeline_defaults(session)
         sync_corpus_vectors(session, allow_cloud_embed=False)
         session.flush()
         if not query_lakehouse_telemetry().get("silver_ready"):

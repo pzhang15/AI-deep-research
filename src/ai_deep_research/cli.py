@@ -21,18 +21,20 @@ def cmd_init() -> None:
     from ai_deep_research.data_engine.lakehouse import refresh_silver_parquet
     from ai_deep_research.data_engine.vector_store import sync_corpus_vectors
     from ai_deep_research.graph_evolution import ensure_dynamic_ontology_seeded
+    from ai_deep_research.pipeline_config import ensure_production_pipeline_defaults
 
     init_db()
     with session_scope() as session:
         n_art, n_edge = seed_lineage_data(session)
         ont_seed = ensure_dynamic_ontology_seeded(session)
+        ensure_production_pipeline_defaults(session)
         vec_stats = sync_corpus_vectors(session, allow_cloud_embed=False)
         session.flush()
         refresh_silver_parquet(session)
     console.print(
         f"[bold green]Initialized DB[/bold green] at [cyan]{settings.resolved_database_url}[/cyan] "
         f"(+{n_art} seed papers, +{n_edge} lineage edges, +{ont_seed.get('nodes_added', 0)} ontology nodes, "
-        f"{vec_stats.get('total_indexed', 0)} vectors synced, Silver Parquet refreshed)."
+        f"{vec_stats.get('total_indexed', 0)} vectors synced, Silver Parquet refreshed, Production profile active)."
     )
 
 
@@ -55,14 +57,27 @@ def cmd_evolve() -> None:
 
 
 @app.command("radar")
-def cmd_radar(max_arxiv: int = typer.Option(15, "--max-arxiv", help="Max arXiv papers to fetch")) -> None:
-    """Run bilingual EN/ZH ASI radar ingestion with anti-noise filtering."""
+def cmd_radar(
+    max_arxiv: int | None = typer.Option(None, "--max-arxiv", help="Optional override for arXiv max papers per stream (defaults to PipelineConfig production=150)"),
+    preset: str | None = typer.Option(None, "--preset", help="Optional scale preset override: production | standard | light"),
+) -> None:
+    """Run multi-channel bilingual EN/ZH ASI radar ingestion (defaults to Production scale + cursor backfill)."""
+    from ai_deep_research.pipeline_config import (
+        apply_preset_to_config,
+        ensure_production_pipeline_defaults,
+        load_pipeline_config,
+    )
+
     init_db()
     with session_scope() as session:
         seed_lineage_data(session)
-        stats = run_radar_ingestion(session, max_arxiv=max_arxiv)
+        ensure_production_pipeline_defaults(session)
+        cfg = load_pipeline_config(session)
+        if preset:
+            cfg = apply_preset_to_config(cfg, preset)
+        stats = run_radar_ingestion(session, max_arxiv=max_arxiv, pipeline_cfg=cfg)
 
-    table = Table(title="Bilingual ASI Radar Summary")
+    table = Table(title=f"Bilingual ASI Radar Summary ({cfg.scale_profile})")
     table.add_column("Source")
     table.add_column("Lang")
     table.add_column("Status")
@@ -72,7 +87,8 @@ def cmd_radar(max_arxiv: int = typer.Option(15, "--max-arxiv", help="Max arXiv p
     console.print(table)
     console.print(
         f"Unique candidates: [bold]{stats['unique_candidates']}[/bold] | "
-        f"Kept: [green]{stats['kept']}[/green] | "
+        f"Kept: [green]{stats['kept']}[/green] (+{stats['new_inserted']} new) | "
+        f"Active corpus: [bold cyan]{stats['total_active_corpus']}[/bold cyan] | "
         f"Filtered noise: [yellow]{stats['filtered_out']}[/yellow]"
     )
 

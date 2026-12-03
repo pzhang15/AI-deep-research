@@ -560,7 +560,7 @@ def test_v60_production_pipeline_console_and_high_capacity_pagination(isolated_d
     assert upd.status_code == 200
     ucfg = upd.json()["config"]
     assert ucfg["scale_profile"] == "production"
-    assert ucfg["arxiv_max_per_source"] == 120
+    assert ucfg["arxiv_max_per_source"] == 150
     assert "kanerva machine" in ucfg["custom_boost_keywords"]
 
     # 3. High-Capacity Corpus Pagination (> 220 papers!) & Multi-Facet Filtering
@@ -1275,6 +1275,106 @@ def test_dynamic_graph_evolution_and_ontology_persistence(isolated_db):
     assert stats["ontology_node_count"] >= 24
 
 
+def test_production_defaults_cursor_backfill_and_dynamic_snowball(isolated_db):
+    from ai_deep_research.ingestors.radar import (
+        _collect_dynamic_snowball_arxiv_ids,
+        _ingest_arxiv,
+    )
+    from ai_deep_research.models import WorkbenchSetting
+    from ai_deep_research.pipeline_config import (
+        PipelineConfig,
+        apply_preset_to_config,
+        ensure_production_pipeline_defaults,
+        load_pipeline_config,
+        save_pipeline_config,
+    )
 
+    # 1. Verify legacy light/auto_sync=False DB config auto-upgrades once to full production
+    with session_scope() as session:
+        legacy = apply_preset_to_config(PipelineConfig(auto_sync_enabled=False), "light")
+        save_pipeline_config(session, legacy)
+        # Remove marker if TestClient lifespan hadn't run yet
+        m = session.get(WorkbenchSetting, "pipeline_production_v10_upgraded")
+        if m is not None:
+            session.delete(m)
+            session.flush()
 
+        upgraded = ensure_production_pipeline_defaults(session)
+        assert upgraded.scale_profile == "production"
+        assert upgraded.arxiv_max_per_source == 150
+        assert upgraded.auto_sync_enabled is True
+        assert upgraded.enable_cursor_backfill is True
+        assert upgraded.max_dynamic_snowball_seeds == 14
 
+        # Subsequent manual user edits are preserved once marker exists
+        custom = apply_preset_to_config(upgraded, "standard")
+        save_pipeline_config(session, custom)
+        after_manual = ensure_production_pipeline_defaults(session)
+        assert after_manual.scale_profile == "standard"
+        assert load_pipeline_config(session).arxiv_max_per_source == 50
+
+        # 2. Verify dynamic snowball seed rotation over live high-SNR seed corpus
+        batch1, next_rot1 = _collect_dynamic_snowball_arxiv_ids(
+            session, limit=5, rotation_offset=0, exclude_ids={"2501.00663"}
+        )
+        assert len(batch1) == 5
+        assert "2501.00663" not in batch1
+        batch2, _ = _collect_dynamic_snowball_arxiv_ids(
+            session, limit=5, rotation_offset=next_rot1, exclude_ids={"2501.00663"}
+        )
+        assert len(batch2) == 5
+        assert batch1 != batch2
+
+    # 3. Verify dual-window arXiv cursor advancement (head=0 + historical offset)
+    recorded_starts: list[int] = []
+
+    class _MockResp:
+        def __init__(self, start_idx: int, count: int) -> None:
+            entries_xml = "".join(
+                f"""<entry>
+                    <id>http://arxiv.org/abs/2601.{10000 + start_idx + i:05d}v1</id>
+                    <title>Paper {start_idx + i}</title>
+                    <summary>Neural memory test-time training ablation {start_idx + i}.</summary>
+                    <published>2026-01-15T00:00:00Z</published>
+                    <author><name>Alice</name></author>
+                </entry>"""
+                for i in range(count)
+            )
+            self.text = f'<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom">{entries_xml}</feed>'
+
+        def raise_for_status(self) -> None:
+            pass
+
+    class _MockClient:
+        def get(self, _url: str, *, params: dict) -> _MockResp:
+            st = int(params["start"])
+            mx = int(params["max_results"])
+            recorded_starts.append(st)
+            return _MockResp(st, mx)
+
+    cursor: dict[str, int] = {}
+    cands_run1 = _ingest_arxiv(
+        _MockClient(),  # type: ignore[arg-type]
+        {"id": "arxiv_test"},
+        max_results=30,
+        page_size=30,
+        cursor_state=cursor,
+        enable_backfill=True,
+    )
+    assert len(cands_run1) == 30
+    assert recorded_starts == [0]
+    assert cursor["arxiv_offset"] == 30
+
+    recorded_starts.clear()
+    cands_run2 = _ingest_arxiv(
+        _MockClient(),  # type: ignore[arg-type]
+        {"id": "arxiv_test"},
+        max_results=45,
+        page_size=30,
+        cursor_state=cursor,
+        enable_backfill=True,
+    )
+    assert len(cands_run2) == 45
+    assert recorded_starts[0] == 0
+    assert 30 in recorded_starts
+    assert cursor["arxiv_offset"] == 60

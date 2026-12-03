@@ -981,7 +981,7 @@ export default function PipelineConsolePage() {
                   zh: "HuggingFace 历史周度回溯周数",
                   en: "HuggingFace Backfill Weeks",
                   min: 1,
-                  max: 24,
+                  max: 36,
                 },
                 {
                   key: "hf_per_day_limit",
@@ -989,6 +989,13 @@ export default function PipelineConsolePage() {
                   en: "HuggingFace Papers per Slice",
                   min: 5,
                   max: 80,
+                },
+                {
+                  key: "max_dynamic_snowball_seeds",
+                  zh: "动态高分/精读论文引用滚雪球种子数",
+                  en: "Dynamic High-SNR Citation Snowball Seeds",
+                  min: 0,
+                  max: 40,
                 },
                 {
                   key: "concurrency",
@@ -1033,46 +1040,72 @@ export default function PipelineConsolePage() {
               })}
             </div>
 
-            {/* Scheduled Auto-Sync */}
+            {/* Stateful Cursor Backfill & Scheduled Auto-Sync */}
             <div className="flex flex-wrap items-center justify-between gap-4 border-t border-[var(--border-hairline)] pt-4">
-              <div className="flex items-center gap-3">
-                <input
-                  type="checkbox"
-                  id="auto-sync-toggle"
-                  checked={draftCfg.auto_sync_enabled}
-                  onChange={(e) =>
-                    setDraftCfg({
-                      ...draftCfg,
-                      auto_sync_enabled: e.target.checked,
-                    })
-                  }
-                  className="h-4 w-4 accent-[#B85A3A]"
-                />
-                <label
-                  htmlFor="auto-sync-toggle"
-                  className="font-medium text-[var(--ink-primary)]"
-                >
-                  {l(
-                    "启用后台守护线程定时自动采集",
-                    "Enable Scheduled Background Auto-Harvest"
-                  )}
-                </label>
+              <div className="flex flex-wrap items-center gap-5">
+                <div className="flex items-center gap-2.5">
+                  <input
+                    type="checkbox"
+                    id="cursor-backfill-toggle"
+                    checked={draftCfg.enable_cursor_backfill !== false}
+                    onChange={(e) =>
+                      setDraftCfg({
+                        ...draftCfg,
+                        enable_cursor_backfill: e.target.checked,
+                      })
+                    }
+                    className="h-4 w-4 accent-[#B85A3A]"
+                  />
+                  <label
+                    htmlFor="cursor-backfill-toggle"
+                    className="font-medium text-[var(--ink-primary)]"
+                  >
+                    {l(
+                      "启用增量游标历史深挖 (每次自动推进翻页游标，避免重复抓第 1 页)",
+                      "Enable Stateful Cursor Backfill (advance historical offsets across runs)"
+                    )}
+                  </label>
+                </div>
 
-                <select
-                  value={draftCfg.auto_sync_interval_hours}
-                  onChange={(e) =>
-                    setDraftCfg({
-                      ...draftCfg,
-                      auto_sync_interval_hours: Number(e.target.value),
-                    })
-                  }
-                  className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-1 text-[var(--ink-primary)]"
-                >
-                  <option value={4}>{l("每 4 小时", "Every 4 hours")}</option>
-                  <option value={8}>{l("每 8 小时", "Every 8 hours")}</option>
-                  <option value={12}>{l("每 12 小时", "Every 12 hours")}</option>
-                  <option value={24}>{l("每 24 小时", "Every 24 hours")}</option>
-                </select>
+                <div className="flex items-center gap-3">
+                  <input
+                    type="checkbox"
+                    id="auto-sync-toggle"
+                    checked={draftCfg.auto_sync_enabled}
+                    onChange={(e) =>
+                      setDraftCfg({
+                        ...draftCfg,
+                        auto_sync_enabled: e.target.checked,
+                      })
+                    }
+                    className="h-4 w-4 accent-[#B85A3A]"
+                  />
+                  <label
+                    htmlFor="auto-sync-toggle"
+                    className="font-medium text-[var(--ink-primary)]"
+                  >
+                    {l(
+                      "启用后台守护线程定时自动采集",
+                      "Enable Scheduled Background Auto-Harvest"
+                    )}
+                  </label>
+
+                  <select
+                    value={draftCfg.auto_sync_interval_hours}
+                    onChange={(e) =>
+                      setDraftCfg({
+                        ...draftCfg,
+                        auto_sync_interval_hours: Number(e.target.value),
+                      })
+                    }
+                    className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-1 text-[var(--ink-primary)]"
+                  >
+                    <option value={4}>{l("每 4 小时", "Every 4 hours")}</option>
+                    <option value={8}>{l("每 8 小时", "Every 8 hours")}</option>
+                    <option value={12}>{l("每 12 小时", "Every 12 hours")}</option>
+                    <option value={24}>{l("每 24 小时", "Every 24 hours")}</option>
+                  </select>
+                </div>
               </div>
 
               <button

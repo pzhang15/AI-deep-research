@@ -593,6 +593,8 @@ export interface PipelineConfigData {
   rss_limit_per_feed: number;
   concurrency: number;
   request_timeout_sec: number;
+  enable_cursor_backfill?: boolean;
+  max_dynamic_snowball_seeds?: number;
   min_admission_score: number;
   require_abstract_min_chars: number;
   auto_wire_lineage: boolean;

@@ -20,7 +20,7 @@ def list_radar(
     has_review_only: bool = Query(default=False),
     include_seeds: bool = Query(default=True),
     q: str | None = Query(default=None),
-    limit: int = Query(default=60, ge=1, le=200),
+    limit: int = Query(default=120, ge=1, le=2000),
 ):
     with session_scope() as session:
         reviewed_ids = set(

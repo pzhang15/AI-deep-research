@@ -121,7 +121,7 @@ export default function PapersWorkbenchPage() {
   const loadPapers = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await apiFetch<PapersFeedResponse>("/api/papers?limit=2000");
+      const res = await apiFetch<PapersFeedResponse>("/api/papers?limit=10000");
       setPapers(res.items);
       setTotalCorpus(res.total_corpus ?? res.items.length);
       setTagFacets(res.facets.tags || []);
@@ -189,7 +189,7 @@ export default function PapersWorkbenchPage() {
             : p
         )
       );
-      const refreshed = await apiFetch<PapersFeedResponse>("/api/papers?limit=2000");
+      const refreshed = await apiFetch<PapersFeedResponse>("/api/papers?limit=10000");
       setTagFacets(refreshed.facets.tags || []);
     },
     []

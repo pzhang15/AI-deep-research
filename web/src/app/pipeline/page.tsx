@@ -27,6 +27,7 @@ import {
 } from "@/lib/api";
 import { useWorkbench } from "@/lib/i18n";
 import { AgentEvalPanel } from "@/components/AgentEvalPanel";
+import { PipelineLiveNowStrip } from "@/components/LiveNowBanner";
 
 interface LiveRunLog {
   source_id: string;
@@ -350,6 +351,9 @@ export default function PipelineConsolePage() {
             </button>
           </div>
         </header>
+
+        {/* Live Active Job & Subsystem Telemetry Strip */}
+        <PipelineLiveNowStrip />
 
         {/* Top Corpus Scale Telemetry Cards */}
         <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">

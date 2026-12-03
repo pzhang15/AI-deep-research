@@ -121,9 +121,11 @@ export default function PapersWorkbenchPage() {
   const loadPapers = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await apiFetch<PapersFeedResponse>("/api/papers?limit=10000");
+      // Stage 1: Instant <40ms initial slice + global facets across all 25k+ papers
+      const res = await apiFetch<PapersFeedResponse>("/api/papers?limit=600");
       setPapers(res.items);
-      setTotalCorpus(res.total_corpus ?? res.items.length);
+      const corpusTotal = res.total_corpus ?? res.items.length;
+      setTotalCorpus(corpusTotal);
       setTagFacets(res.facets.tags || []);
       setSourceFacets(res.facets.sources || {});
       setStreamFacets(res.facets.streams || {});
@@ -132,6 +134,24 @@ export default function PapersWorkbenchPage() {
         if (prev && res.items.some((i) => i.canonical_key === prev)) return prev;
         return res.items[0]?.canonical_key || null;
       });
+      setLoading(false);
+
+      // Stage 2: Non-blocking progressive hydration for 25k–50k+ paper corpora
+      if (corpusTotal > res.items.length) {
+        apiFetch<PapersFeedResponse>(
+          `/api/papers?offset=${res.items.length}&limit=49400`
+        )
+          .then((tail) => {
+            if (tail.items.length > 0) {
+              setPapers((prev) => {
+                const seen = new Set(prev.map((x) => x.canonical_key));
+                const extra = tail.items.filter((x) => !seen.has(x.canonical_key));
+                return [...prev, ...extra];
+              });
+            }
+          })
+          .catch(() => {});
+      }
     } finally {
       setLoading(false);
     }
@@ -189,7 +209,7 @@ export default function PapersWorkbenchPage() {
             : p
         )
       );
-      const refreshed = await apiFetch<PapersFeedResponse>("/api/papers?limit=10000");
+      const refreshed = await apiFetch<PapersFeedResponse>("/api/papers?limit=1");
       setTagFacets(refreshed.facets.tags || []);
     },
     []

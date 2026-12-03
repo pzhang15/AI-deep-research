@@ -1428,6 +1428,26 @@ def run_radar_ingestion(
 
         target_sources.append(src)
 
+    from ai_deep_research.telemetry import (
+        finish_live_op,
+        set_live_sources_batch,
+        start_live_op,
+        update_live_op,
+        update_live_source_status,
+    )
+
+    op_id = start_live_op(
+        "harvest",
+        title_zh=f"多通道文献采集与入库 ({cfg.scale_profile.upper()} · {len(target_sources)} 信源)",
+        title_en=f"Multi-Channel Harvest & Ingest ({cfg.scale_profile.upper()} · {len(target_sources)} sources)",
+        phase_zh=f"[1/6] 正在并行抓取 {len(target_sources)} 个学术与代码信源",
+        phase_en=f"[1/6] Fetching {len(target_sources)} scholarly & code sources",
+        phase_index=1,
+        total_phases=6,
+        total=max(1, len(target_sources)),
+    )
+    set_live_sources_batch(target_sources, status="fetching")
+
     if progress_cb:
         progress_cb(
             {
@@ -1441,295 +1461,403 @@ def run_radar_ingestion(
     raw_batch: list[RawCandidate] = []
     run_stats: list[dict[str, Any]] = []
 
-    workers = max(1, min(cfg.concurrency, max(1, len(target_sources))))
-    completed_idx = 0
+    try:
+        workers = max(1, min(cfg.concurrency, max(1, len(target_sources))))
+        completed_idx = 0
 
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        future_map = {
-            pool.submit(_fetch_single_source_worker, src, cfg, cursor_by_source.get(src["id"])): src
-            for src in target_sources
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            future_map = {
+                pool.submit(_fetch_single_source_worker, src, cfg, cursor_by_source.get(src["id"])): src
+                for src in target_sources
+            }
+            for fut in as_completed(future_map):
+                res = fut.result()
+                completed_idx += 1
+                fetched_cands: list[RawCandidate] = res.pop("candidates")
+                next_cursor: dict[str, int] = res.pop("next_cursor", {})
+                cursor_by_source[res["source_id"]] = next_cursor
+                raw_batch.extend(fetched_cands)
+
+                run_stats.append(res)
+                update_live_source_status(
+                    res["source_id"],
+                    source_name=res["source_name"],
+                    family=res.get("family", "custom"),
+                    status=res["status"],
+                    items_fetched=res["items_fetched"],
+                    elapsed_ms=res["elapsed_ms"],
+                    error_message=res.get("error_message"),
+                    cursor=next_cursor,
+                )
+                update_live_op(
+                    op_id,
+                    current=completed_idx,
+                    total=max(1, len(target_sources)),
+                    current_item=f"{res['source_name']} (+{res['items_fetched']})",
+                    metrics={"raw_candidates": len(raw_batch), "sources_done": completed_idx},
+                    force_flush=True,
+                )
+                if progress_cb:
+                    progress_cb(
+                        {
+                            "event": "source_done",
+                            "completed": completed_idx,
+                            "total_sources": len(target_sources),
+                            "unique_so_far": len(raw_batch),
+                            **res,
+                        }
+                    )
+
+        from ai_deep_research.entity_resolution import (
+            CorpusEntityIndex,
+            consolidate_existing_corpus,
+            promote_artifact_canonical_key,
+            resolve_candidate_batch,
+        )
+
+        update_live_op(
+            op_id,
+            phase_zh=f"[2/6] 四阶跨源实体对齐去重 ({len(raw_batch)} 条原始候选)",
+            phase_en=f"[2/6] 4-Stage Entity Resolution ({len(raw_batch)} raw candidates)",
+            phase_index=2,
+            total_phases=6,
+            current=0,
+            total=max(1, len(raw_batch)),
+            force_flush=True,
+        )
+
+        er_t0 = time.perf_counter()
+        resolved_entities, er_stats = resolve_candidate_batch(raw_batch)
+
+        # Single bulk preload of existing corpus & edges (zero N+1 SQL queries!)
+        existing_rows = list(session.scalars(select(TechArtifact)).all())
+        corpus_index = CorpusEntityIndex(existing_rows)
+        existing_edge_set: set[tuple[str, str, str]] = {
+            (e.from_key, e.to_key, e.relation_type)
+            for e in session.scalars(select(LineageEdge)).all()
         }
-        for fut in as_completed(future_map):
-            res = fut.result()
-            completed_idx += 1
-            fetched_cands: list[RawCandidate] = res.pop("candidates")
-            next_cursor: dict[str, int] = res.pop("next_cursor", {})
-            cursor_by_source[res["source_id"]] = next_cursor
-            raw_batch.extend(fetched_cands)
 
-            run_stats.append(res)
-            if progress_cb:
-                progress_cb(
-                    {
-                        "event": "source_done",
-                        "completed": completed_idx,
-                        "total_sources": len(target_sources),
-                        "unique_so_far": len(raw_batch),
-                        **res,
-                    }
+        total_resolved = len(resolved_entities)
+        update_live_op(
+            op_id,
+            phase_zh=f"[3/6] 分类打分与 SQLite WAL 批量入库 (0 / {total_resolved})",
+            phase_en=f"[3/6] Scoring & SQLite WAL Upsert (0 / {total_resolved})",
+            phase_index=3,
+            total_phases=6,
+            current=0,
+            total=max(1, total_resolved),
+            metrics={"unique_resolved": total_resolved},
+            force_flush=True,
+        )
+
+        kept_count = 0
+        new_inserted_count = 0
+        updated_count = 0
+        filtered_count = 0
+        auto_lineage_edges = 0
+
+        for idx, cand in enumerate(resolved_entities, start=1):
+            existing, needs_promotion = corpus_index.match(cand)
+            if existing is not None and needs_promotion:
+                promote_artifact_canonical_key(session, existing, cand.canonical_key, cand.arxiv_id)
+                er_stats.db_canonical_promotions += 1
+                corpus_index.register(existing)
+
+            en_m = list(cand.en_mentions)
+            zh_m = list(cand.zh_mentions)
+            if existing is not None:
+                en_m = json.loads(_merge_mentions(existing.en_mentions_json, en_m))
+                zh_m = json.loads(_merge_mentions(existing.zh_mentions_json, zh_m))
+
+            cls = classify_and_score(
+                cand.title,
+                cand.summary_text,
+                has_github=bool(cand.github_repo or (existing and existing.github_repo)),
+                en_mentions=en_m,
+                zh_mentions=zh_m,
+                hf_upvotes=cand.hf_upvotes,
+                hn_points=cand.hn_points,
+                custom_negative_keywords=cfg.custom_negative_keywords,
+                custom_boost_keywords=cfg.custom_boost_keywords,
+                min_admission_score=cfg.min_admission_score,
+            )
+            if (
+                not cls.is_filtered_out
+                and cfg.require_abstract_min_chars > 0
+                and cand.artifact_type == "paper"
+                and len(cand.summary_text.strip()) < cfg.require_abstract_min_chars
+            ):
+                cls.is_filtered_out = True
+                cls.filter_reason = f"[short_abstract] Abstract length < {cfg.require_abstract_min_chars} chars"
+
+            if cls.is_filtered_out:
+                filtered_count += 1
+            else:
+                kept_count += 1
+
+            pub_dt = infer_published_at(cand.arxiv_id, cand.published_at) or datetime.now(timezone.utc)
+            moniker = infer_moniker(cand.title, existing.short_moniker if existing else "")
+            subtopic_zh = infer_subtopic(cand.title, cand.summary_text, cls.primary_pillar)
+            tldr_zh, tldr_en, bi_highlights = build_bilingual_highlights(
+                title=cand.title,
+                summary_text=cand.summary_text,
+                tldr_zh=cand.tldr_zh,
+                primary_pillar=cls.primary_pillar,
+                shackles=cls.shackles,
+                github_repo=cand.github_repo,
+            )
+            zh_head, en_head = ("", "")
+            if cfg.auto_distill_headlines:
+                zh_head, en_head = synthesize_distilled_headlines(
+                    title=cand.title,
+                    summary_text=cand.summary_text,
+                    primary_pillar=cls.primary_pillar,
+                    short_moniker=moniker,
+                    explicit_zh=(existing.title_zh if existing else ""),
+                    explicit_en=(existing.headline_en if existing else ""),
                 )
 
-    from ai_deep_research.entity_resolution import (
-        CorpusEntityIndex,
-        consolidate_existing_corpus,
-        promote_artifact_canonical_key,
-        resolve_candidate_batch,
-    )
+            if existing is None:
+                artifact = TechArtifact(
+                    canonical_key=cand.canonical_key,
+                    artifact_type=cand.artifact_type,
+                    title=cand.title,
+                    title_zh=zh_head,
+                    headline_en=en_head,
+                    short_moniker=moniker,
+                    authors=cand.authors,
+                    primary_url=cand.primary_url,
+                    arxiv_id=cand.arxiv_id,
+                    github_repo=cand.github_repo,
+                    is_seed_lineage=False,
+                    primary_pillar=cls.primary_pillar,
+                    secondary_pillars_json=json.dumps(cls.secondary_pillars, ensure_ascii=False),
+                    shackles_json=json.dumps(cls.shackles, ensure_ascii=False),
+                    subtopic=subtopic_zh,
+                    lineage_role="extends",
+                    paradigm_score=cls.paradigm_score,
+                    rigor_score=cls.rigor_score,
+                    resonance_score=cls.resonance_score,
+                    total_score=cls.total_score,
+                    tier=cls.tier,
+                    is_filtered_out=cls.is_filtered_out,
+                    filter_reason=cls.filter_reason,
+                    summary_text=cand.summary_text,
+                    tldr_zh=tldr_zh,
+                    tldr_en=tldr_en,
+                    highlights_json=json.dumps(bi_highlights, ensure_ascii=False),
+                    en_mentions_json=json.dumps(en_m, ensure_ascii=False),
+                    zh_mentions_json=json.dumps(zh_m, ensure_ascii=False),
+                    published_at=pub_dt,
+                    discovered_at=datetime.now(timezone.utc),
+                )
+                session.add(artifact)
+                corpus_index.register(artifact)
+                target_art = artifact
+                if not cls.is_filtered_out:
+                    new_inserted_count += 1
+            else:
+                existing.en_mentions_json = json.dumps(en_m, ensure_ascii=False)
+                existing.zh_mentions_json = json.dumps(zh_m, ensure_ascii=False)
+                if cand.artifact_type == "paper" and existing.artifact_type != "paper":
+                    existing.artifact_type = "paper"
+                if len(cand.summary_text or "") > len(existing.summary_text or ""):
+                    existing.summary_text = cand.summary_text
+                if cand.authors and not existing.authors:
+                    existing.authors = cand.authors
+                if zh_head and not existing.title_zh:
+                    existing.title_zh = zh_head
+                if en_head and not existing.headline_en:
+                    existing.headline_en = en_head
+                if cand.github_repo and not existing.github_repo:
+                    existing.github_repo = cand.github_repo
+                if existing.published_at is None:
+                    existing.published_at = pub_dt
+                target_art = existing
+                updated_count += 1
 
-    er_t0 = time.perf_counter()
-    resolved_entities, er_stats = resolve_candidate_batch(raw_batch)
+            if cfg.auto_wire_lineage and not cls.is_filtered_out and cand.cited_seed_keys:
+                for seed_key in cand.cited_seed_keys:
+                    if seed_key == target_art.canonical_key:
+                        continue
+                    seed_art = corpus_index.by_key.get(seed_key)
+                    if seed_art is None:
+                        continue
+                    rel = "extends" if seed_art.primary_pillar == target_art.primary_pillar else "transfers_to"
+                    edge_tuple = (seed_key, target_art.canonical_key, rel)
+                    if edge_tuple not in existing_edge_set:
+                        existing_edge_set.add(edge_tuple)
+                        seed_m = seed_art.short_moniker or infer_moniker(seed_art.title)
+                        new_m = moniker
+                        session.add(
+                            LineageEdge(
+                                from_key=seed_key,
+                                to_key=target_art.canonical_key,
+                                relation_type=rel,
+                                mechanism_delta_short=f"基于 {seed_m} 拓展{subtopic_zh}"[:32],
+                                mechanism_delta_short_en=f"Extends {seed_m} in {new_m}"[:38],
+                                delta_summary=f"{new_m} 直接引用并延续了 {seed_m} 的研究路线，在「{subtopic_zh}」方向推进新探索。",
+                                delta_summary_en=f"{new_m} cites and builds directly upon {seed_m} with new empirical findings.",
+                            )
+                        )
+                        auto_lineage_edges += 1
 
-    # Single bulk preload of existing corpus & edges (zero N+1 SQL queries!)
-    existing_rows = list(session.scalars(select(TechArtifact)).all())
-    corpus_index = CorpusEntityIndex(existing_rows)
-    existing_edge_set: set[tuple[str, str, str]] = {
-        (e.from_key, e.to_key, e.relation_type)
-        for e in session.scalars(select(LineageEdge)).all()
-    }
+            if idx % 250 == 0:
+                session.flush()
+            if idx % 100 == 0 or idx == total_resolved:
+                update_live_op(
+                    op_id,
+                    current=idx,
+                    total=max(1, total_resolved),
+                    current_item=f"{cand.canonical_key} · {moniker}",
+                    metrics={
+                        "new_inserted": new_inserted_count,
+                        "updated": updated_count,
+                        "quarantined": filtered_count,
+                    },
+                )
 
-    kept_count = 0
-    new_inserted_count = 0
-    updated_count = 0
-    filtered_count = 0
-    auto_lineage_edges = 0
+        from ai_deep_research.data_engine.fts import invalidate_corpus_caches
+        from ai_deep_research.data_engine.lakehouse import append_bronze_candidates, refresh_silver_parquet
+        from ai_deep_research.data_engine.vector_store import sync_corpus_vectors
 
-    for cand in resolved_entities:
-        existing, needs_promotion = corpus_index.match(cand)
-        if existing is not None and needs_promotion:
-            promote_artifact_canonical_key(session, existing, cand.canonical_key, cand.arxiv_id)
-            er_stats.db_canonical_promotions += 1
-            corpus_index.register(existing)
-
-        en_m = list(cand.en_mentions)
-        zh_m = list(cand.zh_mentions)
-        if existing is not None:
-            en_m = json.loads(_merge_mentions(existing.en_mentions_json, en_m))
-            zh_m = json.loads(_merge_mentions(existing.zh_mentions_json, zh_m))
-
-        cls = classify_and_score(
-            cand.title,
-            cand.summary_text,
-            has_github=bool(cand.github_repo or (existing and existing.github_repo)),
-            en_mentions=en_m,
-            zh_mentions=zh_m,
-            hf_upvotes=cand.hf_upvotes,
-            hn_points=cand.hn_points,
-            custom_negative_keywords=cfg.custom_negative_keywords,
-            custom_boost_keywords=cfg.custom_boost_keywords,
-            min_admission_score=cfg.min_admission_score,
-        )
-        if (
-            not cls.is_filtered_out
-            and cfg.require_abstract_min_chars > 0
-            and cand.artifact_type == "paper"
-            and len(cand.summary_text.strip()) < cfg.require_abstract_min_chars
-        ):
-            cls.is_filtered_out = True
-            cls.filter_reason = f"[short_abstract] Abstract length < {cfg.require_abstract_min_chars} chars"
-
-        if cls.is_filtered_out:
-            filtered_count += 1
-        else:
-            kept_count += 1
-
-        pub_dt = infer_published_at(cand.arxiv_id, cand.published_at) or datetime.now(timezone.utc)
-        moniker = infer_moniker(cand.title, existing.short_moniker if existing else "")
-        subtopic_zh = infer_subtopic(cand.title, cand.summary_text, cls.primary_pillar)
-        tldr_zh, tldr_en, bi_highlights = build_bilingual_highlights(
-            title=cand.title,
-            summary_text=cand.summary_text,
-            tldr_zh=cand.tldr_zh,
-            primary_pillar=cls.primary_pillar,
-            shackles=cls.shackles,
-            github_repo=cand.github_repo,
-        )
-        zh_head, en_head = ("", "")
-        if cfg.auto_distill_headlines:
-            zh_head, en_head = synthesize_distilled_headlines(
-                title=cand.title,
-                summary_text=cand.summary_text,
-                primary_pillar=cls.primary_pillar,
-                short_moniker=moniker,
-                explicit_zh=(existing.title_zh if existing else ""),
-                explicit_en=(existing.headline_en if existing else ""),
+        now_utc = datetime.now(timezone.utc)
+        for st in run_stats:
+            sid = st["source_id"]
+            session.add(
+                SourceRun(
+                    source_id=sid,
+                    source_name=st["source_name"],
+                    lang=st["lang"],
+                    status=st["status"],
+                    items_fetched=st["items_fetched"],
+                    items_kept=kept_count if st["status"] == "ok" else 0,
+                    items_filtered=filtered_count if st["status"] == "ok" else 0,
+                    error_message=st["error_message"],
+                )
             )
-
-        if existing is None:
-            artifact = TechArtifact(
-                canonical_key=cand.canonical_key,
-                artifact_type=cand.artifact_type,
-                title=cand.title,
-                title_zh=zh_head,
-                headline_en=en_head,
-                short_moniker=moniker,
-                authors=cand.authors,
-                primary_url=cand.primary_url,
-                arxiv_id=cand.arxiv_id,
-                github_repo=cand.github_repo,
-                is_seed_lineage=False,
-                primary_pillar=cls.primary_pillar,
-                secondary_pillars_json=json.dumps(cls.secondary_pillars, ensure_ascii=False),
-                shackles_json=json.dumps(cls.shackles, ensure_ascii=False),
-                subtopic=subtopic_zh,
-                lineage_role="extends",
-                paradigm_score=cls.paradigm_score,
-                rigor_score=cls.rigor_score,
-                resonance_score=cls.resonance_score,
-                total_score=cls.total_score,
-                tier=cls.tier,
-                is_filtered_out=cls.is_filtered_out,
-                filter_reason=cls.filter_reason,
-                summary_text=cand.summary_text,
-                tldr_zh=tldr_zh,
-                tldr_en=tldr_en,
-                highlights_json=json.dumps(bi_highlights, ensure_ascii=False),
-                en_mentions_json=json.dumps(en_m, ensure_ascii=False),
-                zh_mentions_json=json.dumps(zh_m, ensure_ascii=False),
-                published_at=pub_dt,
-                discovered_at=datetime.now(timezone.utc),
-            )
-            session.add(artifact)
-            session.flush()
-            corpus_index.register(artifact)
-            target_art = artifact
-            if not cls.is_filtered_out:
-                new_inserted_count += 1
-        else:
-            existing.en_mentions_json = json.dumps(en_m, ensure_ascii=False)
-            existing.zh_mentions_json = json.dumps(zh_m, ensure_ascii=False)
-            if cand.artifact_type == "paper" and existing.artifact_type != "paper":
-                existing.artifact_type = "paper"
-            if len(cand.summary_text or "") > len(existing.summary_text or ""):
-                existing.summary_text = cand.summary_text
-            if cand.authors and not existing.authors:
-                existing.authors = cand.authors
-            if zh_head and not existing.title_zh:
-                existing.title_zh = zh_head
-            if en_head and not existing.headline_en:
-                existing.headline_en = en_head
-            if cand.github_repo and not existing.github_repo:
-                existing.github_repo = cand.github_repo
-            if existing.published_at is None:
-                existing.published_at = pub_dt
-            target_art = existing
-            updated_count += 1
-
-        if cfg.auto_wire_lineage and not cls.is_filtered_out and cand.cited_seed_keys:
-            for seed_key in cand.cited_seed_keys:
-                if seed_key == target_art.canonical_key:
-                    continue
-                seed_art = corpus_index.by_key.get(seed_key)
-                if seed_art is None:
-                    continue
-                rel = "extends" if seed_art.primary_pillar == target_art.primary_pillar else "transfers_to"
-                edge_tuple = (seed_key, target_art.canonical_key, rel)
-                if edge_tuple not in existing_edge_set:
-                    existing_edge_set.add(edge_tuple)
-                    seed_m = seed_art.short_moniker or infer_moniker(seed_art.title)
-                    new_m = moniker
+            if st["status"] == "ok":
+                wm = wm_map.get(sid)
+                cursor_json = json.dumps(cursor_by_source.get(sid, {}), ensure_ascii=False)
+                if wm is None:
                     session.add(
-                        LineageEdge(
-                            from_key=seed_key,
-                            to_key=target_art.canonical_key,
-                            relation_type=rel,
-                            mechanism_delta_short=f"基于 {seed_m} 拓展{subtopic_zh}"[:32],
-                            mechanism_delta_short_en=f"Extends {seed_m} in {new_m}"[:38],
-                            delta_summary=f"{new_m} 直接引用并延续了 {seed_m} 的研究路线，在「{subtopic_zh}」方向推进新探索。",
-                            delta_summary_en=f"{new_m} cites and builds directly upon {seed_m} with new empirical findings.",
+                        SourceWatermark(
+                            source_id=sid,
+                            last_published_at=now_utc,
+                            last_cursor=cursor_json,
+                            total_harvested=int(st["items_fetched"]),
                         )
                     )
-                    auto_lineage_edges += 1
+                else:
+                    wm.last_published_at = now_utc
+                    wm.last_cursor = cursor_json
+                    wm.total_harvested = int(wm.total_harvested or 0) + int(st["items_fetched"])
 
-    from ai_deep_research.data_engine.fts import invalidate_corpus_caches
-    from ai_deep_research.data_engine.lakehouse import append_bronze_candidates, refresh_silver_parquet
-    from ai_deep_research.data_engine.vector_store import sync_corpus_vectors
+        session.flush()
 
-    now_utc = datetime.now(timezone.utc)
-    for st in run_stats:
-        sid = st["source_id"]
-        session.add(
-            SourceRun(
-                source_id=sid,
-                source_name=st["source_name"],
-                lang=st["lang"],
-                status=st["status"],
-                items_fetched=st["items_fetched"],
-                items_kept=kept_count if st["status"] == "ok" else 0,
-                items_filtered=filtered_count if st["status"] == "ok" else 0,
-                error_message=st["error_message"],
-            )
+        update_live_op(
+            op_id,
+            phase_zh="[4/6] 全库分裂实体追溯合并与中英双语社区对齐",
+            phase_en="[4/6] Retroactive Corpus Consolidation & EN×ZH Alignment",
+            phase_index=4,
+            total_phases=6,
+            current=0,
+            total=0,
+            force_flush=True,
         )
-        if st["status"] == "ok":
-            wm = wm_map.get(sid)
-            cursor_json = json.dumps(cursor_by_source.get(sid, {}), ensure_ascii=False)
-            if wm is None:
-                session.add(
-                    SourceWatermark(
-                        source_id=sid,
-                        last_published_at=now_utc,
-                        last_cursor=cursor_json,
-                        total_harvested=int(st["items_fetched"]),
-                    )
+        consol_stats = consolidate_existing_corpus(session)
+        er_stats.retroactive_db_merges = consol_stats["merged_duplicates_removed"]
+
+        from ai_deep_research.ingestors.bilingual import align_bilingual_mentions
+
+        bilingual_stats = align_bilingual_mentions(session)
+        er_stats.bilingual_mentions_linked = bilingual_stats["links_added"]
+        er_elapsed_ms = int((time.perf_counter() - er_t0) * 1000)
+
+        er_payload = {
+            **er_stats.to_dict(),
+            "er_elapsed_ms": er_elapsed_ms,
+        }
+        er_setting = session.scalar(
+            select(WorkbenchSetting).where(WorkbenchSetting.key == "last_er_telemetry")
+        )
+        if er_setting is None:
+            session.add(
+                WorkbenchSetting(
+                    key="last_er_telemetry",
+                    value_json=json.dumps(er_payload, ensure_ascii=False),
                 )
-            else:
-                wm.last_published_at = now_utc
-                wm.last_cursor = cursor_json
-                wm.total_harvested = int(wm.total_harvested or 0) + int(st["items_fetched"])
-
-    session.flush()
-    consol_stats = consolidate_existing_corpus(session)
-    er_stats.retroactive_db_merges = consol_stats["merged_duplicates_removed"]
-
-    from ai_deep_research.ingestors.bilingual import align_bilingual_mentions
-
-    bilingual_stats = align_bilingual_mentions(session)
-    er_stats.bilingual_mentions_linked = bilingual_stats["links_added"]
-    er_elapsed_ms = int((time.perf_counter() - er_t0) * 1000)
-
-    er_payload = {
-        **er_stats.to_dict(),
-        "er_elapsed_ms": er_elapsed_ms,
-    }
-    er_setting = session.scalar(
-        select(WorkbenchSetting).where(WorkbenchSetting.key == "last_er_telemetry")
-    )
-    if er_setting is None:
-        session.add(
-            WorkbenchSetting(
-                key="last_er_telemetry",
-                value_json=json.dumps(er_payload, ensure_ascii=False),
             )
+        else:
+            er_setting.value_json = json.dumps(er_payload, ensure_ascii=False)
+
+        ensure_research_briefings(session)
+
+        update_live_op(
+            op_id,
+            phase_zh="[5/6] 写入 Bronze 分片并刷新 DuckDB Silver Parquet 数据湖",
+            phase_en="[5/6] Refreshing Bronze & DuckDB Silver Parquet Lakehouse",
+            phase_index=5,
+            total_phases=6,
+            current=0,
+            total=0,
+            force_flush=True,
         )
-    else:
-        er_setting.value_json = json.dumps(er_payload, ensure_ascii=False)
+        append_bronze_candidates(raw_batch)
+        lake_stats = refresh_silver_parquet(session)
 
-    ensure_research_briefings(session)
+        update_live_op(
+            op_id,
+            phase_zh="[6/6] 构建 Float16 二进制 SIMD 向量检索索引",
+            phase_en="[6/6] Building Float16 SIMD Vector Index",
+            phase_index=6,
+            total_phases=6,
+            current=0,
+            total=0,
+            force_flush=True,
+        )
+        vec_stats = sync_corpus_vectors(session, parent_op_id=op_id)
+        invalidate_corpus_caches()
 
-    # Persist Bronze immutable Parquet batch + refresh Silver Parquet + sync float16 vector index
-    append_bronze_candidates(raw_batch)
-    lake_stats = refresh_silver_parquet(session)
-    vec_stats = sync_corpus_vectors(session)
-    invalidate_corpus_caches()
+        from sqlalchemy import func
 
-    total_active_in_db = len(
-        session.scalars(select(TechArtifact.id).where(TechArtifact.is_filtered_out.is_(False))).all()
-    )
-    summary_payload = {
-        "sources_scanned": len(run_stats),
-        "raw_fetched_total": len(raw_batch),
-        "unique_candidates": len(resolved_entities),
-        "kept": kept_count,
-        "new_inserted": new_inserted_count,
-        "updated": updated_count,
-        "filtered_out": filtered_count,
-        "auto_lineage_edges": auto_lineage_edges,
-        "total_active_corpus": total_active_in_db,
-        "bilingual_aligned": bilingual_stats,
-        "entity_resolution": er_payload,
-        "lakehouse": lake_stats,
-        "vectors": vec_stats,
-        "source_runs": run_stats,
-    }
-    if progress_cb:
-        progress_cb({"event": "complete", **summary_payload})
-    return summary_payload
+        total_active_in_db = int(
+            session.scalar(
+                select(func.count(TechArtifact.id)).where(TechArtifact.is_filtered_out.is_(False))
+            )
+            or 0
+        )
+        summary_payload = {
+            "sources_scanned": len(run_stats),
+            "raw_fetched_total": len(raw_batch),
+            "unique_candidates": len(resolved_entities),
+            "kept": kept_count,
+            "new_inserted": new_inserted_count,
+            "updated": updated_count,
+            "filtered_out": filtered_count,
+            "auto_lineage_edges": auto_lineage_edges,
+            "total_active_corpus": total_active_in_db,
+            "bilingual_aligned": bilingual_stats,
+            "entity_resolution": er_payload,
+            "lakehouse": lake_stats,
+            "vectors": vec_stats,
+            "source_runs": run_stats,
+        }
+        finish_live_op(
+            op_id,
+            status="completed",
+            summary_zh=f"采集完成：新增 +{new_inserted_count} 篇 · 更新 {updated_count} 篇 · 全库有效 {total_active_in_db} 篇",
+            summary_en=f"Harvest complete: +{new_inserted_count} new · {updated_count} updated · {total_active_in_db} active",
+            metrics={"new_inserted": new_inserted_count, "total_active": total_active_in_db},
+        )
+        if progress_cb:
+            progress_cb({"event": "complete", **summary_payload})
+        return summary_payload
+    except Exception as exc:
+        finish_live_op(
+            op_id,
+            status="failed",
+            summary_zh=f"采集异常中断: {str(exc)[:140]}",
+            summary_en=f"Harvest failed: {str(exc)[:140]}",
+        )
+        raise

@@ -197,8 +197,24 @@ def run_async_llm_distillation_batch(
     if not todo:
         return {"status": "all_caught_up", "distilled": 0, "used_today": used}
 
+    from ai_deep_research.telemetry import finish_live_op, start_live_op, update_live_op
+
+    distill_op = start_live_op(
+        "llm_distill",
+        title_zh=f"Gemini 异步双语深度提炼 ({len(todo)} 篇)",
+        title_en=f"Gemini Async Bilingual Distillation ({len(todo)} papers)",
+        total=len(todo),
+    )
+
     distilled_count = 0
-    for art in todo:
+    for idx, art in enumerate(todo, start=1):
+        update_live_op(
+            distill_op,
+            current=idx - 1,
+            total=len(todo),
+            current_item=f"{art.canonical_key} · {art.short_moniker or art.title[:36]}",
+            force_flush=True,
+        )
         prompt = (
             "You are a principal AI research scientist. Distill the following paper into strict JSON with ZERO Chinglish mixing:\n"
             f"Title: {art.title}\n"
@@ -241,6 +257,12 @@ def run_async_llm_distillation_batch(
             distilled_count += 1
         except Exception:
             continue
+
+    finish_live_op(
+        distill_op,
+        summary_zh=f"AI 蒸馏完成：+{distilled_count} 篇双语提炼",
+        summary_en=f"AI distillation complete: +{distilled_count} papers",
+    )
 
     if distilled_count > 0:
         _record_today_distill_usage(session, today, used + distilled_count)
@@ -343,6 +365,7 @@ def execute_single_queued_job(database_url: str | None = None) -> dict[str, Any]
     from ai_deep_research.enrichers.pipeline import run_multi_dimensional_enrichment
     from ai_deep_research.ingestors.radar import run_radar_ingestion
     from ai_deep_research.pipeline_config import apply_preset_to_config, load_pipeline_config
+    from ai_deep_research.telemetry import append_live_event, finish_live_op, start_live_op, update_live_op
 
     with session_scope(database_url) as session:
         job = session.scalar(
@@ -361,6 +384,12 @@ def execute_single_queued_job(database_url: str | None = None) -> dict[str, Any]
         job_type = job.job_type
         payload = json.loads(job.payload_json or "{}")
         session.flush()
+
+    append_live_event(
+        stage=job_type,
+        message_zh=f"Worker 认领任务 #{job_id} ({job_type})",
+        message_en=f"Worker claimed job #{job_id} ({job_type})",
+    )
 
     try:
         with session_scope(database_url) as session:
@@ -391,16 +420,60 @@ def execute_single_queued_job(database_url: str | None = None) -> dict[str, Any]
                 sync_corpus_vectors(session, allow_cloud_embed=True)
                 enqueue_pipeline_job(session, "graph_evolve", {"trigger": "llm_distill"}, priority=30)
             elif job_type == "deep_read":
-                target_key = str(payload.get("canonical_key") or "")
-                _art, rev = run_deep_dive(session, target_key)
+                target_key = str(payload.get("canonical_key") or payload.get("target") or "")
+                dr_op = start_live_op(
+                    "deep_read",
+                    title_zh=f"LaTeX 源码深度精读 ({target_key})",
+                    title_en=f"LaTeX Source Deep Read ({target_key})",
+                    total=4,
+                )
+                step_idx = 0
+
+                def _dr_cb(step: str, msg: str) -> None:
+                    nonlocal step_idx
+                    step_idx = min(4, step_idx + 1)
+                    update_live_op(
+                        dr_op,
+                        phase_zh=f"[{step}] {msg}",
+                        phase_en=f"[{step}] {msg}",
+                        current=step_idx,
+                        total=4,
+                        current_item=target_key,
+                        force_flush=True,
+                    )
+
+                try:
+                    _art, rev = run_deep_dive(session, target_key, progress_cb=_dr_cb)
+                    finish_live_op(
+                        dr_op,
+                        summary_zh=f"《{target_key}》深度精读手稿已生成",
+                        summary_en=f"Deep Read monograph ready for {target_key}",
+                    )
+                except Exception as dr_exc:
+                    finish_live_op(dr_op, status="failed", summary_zh=str(dr_exc)[:140], summary_en=str(dr_exc)[:140])
+                    raise
                 result = {"canonical_key": target_key, "review_id": rev.id}
                 invalidate_corpus_caches()
             elif job_type == "graph_evolve":
                 from ai_deep_research.graph_evolution import run_weekly_graph_evolution
 
-                result = run_weekly_graph_evolution(
-                    session, trigger_source=str(payload.get("trigger") or "worker")
+                ge_op = start_live_op(
+                    "graph_evolve",
+                    title_zh="知识图谱与方法论本体增量演化",
+                    title_en="Knowledge Graph & Ontology Incremental Evolution",
                 )
+                try:
+                    result = run_weekly_graph_evolution(
+                        session, trigger_source=str(payload.get("trigger") or "worker")
+                    )
+                    finish_live_op(
+                        ge_op,
+                        summary_zh=result.get("summary_zh") or "图谱演化完成",
+                        summary_en=result.get("summary_en") or "Graph evolution complete",
+                    )
+                except Exception as ge_exc:
+                    finish_live_op(ge_op, status="failed", summary_zh=str(ge_exc)[:140], summary_en=str(ge_exc)[:140])
+                    raise
             elif job_type == "backup":
                 result = export_vault_and_offhost_backup(session)
             else:
@@ -411,6 +484,12 @@ def execute_single_queued_job(database_url: str | None = None) -> dict[str, Any]
                 j_done.status = "completed"
                 j_done.result_json = json.dumps(result, ensure_ascii=False)
                 j_done.finished_at = datetime.now(timezone.utc)
+            append_live_event(
+                stage=job_type,
+                level="success",
+                message_zh=f"任务 #{job_id} ({job_type}) 执行完成",
+                message_en=f"Job #{job_id} ({job_type}) completed",
+            )
             return {"job_id": job_id, "job_type": job_type, "status": "completed", "result": result}
 
     except Exception as exc:

@@ -317,17 +317,10 @@ def run_full_qa_audit(
         }
     )
 
-    # INV-04: Float16 Binary Vector Store Coverage
+    # INV-04: Float16 Binary Vector Store Coverage (bind-variable-free for 25k–100k+ corpora)
     active_keys = {a.canonical_key for a in active_arts}
-    vec_keys = (
-        set(
-            session.scalars(
-                select(ArtifactVector.canonical_key).where(ArtifactVector.canonical_key.in_(active_keys))
-            ).all()
-        )
-        if active_keys
-        else set()
-    )
+    all_vec_keys = set(session.scalars(select(ArtifactVector.canonical_key)).all()) if active_keys else set()
+    vec_keys = all_vec_keys & active_keys
     vec_coverage = round(len(vec_keys) / max(1, len(active_keys)), 4) if active_keys else 1.0
     invariants.append(
         {

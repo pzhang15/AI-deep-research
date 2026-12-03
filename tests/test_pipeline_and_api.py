@@ -1378,3 +1378,66 @@ def test_production_defaults_cursor_backfill_and_dynamic_snowball(isolated_db):
     assert recorded_starts[0] == 0
     assert 30 in recorded_starts
     assert cursor["arxiv_offset"] == 60
+
+
+def test_live_mission_control_telemetry_and_queue_controls(isolated_db):
+    from ai_deep_research.telemetry import finish_live_op, start_live_op, update_live_op
+
+    with TestClient(app) as client:
+        # 1. Start a simulated 25,000-paper upsert operation and verify /api/monitor/live surfaces it live
+        op_id = start_live_op(
+            "harvest",
+            title_zh="大规模生产采集 (PRODUCTION · 25 信源)",
+            title_en="Production Harvest (25 sources)",
+            phase_zh="[3/6] 分类打分与 SQLite WAL 批量入库",
+            phase_en="[3/6] Scoring & SQLite WAL Upsert",
+            phase_index=3,
+            total_phases=6,
+            total=25400,
+        )
+        update_live_op(
+            op_id,
+            current=12700,
+            total=25400,
+            current_item="arxiv:2501.00663 · Titans",
+            metrics={"new_inserted": 4200, "updated": 8100, "quarantined": 400},
+            force_flush=True,
+        )
+
+        live_res = client.get("/api/monitor/live")
+        assert live_res.status_code == 200
+        snap = live_res.json()
+        assert snap["busy"] is True
+        assert snap["live"]["active_count"] >= 1
+        active_op = next(o for o in snap["live"]["operations"] if o["op_id"] == op_id)
+        assert active_op["percent"] == 50.0
+        assert active_op["current"] == 12700
+        assert active_op["total"] == 25400
+        assert active_op["metrics"]["new_inserted"] == 4200
+        assert snap["stages"]["active_papers"] >= 24
+        assert snap["stages"]["vectors_count"] >= 24
+        assert len(snap["sources"]) >= 25
+
+        finish_live_op(
+            op_id,
+            status="completed",
+            summary_zh="入库完成 (+4200)",
+            summary_en="Upsert complete (+4200)",
+        )
+        after_snap = client.get("/api/monitor/live").json()
+        assert after_snap["live"]["active_count"] == 0
+
+        # 2. Enqueue a job and cancel it cleanly via /api/monitor/jobs/{id}/cancel
+        enq = client.post(
+            "/api/pipeline/jobs",
+            json={"job_type": "enrich", "payload": {"limit": 100}, "execute_immediately": False},
+        ).json()["enqueued"]
+        job_id = enq["id"]
+
+        cancel_res = client.post(f"/api/monitor/jobs/{job_id}/cancel")
+        assert cancel_res.status_code == 200
+        assert cancel_res.json()["cancelled"] is True
+
+        trim_res = client.post("/api/monitor/jobs/clear-finished")
+        assert trim_res.status_code == 200
+

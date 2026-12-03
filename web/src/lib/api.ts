@@ -816,3 +816,154 @@ export async function consumeSSE(
     }
   }
 }
+
+export interface LiveOperationItem {
+  op_id: string;
+  op_type: string;
+  status: "running" | "completed" | "failed";
+  pid: number;
+  title_zh: string;
+  title_en: string;
+  phase_zh: string;
+  phase_en: string;
+  phase_index: number;
+  total_phases: number;
+  current: number;
+  total: number;
+  percent: number;
+  rate_per_sec: number;
+  eta_sec: number | null;
+  elapsed_sec: number;
+  current_item: string;
+  metrics: Record<string, number | string>;
+  started_at: string;
+  updated_at: string;
+}
+
+export interface LiveTelemetryEvent {
+  id: string;
+  ts: string;
+  pid: number;
+  level: "info" | "success" | "warn" | "error";
+  stage: string;
+  message_zh: string;
+  message_en: string;
+}
+
+export interface MonitorSourceMatrixItem {
+  source_id: string;
+  name: string;
+  name_en: string;
+  family: string;
+  kind: string;
+  enabled: boolean;
+  status: "fetching" | "ok" | "error" | "idle" | "disabled";
+  last_fetched: number;
+  elapsed_ms: number;
+  total_harvested: number;
+  cursor: Record<string, number>;
+  last_ran_at: string | null;
+  error_message: string | null;
+}
+
+export interface MonitorJobItem {
+  id: number;
+  job_type: string;
+  status: string;
+  priority: number;
+  attempts: number;
+  worker_pid?: number | null;
+  result?: Record<string, unknown>;
+  error_message?: string | null;
+  created_at?: string | null;
+  started_at?: string | null;
+  finished_at?: string | null;
+  duration_sec?: number | null;
+  payload?: Record<string, unknown>;
+}
+
+export interface RecentIngestedItem {
+  canonical_key: string;
+  short_moniker: string;
+  title: string;
+  title_zh: string;
+  primary_pillar: string;
+  total_score: number;
+  has_code: boolean;
+  discovered_at: string | null;
+}
+
+export interface LiveMissionControlResponse {
+  server_time: string;
+  busy: boolean;
+  live: {
+    active_count: number;
+    operations: LiveOperationItem[];
+    events: LiveTelemetryEvent[];
+    updated_at: string | null;
+  };
+  stages: {
+    active_papers: number;
+    quarantined_papers: number;
+    total_in_db: number;
+    fts5_rows: number;
+    vectors_count: number;
+    silver_rows: number;
+    silver_size_kb: number;
+    silver_updated_at: string | null;
+    bronze_batches: number;
+    bronze_size_kb: number;
+    enriched_count: number;
+    llm_distilled_count: number;
+    deep_reads_count: number;
+    code_backed_count: number;
+    bilingual_count: number;
+    lineage_edges_count: number;
+    ontology_nodes_count: number;
+    notes_count: number;
+    pillar_breakdown: Record<string, number>;
+    recent_ingested: RecentIngestedItem[];
+    entity_resolution: EntityResolutionTelemetry;
+    last_graph_evolution_at: string | null;
+  };
+  queue: {
+    counts: {
+      queued: number;
+      running: number;
+      completed: number;
+      failed: number;
+      cancelled: number;
+    };
+    jobs: MonitorJobItem[];
+    daily_llm_budget: {
+      used_today: number;
+      daily_limit: number;
+      vertex_ready: boolean;
+      model: string;
+    };
+    pipeline_config: {
+      scale_profile: string;
+      concurrency: number;
+      auto_sync_enabled: boolean;
+      auto_sync_interval_hours: number;
+      enable_cursor_backfill: boolean;
+    };
+  };
+  sources: MonitorSourceMatrixItem[];
+  system: {
+    node_name: string;
+    os: string;
+    arch: string;
+    uptime_sec: number;
+    cpu_cores: number;
+    load_avg: [number, number, number];
+    rss_mb: number;
+    db_backend: string;
+    db_size_mb: number;
+    wal_size_mb: number;
+    wal_active: boolean;
+    in_flight_sync_ops: number;
+    running_worker_pids: number[];
+  };
+}
+

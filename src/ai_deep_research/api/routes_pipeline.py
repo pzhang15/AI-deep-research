@@ -147,8 +147,19 @@ def get_pipeline_console_state():
         pillar_counts: Counter[str] = Counter()
         for a in kept_arts:
             pillar_counts[a.primary_pillar] += 1
-            item = serialize_artifact(a)
-            for ch in item.get("source_channels", []):
+            seen_ch: set[str] = set()
+            if a.arxiv_id:
+                seen_ch.add("arXiv")
+            for raw_j in (a.en_mentions_json, a.zh_mentions_json):
+                if raw_j and raw_j != "[]":
+                    try:
+                        for m in json.loads(raw_j):
+                            src_lbl = m.get("source")
+                            if src_lbl:
+                                seen_ch.add(str(src_lbl))
+                    except Exception:
+                        pass
+            for ch in seen_ch:
                 channel_counts[ch] += 1
 
         edge_count = len(session.scalars(select(LineageEdge.id)).all())

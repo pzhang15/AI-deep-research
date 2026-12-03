@@ -66,25 +66,44 @@ def compute_offline_hybrid_vector(title: str, title_zh: str, summary_text: str, 
     return vec
 
 
-def sync_corpus_vectors(session: Session, *, allow_cloud_embed: bool = False) -> dict[str, int]:
+def sync_corpus_vectors(
+    session: Session,
+    *,
+    allow_cloud_embed: bool = False,
+    parent_op_id: str | None = None,
+) -> dict[str, int]:
     """
     Incrementally populate `artifact_vectors` (`float16` binary) for any active `TechArtifact`
-    not yet indexed. Never recomputes existing vectors.
+    not yet indexed. Uses SQL anti-join (safe past 100k+ rows without hitting SQLite bind limits).
     """
-    existing_keys = set(session.scalars(select(ArtifactVector.canonical_key)).all())
+    from sqlalchemy import func
+    from ai_deep_research.telemetry import finish_live_op, start_live_op, update_live_op
+
+    existing_count = int(session.scalar(select(func.count()).select_from(ArtifactVector)) or 0)
     missing_arts = session.scalars(
         select(TechArtifact).where(
             TechArtifact.is_filtered_out.is_(False),
-            TechArtifact.canonical_key.notin_(existing_keys) if existing_keys else True,
+            ~TechArtifact.canonical_key.in_(select(ArtifactVector.canonical_key)),
         )
     ).all()
 
     if not missing_arts:
-        return {"indexed_new": 0, "total_vectors": len(existing_keys)}
+        return {"indexed_new": 0, "total_vectors": existing_count}
+
+    total_missing = len(missing_arts)
+    own_op_id: str | None = None
+    if parent_op_id is None and total_missing >= 100:
+        own_op_id = start_live_op(
+            "vector_index",
+            title_zh=f"Float16 SIMD 向量索引构建 ({total_missing} 篇)",
+            title_en=f"Float16 SIMD Vector Indexing ({total_missing} papers)",
+            total=total_missing,
+        )
+    active_op = parent_op_id or own_op_id
 
     added = 0
     if allow_cloud_embed and llm_client.is_vertex_ready:
-        for start in range(0, len(missing_arts), 64):
+        for start in range(0, total_missing, 64):
             chunk = missing_arts[start : start + 64]
             texts = [f"{a.title}\n{a.title_zh}\n{a.summary_text[:1200]}" for a in chunk]
             dense_list = llm_client.embed_texts(texts)
@@ -103,10 +122,18 @@ def sync_corpus_vectors(session: Session, *, allow_cloud_embed: bool = False) ->
                         )
                     )
                     added += 1
+                if added % 512 == 0:
+                    session.flush()
+                update_live_op(
+                    active_op,
+                    current=added,
+                    total=total_missing,
+                    current_item=chunk[-1].canonical_key,
+                )
                 continue
 
     if added == 0:
-        for art in missing_arts:
+        for idx, art in enumerate(missing_arts, start=1):
             arr = compute_offline_hybrid_vector(art.title, art.title_zh or "", art.summary_text or "")
             session.add(
                 ArtifactVector(
@@ -117,11 +144,26 @@ def sync_corpus_vectors(session: Session, *, allow_cloud_embed: bool = False) ->
                 )
             )
             added += 1
+            if idx % 1000 == 0:
+                session.flush()
+            if idx % 250 == 0 or idx == total_missing:
+                update_live_op(
+                    active_op,
+                    current=idx,
+                    total=total_missing,
+                    current_item=art.canonical_key,
+                )
 
     session.flush()
+    if own_op_id:
+        finish_live_op(
+            own_op_id,
+            summary_zh=f"向量索引完成：+{added} 条 float16 向量",
+            summary_en=f"Vector index synced: +{added} float16 vectors",
+        )
     with _VEC_LOCK:
         _MEMORY_MATRIX["count"] = -1  # invalidate SIMD matrix cache
-    return {"indexed_new": added, "total_vectors": len(existing_keys) + added}
+    return {"indexed_new": added, "total_vectors": existing_count + added}
 
 
 def _ensure_simd_matrix(session: Session) -> tuple[list[str], dict[str, int], np.ndarray | None, int]:

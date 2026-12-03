@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  Activity,
   BarChart3,
   BookOpen,
   GitFork,
@@ -23,6 +24,7 @@ import { apiFetch, consumeSSE, paperHref, RadarStats } from "@/lib/api";
 import { useWorkbench } from "@/lib/i18n";
 import { getPillarMeta } from "@/lib/pillars";
 import { CommandPalette } from "./CommandPalette";
+import { SidebarLiveActivityPill } from "./LiveNowBanner";
 import { SidebarNodeStatusPill } from "./NodeConnectionPanel";
 import { isTauriDesktop } from "@/lib/connection";
 
@@ -149,13 +151,36 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
   }, [l, refreshSidebar]);
 
-  const navItems = [
+  const [liveCounts, setLiveCounts] = useState<{ running: number; queued: number }>({
+    running: 0,
+    queued: 0,
+  });
+  const handleLiveChange = useCallback((running: number, queued: number) => {
+    setLiveCounts((prev) =>
+      prev.running === running && prev.queued === queued ? prev : { running, queued }
+    );
+  }, []);
+
+  const navItems: Array<{
+    href: string;
+    label: string;
+    icon: typeof BarChart3;
+    badge?: number;
+    livePulse?: boolean;
+  }> = [
     { href: "/", label: l("周度态势", "Weekly Pulse"), icon: BarChart3 },
     { href: "/papers", label: l("文献工作台", "Papers"), icon: Library, badge: stats?.total_kept },
     { href: "/lineage", label: l("演化族谱", "Lineage"), icon: GitFork, badge: stats?.lineage_edge_count },
     { href: "/ontology", label: l("方法论本体", "Ontology"), icon: Network, badge: stats?.ontology_node_count },
     { href: "/reads", label: l("深度精读", "Deep Reads"), icon: BookOpen, badge: stats?.reviewed_count },
     { href: "/notes", label: l("研究笔记", "Notes"), icon: NotebookPen, badge: stats?.note_count },
+    {
+      href: "/ops",
+      label: l("实时监控台", "Live Monitor"),
+      icon: Activity,
+      badge: liveCounts.running > 0 ? liveCounts.running : liveCounts.queued > 0 ? liveCounts.queued : undefined,
+      livePulse: liveCounts.running > 0,
+    },
     {
       href: "/pipeline",
       label: l("管线控制台", "Pipeline"),
@@ -289,7 +314,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <span className="flex items-center gap-2.5 min-w-0">
                     <Icon
                       className={`h-3.5 w-3.5 shrink-0 transition-colors ${
-                        active ? "text-[var(--accent-terracotta)]" : "text-[var(--ink-secondary)]"
+                        item.livePulse
+                          ? "text-[var(--accent-terracotta)] animate-pulse"
+                          : active
+                          ? "text-[var(--accent-terracotta)]"
+                          : "text-[var(--ink-secondary)]"
                       }`}
                     />
                     <span
@@ -301,8 +330,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     </span>
                   </span>
                   {!collapsed && item.badge !== undefined && item.badge > 0 && (
-                    <span className="font-mono text-[10.5px] text-[var(--ink-muted)]">
-                      {item.badge}
+                    <span
+                      className={
+                        item.livePulse
+                          ? "rounded-full bg-[var(--accent-terracotta)] px-1.5 py-0.2 font-mono text-[9.5px] font-bold text-white"
+                          : "font-mono text-[10.5px] text-[var(--ink-muted)]"
+                      }
+                    >
+                      {item.livePulse ? "LIVE" : item.badge.toLocaleString("en-US")}
                     </span>
                   )}
                 </Link>
@@ -351,8 +386,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
 
-        {/* Bottom-Left Anchored Dock: Mac mini Node Pill + Settings + Theme + [中 | EN] */}
+        {/* Bottom-Left Anchored Dock: Live Job Pill + Mac mini Node Pill + Settings + Theme + [中 | EN] */}
         <div className="border-t border-[var(--border-hairline)] p-2.5 space-y-2 shrink-0">
+          <SidebarLiveActivityPill collapsed={collapsed} onActiveChange={handleLiveChange} />
           <SidebarNodeStatusPill collapsed={collapsed} />
           {agentRunning && !collapsed && (
             <div className="flex items-center gap-2 rounded-lg bg-[var(--bg-surface)] px-2.5 py-1.5 font-mono text-[10.5px] text-[var(--accent-terracotta)] border border-[var(--border-hairline)]">

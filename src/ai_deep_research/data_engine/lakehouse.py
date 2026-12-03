@@ -104,7 +104,9 @@ def refresh_silver_parquet(session: Session, *, lake_dir: Path | None = None) ->
     edges_pq = silver_dir / "edges.parquet"
 
     if paper_rows:
-        pq.write_table(pa.Table.from_pylist(paper_rows), papers_pq, compression="zstd", compression_level=6)
+        tmp_papers = silver_dir / ".papers.parquet.tmp"
+        pq.write_table(pa.Table.from_pylist(paper_rows), tmp_papers, compression="zstd", compression_level=6)
+        tmp_papers.replace(papers_pq)
     if edges:
         edge_rows = [
             {
@@ -115,7 +117,9 @@ def refresh_silver_parquet(session: Session, *, lake_dir: Path | None = None) ->
             }
             for e in edges
         ]
-        pq.write_table(pa.Table.from_pylist(edge_rows), edges_pq, compression="zstd", compression_level=6)
+        tmp_edges = silver_dir / ".edges.parquet.tmp"
+        pq.write_table(pa.Table.from_pylist(edge_rows), tmp_edges, compression="zstd", compression_level=6)
+        tmp_edges.replace(edges_pq)
 
     return {
         "silver_papers_rows": len(paper_rows),

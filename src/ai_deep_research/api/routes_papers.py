@@ -227,7 +227,7 @@ def list_papers(
     sort: str = Query(default="chronological"),
     q: str | None = Query(default=None),
     offset: int = Query(default=0, ge=0),
-    limit: int = Query(default=1000, ge=1, le=10000),
+    limit: int = Query(default=1000, ge=1, le=50000),
 ):
     with session_scope() as session:
         facets, lineage_lookup, reviewed_ids, note_counts, total_corpus = _build_facets_and_lineage_snapshot(session)

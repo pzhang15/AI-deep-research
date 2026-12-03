@@ -260,86 +260,127 @@ def run_multi_dimensional_enrichment(
     if not targets:
         return {"bilingual": bilingual_stats, "papers_enriched": 0, "new_citation_edges": 0}
 
-    # Bulk-fetch Semantic Scholar in 1 single POST /paper/batch call!
-    bulk_s2 = _fetch_s2_bulk_map([t.arxiv_id for t in targets if t.arxiv_id])
+    from ai_deep_research.telemetry import finish_live_op, start_live_op, update_live_op
 
-    known_by_key = {
-        r.canonical_key: r
-        for r in session.scalars(select(TechArtifact)).all()
-    }
-    existing_edges = {
-        (e.from_key, e.to_key, e.relation_type)
-        for e in session.scalars(select(LineageEdge)).all()
-    }
+    op_id = start_live_op(
+        "enrich",
+        title_zh=f"学术图谱与开源复现多维富化 ({len(targets)} 篇)",
+        title_en=f"Multi-Dimensional Scholarly & Code Enrichment ({len(targets)} papers)",
+        phase_zh="[1/2] Semantic Scholar 批量引文查询 (POST /paper/batch)",
+        phase_en="[1/2] Semantic Scholar Bulk Citation Batch",
+        phase_index=1,
+        total_phases=2,
+        total=len(targets),
+    )
 
-    with ThreadPoolExecutor(max_workers=max(1, min(concurrency, len(targets)))) as pool:
-        futs = [
-            (
-                art,
-                pool.submit(
-                    _fetch_enrichment_signals_parallel,
-                    art.arxiv_id,
-                    art.title,
-                    art.authors,
-                    art.artifact_type,
-                    art.github_repo,
-                    bulk_s2.get(art.arxiv_id or ""),
-                ),
-            )
-            for art in targets
-        ]
+    try:
+        # Bulk-fetch Semantic Scholar in 1 single POST /paper/batch call!
+        bulk_s2 = _fetch_s2_bulk_map([t.arxiv_id for t in targets if t.arxiv_id])
 
-        total_new_edges = 0
-        for art, fut in futs:
-            sig = fut.result()
-            s2, oa, openreview, alphaxiv, gh, hf = (
-                sig["s2"],
-                sig["oa"],
-                sig["openreview"],
-                sig["alphaxiv"],
-                sig["gh"],
-                sig["hf"],
-            )
-            try:
-                enrichment: dict[str, Any] = json.loads(art.enrichment_json or "{}")
-            except Exception:
-                enrichment = {}
+        known_by_key = {
+            r.canonical_key: r
+            for r in session.scalars(select(TechArtifact)).all()
+        }
+        existing_edges = {
+            (e.from_key, e.to_key, e.relation_type)
+            for e in session.scalars(select(LineageEdge)).all()
+        }
 
-            citation_count = max(int(s2.get("citation_count") or 0), int(oa.get("cited_by_count") or 0))
-            labs = oa.get("labs") or detect_labs_from_text(art.authors)
-            enrichment["scholar"] = {
-                "citation_count": citation_count,
-                "influential_citation_count": int(s2.get("influential_citation_count") or 0),
-                "venue": s2.get("venue") or "",
-                "labs": labs,
-                "concepts": oa.get("concepts") or [],
-                "s2_tldr": s2.get("s2_tldr") or "",
-            }
-            enrichment["discussions"] = {"openreview": openreview, "alphaxiv": alphaxiv}
-            enrichment["repro"] = {"github": gh, "huggingface": hf}
-            art.enrichment_json = json.dumps(enrichment, ensure_ascii=False)
+        update_live_op(
+            op_id,
+            phase_zh=f"[2/2] 并行拉取 OpenAlex / OpenReview / GitHub / HF 信号 (0 / {len(targets)})",
+            phase_en=f"[2/2] Parallel OpenAlex / OpenReview / GitHub / HF Signals (0 / {len(targets)})",
+            phase_index=2,
+            total_phases=2,
+            current=0,
+            total=len(targets),
+            force_flush=True,
+        )
 
-            for rid in s2.get("reference_arxiv_ids") or []:
-                ck = f"arxiv:{rid}"
-                target = known_by_key.get(ck)
-                if target and target.canonical_key != art.canonical_key:
-                    rel = "extends" if target.primary_pillar == art.primary_pillar else "transfers_to"
-                    etup = (target.canonical_key, art.canonical_key, rel)
-                    if etup not in existing_edges:
-                        existing_edges.add(etup)
-                        session.add(
-                            LineageEdge(
-                                from_key=target.canonical_key,
-                                to_key=art.canonical_key,
-                                relation_type=rel,
-                                delta_summary=f"[Semantic Scholar Verified Citation] 《{art.title[:56]}》正式引用了前置工作《{target.title[:48]}》。",
+        with ThreadPoolExecutor(max_workers=max(1, min(concurrency, len(targets)))) as pool:
+            futs = [
+                (
+                    art,
+                    pool.submit(
+                        _fetch_enrichment_signals_parallel,
+                        art.arxiv_id,
+                        art.title,
+                        art.authors,
+                        art.artifact_type,
+                        art.github_repo,
+                        bulk_s2.get(art.arxiv_id or ""),
+                    ),
+                )
+                for art in targets
+            ]
+
+            total_new_edges = 0
+            for idx, (art, fut) in enumerate(futs, start=1):
+                sig = fut.result()
+                s2, oa, openreview, alphaxiv, gh, hf = (
+                    sig["s2"],
+                    sig["oa"],
+                    sig["openreview"],
+                    sig["alphaxiv"],
+                    sig["gh"],
+                    sig["hf"],
+                )
+                try:
+                    enrichment: dict[str, Any] = json.loads(art.enrichment_json or "{}")
+                except Exception:
+                    enrichment = {}
+
+                citation_count = max(int(s2.get("citation_count") or 0), int(oa.get("cited_by_count") or 0))
+                labs = oa.get("labs") or detect_labs_from_text(art.authors)
+                enrichment["scholar"] = {
+                    "citation_count": citation_count,
+                    "influential_citation_count": int(s2.get("influential_citation_count") or 0),
+                    "venue": s2.get("venue") or "",
+                    "labs": labs,
+                    "concepts": oa.get("concepts") or [],
+                    "s2_tldr": s2.get("s2_tldr") or "",
+                }
+                enrichment["discussions"] = {"openreview": openreview, "alphaxiv": alphaxiv}
+                enrichment["repro"] = {"github": gh, "huggingface": hf}
+                art.enrichment_json = json.dumps(enrichment, ensure_ascii=False)
+
+                for rid in s2.get("reference_arxiv_ids") or []:
+                    ck = f"arxiv:{rid}"
+                    target = known_by_key.get(ck)
+                    if target and target.canonical_key != art.canonical_key:
+                        rel = "extends" if target.primary_pillar == art.primary_pillar else "transfers_to"
+                        etup = (target.canonical_key, art.canonical_key, rel)
+                        if etup not in existing_edges:
+                            existing_edges.add(etup)
+                            session.add(
+                                LineageEdge(
+                                    from_key=target.canonical_key,
+                                    to_key=art.canonical_key,
+                                    relation_type=rel,
+                                    delta_summary=f"[Semantic Scholar Verified Citation] 《{art.title[:56]}》正式引用了前置工作《{target.title[:48]}》。",
+                                )
                             )
-                        )
-                        total_new_edges += 1
+                            total_new_edges += 1
 
-    session.flush()
-    return {
-        "bilingual": bilingual_stats,
-        "papers_enriched": len(targets),
-        "new_citation_edges": total_new_edges,
-    }
+                update_live_op(
+                    op_id,
+                    current=idx,
+                    total=len(targets),
+                    current_item=f"{art.canonical_key} · {art.short_moniker or art.title[:36]}",
+                    metrics={"citation_edges_added": total_new_edges},
+                )
+
+        session.flush()
+        finish_live_op(
+            op_id,
+            summary_zh=f"学术富化完成：{len(targets)} 篇文献 · 新增 +{total_new_edges} 条真实引文边",
+            summary_en=f"Enrichment complete: {len(targets)} papers · +{total_new_edges} citation edges",
+        )
+        return {
+            "bilingual": bilingual_stats,
+            "papers_enriched": len(targets),
+            "new_citation_edges": total_new_edges,
+        }
+    except Exception as exc:
+        finish_live_op(op_id, status="failed", summary_zh=f"富化失败: {exc}", summary_en=f"Enrichment failed: {exc}")
+        raise

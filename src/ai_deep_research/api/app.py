@@ -12,6 +12,7 @@ from ai_deep_research.api.routes_agent import router as agent_router
 from ai_deep_research.api.routes_artifacts import router as artifacts_router
 from ai_deep_research.api.routes_hypotheses import router as hypotheses_router
 from ai_deep_research.api.routes_lineage import router as lineage_router
+from ai_deep_research.api.routes_monitor import router as monitor_router
 from ai_deep_research.api.routes_notes import router as notes_router
 from ai_deep_research.api.routes_ontology import router as ontology_router
 from ai_deep_research.api.routes_ops import router as ops_router
@@ -102,6 +103,7 @@ app.add_middleware(
 )
 
 app.include_router(system_router)
+app.include_router(monitor_router)
 app.include_router(pulse_router)
 app.include_router(pipeline_router)
 app.include_router(settings_router)
